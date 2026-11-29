@@ -99,8 +99,7 @@ class TwitchAuthorizeResource {
     fun authorize(@jakarta.ws.rs.core.Context request: jakarta.servlet.http.HttpServletRequest): Response {
         val user = auth.currentUser(request) ?: throw SlopAuth.unauthorized()
         val app = providerCredentials() ?: throw SlopAuth.unauthorized()
-        val state = URLEncoder.encode(user.name, Charsets.UTF_8)
-        return Response.temporaryRedirect(URI(authorizeUrl(app, state))).build()
+        return Response.temporaryRedirect(URI(authorizeUrl(app, stateToken(user.name ?: "operator", app.clientSecret)))).build()
     }
 
     /**
@@ -115,9 +114,8 @@ class TwitchAuthorizeResource {
     fun authorizeUrl(@jakarta.ws.rs.core.Context request: jakarta.servlet.http.HttpServletRequest): Response {
         val user = auth.currentUser(request) ?: throw SlopAuth.unauthorized()
         val app = providerCredentials() ?: throw SlopAuth.unauthorized()
-        val state = URLEncoder.encode(user.name, Charsets.UTF_8)
         return Response.ok(mapOf(
-            "authorizeUrl" to authorizeUrl(app, state),
+            "authorizeUrl" to authorizeUrl(app, stateToken(user.name ?: "operator", app.clientSecret)),
             "redirectUri" to callbackUri(),
         )).build()
     }
@@ -127,16 +125,20 @@ class TwitchAuthorizeResource {
             "&response_type=code&scope=${URLEncoder.encode(SCOPES.joinToString(" "), Charsets.UTF_8)}&state=$state"
 
     /**
-     * Step 2: the callback. Exchanges the code, resolves the broadcaster,
-     * and stores the credentials per streamer. The browser lands back on
-     * the dashboard with a success flag.
+     * Step 2: the callback. NO session required — the operator's browser
+     * leg ends at Twitch, and the return leg authenticates purely by the
+     * signed state (CSRF + freshness, HMAC'd with the app secret). That is
+     * what decouples the bot from whoever clicked Connect: the operator
+     * never needs a dashboard session, and the consenting account is the
+     * bot. Exchanges the code, resolves the bot identity, stores the global
+     * bot record.
      */
     @GET
     @Path("callback")
     fun callback(@jakarta.ws.rs.core.Context request: jakarta.servlet.http.HttpServletRequest): Response {
-        val user = auth.currentUser(request) ?: throw SlopAuth.unauthorized()
-        val code = request.getParameter("code") ?: return dashboardRedirect("failed")
-        val app = providerCredentials() ?: throw SlopAuth.unauthorized()
+        val code = request.getParameter("code") ?: return callbackRedirect("failed")
+        val app = providerCredentials() ?: return callbackRedirect("failed")
+        if (!verifyState(request.getParameter("state"), app.clientSecret)) return callbackRedirect("failed")
         val form = mapOf(
             "client_id" to app.clientId,
             "client_secret" to app.clientSecret,
@@ -153,9 +155,9 @@ class TwitchAuthorizeResource {
             }))
             .build()
         val tokenResp = client.send(tokenReq, HttpResponse.BodyHandlers.ofString())
-        if (tokenResp.statusCode() != 200) return dashboardRedirect("failed")
+        if (tokenResp.statusCode() != 200) return callbackRedirect("failed")
         val tokens = parseForm(tokenResp.body())
-        val accessToken = tokens["access_token"] ?: return dashboardRedirect("failed")
+        val accessToken = tokens["access_token"] ?: return callbackRedirect("failed")
 
         val meReq = HttpRequest.newBuilder()
             .uri(URI.create(ME_URL))
@@ -164,7 +166,7 @@ class TwitchAuthorizeResource {
             .GET()
             .build()
         val meResp = client.send(meReq, HttpResponse.BodyHandlers.ofString())
-        val me = parseHelixUser(meResp.body()) ?: return dashboardRedirect("failed")
+        val me = parseHelixUser(meResp.body()) ?: return callbackRedirect("failed")
 
         // The consenting Twitch account IS the bot — a second user, entirely
         // separate from the operator whose session performed the connect and
@@ -183,7 +185,7 @@ class TwitchAuthorizeResource {
         authDoc.expiresAt = System.currentTimeMillis() + (tokens["expires_in"]?.toLongOrNull() ?: 14400) * 1000
         twitchAuthDao.put(authDoc)
 
-        return dashboardRedirect("authorized")
+        return callbackRedirect("authorized")
     }
 
     /** The bot's stored credentials (the dispatch reads these). */
@@ -231,8 +233,32 @@ class TwitchAuthorizeResource {
         return Response.ok(mapOf("authorized" to false)).build()
     }
 
-    private fun dashboardRedirect(flag: String): Response =
-        Response.temporaryRedirect(URI("/dashboard.html?twitch=$flag")).build()
+    private fun callbackRedirect(flag: String): Response =
+        Response.temporaryRedirect(URI("/twitch-callback.html?result=$flag")).build()
+
+    /** A signed, 10-minute state token: base64url(payload) + "." + HMAC. */
+    private fun stateToken(operator: String, secret: String): String {
+        val payload = "$operator|${System.currentTimeMillis() + 10 * 60 * 1000}"
+        return java.util.Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(payload.toByteArray(Charsets.UTF_8)) + "." + hmac(payload, secret)
+    }
+
+    /** Verify the state: the HMAC must match and the token must be unexpired. */
+    private fun verifyState(state: String?, secret: String): Boolean {
+        if (state.isNullOrBlank() || !state.contains('.')) return false
+        val idx = state.lastIndexOf('.')
+        val payload = try {
+            String(java.util.Base64.getUrlDecoder().decode(state.substring(0, idx)), Charsets.UTF_8)
+        } catch (_: Exception) { return false }
+        val expiry = payload.substringAfterLast('|', "").toLongOrNull() ?: return false
+        return expiry > System.currentTimeMillis() && hmac(payload, secret) == state.substring(idx + 1)
+    }
+
+    private fun hmac(payload: String, secret: String): String {
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(javax.crypto.spec.SecretKeySpec(secret.toByteArray(Charsets.UTF_8), "HmacSHA256"))
+        return mac.doFinal(payload.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+    }
 
     /** The registered redirect: the ELM's public REST root + the callback path. */
     private fun callbackUri(): String {

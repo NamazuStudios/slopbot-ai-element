@@ -56,13 +56,10 @@
       setBusy(true);
       setError(null);
       try {
-        // The consent round-trip authenticates with the streamer's dashboard
-        // session cookie (a bare navigation carries no Elements session
-        // header) — check it BEFORE sending the browser to Twitch.
-        const me = await fetch("/slop/api/me", { credentials: "include" });
-        if (me.status === 401) throw new Error("log into the SlopBot dashboard in this browser first — the consent round-trip needs that session");
         // Fetch the Twitch authorize URL (built server-side: client id,
-        // redirect, scopes, state) and walk the browser straight to Twitch.
+        // redirect, scopes, signed state) and walk the browser straight to
+        // Twitch. No dashboard session involved — the operator's control-
+        // panel session authorizes the fetch; the bot's account approves.
         const res = await api("/slop/api/twitch/authorize-url");
         if (!res.ok) throw new Error(`could not build the authorize URL (${res.status})`);
         const data = await res.json();
@@ -97,7 +94,7 @@
             : /* @__PURE__ */ React.createElement("button", { className: btn("bg-primary text-primary-foreground hover:opacity-90"), disabled: busy, onClick: connect }, busy ? "Opening Twitch…" : "Connect bot"),
           /* @__PURE__ */ React.createElement("button", { className: btn("border hover:opacity-90"), disabled: busy || loading, onClick: load }, "Refresh")),
         !connected && /* @__PURE__ */ React.createElement("p", { className: "text-xs text-muted-foreground" },
-          "Connect bot opens the Twitch consent screen — log in AS THE BOT'S account (the second user), not your own. Each streamer the bot serves must grant it moderator for the redemption/follow EventSub scopes to fire. The return trip validates the streamer's dashboard session — stay logged into the SlopBot dashboard in this browser, and make sure the instance's callback URL is registered in the Twitch developer console.")),
+          "Connect bot opens the Twitch consent screen — approve it logged in AS THE BOT'S account (the second user), not your own. Each streamer the bot serves must grant it moderator for the redemption/follow EventSub scopes to fire. The instance's callback URL must be registered in the Twitch developer console.")),
     );
   }
   (_a = window.__elementsPlugins) == null ? void 0 : _a.register("slopbot-ai-twitch-bot", TwitchBotPlugin);

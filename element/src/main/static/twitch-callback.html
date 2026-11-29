@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>twitch-three-js — rewards authorization</title>
+  <title>SlopBot — bot authorization</title>
   <style>
     body { background: #0D1335; color: #fff; font-family: system-ui, sans-serif; max-width: 34rem; margin: 12vh auto; padding: 0 1.5rem; line-height: 1.6; }
     h1 { color: #FF0099; }
@@ -14,41 +14,22 @@
   </style>
 </head>
 <body>
-  <h1>Authorization</h1>
-  <p id="status">Exchanging the authorization code…</p>
+  <h1>Bot authorization</h1>
+  <p id="status">…</p>
   <script>
-    (async () => {
-      const status = document.getElementById('status');
-      const params = new URLSearchParams(window.location.search);
-
-      if (params.get('error_description') || params.get('error')) {
-        status.className = 'err';
-        status.textContent = `Twitch refused the authorization: ${params.get('error_description') || params.get('error')}`;
-        return;
-      }
-
-      const code = params.get('code');
-      if (!code) {
-        status.className = 'err';
-        status.textContent = 'No authorization code came back — start again from /auth/twitch.';
-        return;
-      }
-
-      try {
-        const res = await fetch('/api/twitch/auth/callback', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || `exchange failed (${res.status})`);
-        status.className = 'ok';
-        status.innerHTML = `Connected as <strong>${data.broadcaster?.login ?? '?'}</strong> — channel point redemptions will now flow to the overlays.`;
-      } catch (err) {
-        status.className = 'err';
-        status.textContent = err.message;
-      }
-    })();
+    // The ELM's server-side callback (/slop/api/twitch/callback) does the
+    // exchange and redirects here with a result flag — this page only
+    // reports it. The control panel's Twitch Bot plugin shows the live
+    // status; hit Refresh there after connecting.
+    const result = new URLSearchParams(window.location.search).get('result');
+    const el = document.getElementById('status');
+    if (result === 'authorized') {
+      el.className = 'ok';
+      el.innerHTML = 'Bot connected — its credentials are stored. Back in the <strong>control panel → SlopBot AI Twitch Bot</strong>, hit Refresh to see the live status.';
+    } else {
+      el.className = 'err';
+      el.textContent = 'The authorization did not complete (the code exchange failed, the signed state expired, or Twitch refused). Retry from the control panel.';
+    }
   </script>
 </body>
 </html>
