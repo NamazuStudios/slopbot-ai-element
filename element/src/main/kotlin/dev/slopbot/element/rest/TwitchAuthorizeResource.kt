@@ -168,7 +168,21 @@ class TwitchAuthorizeResource {
             log.info("bot callback: the token exchange failed ({}) {}", tokenResp.statusCode(), tokenResp.body().take(300))
             return callbackRedirect("failed-exchange-${tokenResp.statusCode()}")
         }
-        val tokens = parseForm(tokenResp.body())
+        val tokens = try {
+            // Twitch's token endpoint answers JSON (application/json) — the
+            // old form parse silently lost every field (200 + no access_token
+            // → failed-no-token).
+            val node = com.fasterxml.jackson.databind.ObjectMapper().readTree(tokenResp.body())
+            mapOf(
+                "access_token" to node.get("access_token")?.asText(),
+                "refresh_token" to node.get("refresh_token")?.asText(),
+                "scope" to node.get("scope")?.asText(),
+                "expires_in" to node.get("expires_in")?.asText(),
+            )
+        } catch (_: Exception) {
+            log.info("bot callback: could not parse the token response body: {}", tokenResp.body().take(300))
+            emptyMap()
+        }
         val accessToken = tokens["access_token"] ?: run {
             log.info("bot callback: the token response carried no access_token")
             return callbackRedirect("failed-no-token")
