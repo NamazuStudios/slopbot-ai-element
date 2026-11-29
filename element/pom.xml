@@ -69,6 +69,17 @@
             <artifactId>api</artifactId>
             <version>1.2.21</version>
         </dependency>
+        <!-- The Stripe element API — the commerce layer's checkout/portal
+             contract, PACKAGED INTO THE ELM: the element loader's consumer
+             scan must resolve the typed event classes at load time (the
+             stripe element itself need not be deployed — the surface
+             degrades without it). -->
+        <dependency>
+            <groupId>dev.getelements.elements.stripe</groupId>
+            <artifactId>api</artifactId>
+            <version>1.0.11</version>
+            <classifier>dev.getelements.elements.stripe.api</classifier>
+        </dependency>
         <!-- Guice. The version recommended and tested with Namazu Elements -->
         <dependency>
             <groupId>com.google.inject</groupId>

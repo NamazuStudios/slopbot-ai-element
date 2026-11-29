@@ -1,5 +1,6 @@
 package dev.slopbot.element.engine
 
+import dev.slopbot.element.service.TestCommerce
 import dev.slopbot.element.dao.SlopAssetDao
 import dev.slopbot.element.dao.SlopHistoryDao
 import dev.slopbot.element.model.Participant
@@ -19,7 +20,7 @@ import org.junit.jupiter.api.Test
 class ModerationLoopE2ETest {
 
     private val dao = InMemorySlopDao()
-    private val engine = SlopEngine(dao, NoopAssetDao(), NoopHistoryDao(), SlopEvents(), SlopConfig())
+    private val engine = SlopEngine(dao, NoopAssetDao(), NoopHistoryDao(), SlopEvents(), SlopConfig(), TestCommerce.commerce())
 
     private class NoopAssetDao : SlopAssetDao {
         override fun list(tag: String?) = emptyList<dev.slopbot.element.model.SlopAsset>()

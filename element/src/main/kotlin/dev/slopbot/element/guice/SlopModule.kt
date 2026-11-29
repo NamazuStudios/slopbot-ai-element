@@ -7,6 +7,7 @@ import dev.slopbot.element.dao.SlopAuditDao
 import dev.slopbot.element.dao.SlopAuditor
 import dev.slopbot.element.dao.SlopDao
 import dev.slopbot.element.dao.SlopHistoryDao
+import dev.slopbot.element.service.SlopCommerce
 import dev.slopbot.element.dao.SlopPodLeaseDao
 import dev.slopbot.element.dao.SlopOverlayKeyDao
 import dev.slopbot.element.dao.SlopTwitchAuthDao
@@ -76,6 +77,16 @@ class SlopModule : PrivateModule() {
         bind(PodWsProtocol::class.java).asEagerSingleton()
         bind(PodWebsocketClient::class.java).asEagerSingleton()
 
+        // The commerce layer (Commerce — GREENLIT): bound + exposed like the
+        // other services; the catalog ensure runs lazily on the first
+        // commerce request (the platform services are request-scoped — the
+        // same reason SlopAuth is not eager below). The @ElementEventConsumer
+        // methods on the class register through this service record.
+        bind(dev.slopbot.element.dao.SlopPlanDao::class.java)
+            .to(dev.slopbot.element.dao.StandardSlopPlanDao::class.java)
+        bind(dev.slopbot.element.service.SlopCommerce::class.java).asEagerSingleton()
+
+
         // The REST auth gate.
         //
         // NOT an eager singleton: SlopAuth injects the platform's
@@ -121,6 +132,7 @@ class SlopModule : PrivateModule() {
         expose(SlopEngine::class.java)
         expose(SlopPodRegistry::class.java)
         expose(SlopEvents::class.java)
+        expose(SlopCommerce::class.java)
         expose(SlopDao::class.java)
         expose(SlopTwitchAuthDao::class.java)
         expose(SlopOverlayKeyDao::class.java)

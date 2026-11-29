@@ -6,6 +6,7 @@ import dev.getelements.elements.sdk.annotation.ElementServiceImplementation
 import dev.slopbot.element.model.Slop
 import dev.slopbot.element.model.SlopAsset
 import dev.slopbot.element.model.SlopAudit
+import dev.slopbot.element.model.SlopPlan
 import dev.slopbot.element.dao.SlopModification
 
 /**
@@ -23,5 +24,6 @@ class SlopbotEntityRegistry : EntityRegistry {
         SlopAsset::class.java,
         SlopAudit::class.java,
         SlopModification::class.java,
+        SlopPlan::class.java,
     )
 }

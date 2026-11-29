@@ -302,7 +302,10 @@
 <main>
   <div class="page-head">
     <h1 id="pane-title">Slops</h1>
-    <div class="who"><div class="avatar"></div><span>Placeholder Streamer</span></div>
+    <div style="display:flex; align-items:center; gap:1rem;">
+      <span id="balances" style="font-size:.85rem; color:var(--muted);"></span>
+      <div class="who"><div class="avatar"></div><span>Placeholder Streamer</span></div>
+    </div>
   </div>
 
   <!-- SLOPS -->
@@ -1511,6 +1514,21 @@
     } catch (e) { /* anonymous — the overlay stays unkeyed */ }
   })();
   loadMe();
+  // The balances (Commerce): the two line items as ruled — the paid-credit
+  // wallet and the Plan-credit stack — refreshed with the queue polls.
+  async function loadBalances() {
+    try {
+      const res = await fetch('/slop/api/commerce/plan');
+      if (!res.ok) return;
+      const p = await res.json();
+      const el = document.getElementById('balances');
+      const parts = [`Slops: ${p.wallet} Remaining`];
+      if (p.quotaMax > 0) parts.push(`Subscription — ${p.quota}/${p.quotaMax} Monthly Quota`);
+      el.textContent = parts.join(' · ');
+    } catch (_) {}
+  }
+  loadBalances();
+  setInterval(loadBalances, 30000);
 </script>
 </body>
 </html>

@@ -83,6 +83,7 @@ class SlopEngine @Inject constructor(
     private val historyDao: SlopHistoryDao,
     val events: SlopEvents,
     val config: SlopConfig,
+    val commerce: SlopCommerce,
 ) : SlopEngineService {
 
     private val log = org.slf4j.LoggerFactory.getLogger(SlopEngine::class.java)
@@ -1141,6 +1142,15 @@ class SlopEngine @Inject constructor(
             events.broadcast("note", mapOf("text" to "give the slop a prompt first"))
             return false
         }
+        // The burn (Commerce): 1 token per slop, always the STREAMER's
+        // balances (viewer-triggered included) — Plan credits first, then
+        // the paid wallet; fail closed when both are empty.
+        val channel = config.snapshot()["channel"]?.toString()?.ifEmpty { null } ?: user?.login
+        if (channel != null && !commerce.burnForBuild(channel)) {
+            events.broadcast("note", mapOf("text" to "out of Slop Tokens — the streamer needs credits"))
+            events.broadcast("queue", mapOf("queue" to queue.values.toList()))
+            return false
+        }
         val author = user?.login
             ?: config.snapshot()["channel"]?.toString()?.ifEmpty { "streamer" }
             ?: "streamer"
@@ -1237,6 +1247,12 @@ class SlopEngine @Inject constructor(
             history.addFirst(item)
             if (history.size > 50) history.removeLast()
         }
+        // The mulligan (Commerce §viewer protection): a failed build credits
+        // the burn back — the retry is a fresh generate() charge, net zero.
+        try {
+            val channel = config.snapshot()["channel"]?.toString()?.ifEmpty { null }
+            if (channel != null) commerce.creditWallet(channel, 1)
+        } catch (_: Exception) { /* best-effort — the failure path never blocks on the credit */ }
         events.broadcast("note", mapOf("text" to ("build failed: " + (reason ?: "agent failure"))))
         events.broadcast("queue", mapOf("queue" to queue.values.toList()))
         startNextBuild()
