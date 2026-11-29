@@ -6,6 +6,7 @@ import dev.slopbot.element.dao.SlopTwitchAuthDao
 import dev.slopbot.element.model.TwitchAuth
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.GET
+import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.core.MediaType
@@ -45,6 +46,7 @@ class TwitchAuthorizeResource {
         )
         private const val AUTHORIZE_URL = "https://id.twitch.tv/oauth2/authorize"
         private const val TOKEN_URL = "https://id.twitch.tv/oauth2/token"
+        private const val REVOKE_URL = "https://id.twitch.tv/oauth2/revoke"
         private const val ME_URL = "https://api.twitch.tv/helix/users"
     }
 
@@ -169,14 +171,45 @@ class TwitchAuthorizeResource {
         return Response.ok(body).build()
     }
 
+    /**
+     * Disconnect the bot: the stored credentials are dropped (Twitch's
+     * revocation endpoint is called best-effort) and the status flips to
+     * unauthorized. The pod simply runs without chat-posting/EventSub until
+     * a fresh authorization round-trip.
+     */
+    @POST
+    @Path("revoke")
+    fun revoke(@jakarta.ws.rs.core.Context request: jakarta.servlet.http.HttpServletRequest): Response {
+        val user = auth.currentUser(request) ?: throw SlopAuth.unauthorized()
+        val stored = twitchAuthDao.findByStreamer(user.name ?: "")
+        if (stored != null) {
+            try {
+                val clientId = providerCredentials()?.clientId ?: ""
+                val client = HttpClient.newHttpClient()
+                val req = HttpRequest.newBuilder()
+                    .uri(URI.create(REVOKE_URL))
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .POST(HttpRequest.BodyPublishers.ofString(
+                        "client_id=${URLEncoder.encode(clientId, Charsets.UTF_8)}" +
+                        "&token=${URLEncoder.encode(stored.accessToken, Charsets.UTF_8)}"))
+                    .build()
+                client.send(req, HttpResponse.BodyHandlers.discarding())
+            } catch (_: Exception) {
+                // best-effort — the local record is dropped regardless
+            }
+            twitchAuthDao.delete(user.name ?: "")
+        }
+        return Response.ok(mapOf("authorized" to false)).build()
+    }
+
     private fun dashboardRedirect(flag: String): Response =
         Response.temporaryRedirect(URI("/dashboard.html?twitch=$flag")).build()
 
     /** The registered redirect: the ELM's public REST root + the callback path. */
     private fun callbackUri(): String {
         val elementRecord = element.getElementRecord()
-        val raw = elementRecord.attributes().getAttributeOptional("dev.slopbot.element.elm.url")?.toString() ?: ""
-        val base = Regex("^Optional\\[(.*)\\]$").find(raw)?.groupValues?.get(1) ?: raw
+        val raw = elementRecord.attributes().getAttributeOptional("dev.slopbot.element.elm.url").orElse(null)
+        val base = dev.slopbot.element.AttrUnwrap.unwrap(raw) ?: ""
         val trimmed = (base.ifEmpty { "http://localhost:8080" }).replace("/+$", "")
         return "$trimmed/slop/api/twitch/callback"
     }
