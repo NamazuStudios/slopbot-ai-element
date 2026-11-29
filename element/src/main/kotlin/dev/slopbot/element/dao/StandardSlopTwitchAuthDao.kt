@@ -17,6 +17,11 @@ class StandardSlopTwitchAuthDao @Inject constructor(
             .filter(dev.morphia.query.filters.Filters.eq("streamer", streamer.lowercase()))
             .first()
 
+    override fun findBot(): TwitchAuth? =
+        datastore.find(TwitchAuth::class.java)
+            .filter(dev.morphia.query.filters.Filters.eq("streamer", ""))
+            .first()
+
     override fun put(auth: TwitchAuth): TwitchAuth {
         datastore.save(auth)
         return auth

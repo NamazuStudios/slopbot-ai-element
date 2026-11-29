@@ -19,16 +19,20 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 
 /**
- * The Twitch bot authorization (Pod Boot Mechanics §credentials): the
- * streamer authorizes the BOT's Twitch app once — chat:read, chat:edit,
- * EventSub channel scopes — and the ELM holds the token, injecting it at
- * dispatch (`SLOP_TWITCH_*`). No separate bot account: the bot posts as
- * the broadcaster via the Helix chat endpoint, per the reference design.
+ * The Twitch bot authorization (Pod Boot Mechanics §credentials): the BOT
+ * is a SECOND Twitch user — its own account, entirely separate from the
+ * operator who performs the connect and from the streamer whose channel the
+ * bot serves. The operator connects it once from the admin panel; the bot's
+ * own Twitch account approves the consent screen; the ELM holds the token
+ * and injects it at dispatch (`SLOP_TWITCH_*`) into every worker pod. The
+ * bot posts chat in the streamer's channel AS THE BOT and listens to
+ * EventSub there — the streamer must grant the bot moderator for the
+ * redemption/follow scopes to function.
  *
- * Flow: `GET /slop/api/twitch/authorize` (session-authed) → the Twitch
- * consent screen → `GET /slop/api/twitch/callback?code=...` → token
- * exchange → stored per streamer → the dispatch reads it. A streamer
- * without one gets a pod with anonymous chat capture and dormant EventSub.
+ * Flow: the admin panel's `Connect bot` → the Twitch consent screen (the
+ * browser logs in AS the bot) → `GET /slop/api/twitch/callback?code=...` →
+ * token exchange → stored as the global bot record → the dispatch reads it.
+ * Without one, pods run with anonymous chat capture and dormant EventSub.
  */
 @Path("/twitch")
 @Produces(MediaType.APPLICATION_JSON)
@@ -162,8 +166,13 @@ class TwitchAuthorizeResource {
         val meResp = client.send(meReq, HttpResponse.BodyHandlers.ofString())
         val me = parseHelixUser(meResp.body()) ?: return dashboardRedirect("failed")
 
+        // The consenting Twitch account IS the bot — a second user, entirely
+        // separate from the operator whose session performed the connect and
+        // from the streamer whose channel the bot serves. Store it as the
+        // global bot record (streamer == "" sentinel); the dispatch hands
+        // these credentials to every worker pod.
         val authDoc = TwitchAuth()
-        authDoc.streamer = user.name ?: ""
+        authDoc.streamer = ""
         authDoc.accessToken = accessToken
         authDoc.refreshToken = tokens["refresh_token"] ?: ""
         authDoc.scope = tokens["scope"] ?: SCOPES.joinToString(" ")
@@ -177,16 +186,16 @@ class TwitchAuthorizeResource {
         return dashboardRedirect("authorized")
     }
 
-    /** The stored credentials for the streamer (the dispatch reads these). */
+    /** The bot's stored credentials (the dispatch reads these). */
     @GET
     @Path("status")
     fun status(@jakarta.ws.rs.core.Context request: jakarta.servlet.http.HttpServletRequest): Response {
-        val user = auth.currentUser(request) ?: throw SlopAuth.unauthorized()
-        val stored = twitchAuthDao.findByStreamer(user.name ?: "")
+        auth.currentUser(request) ?: throw SlopAuth.unauthorized()
+        val bot = twitchAuthDao.findBot()
         val body = linkedMapOf<String, Any?>(
-            "authorized" to (stored != null),
-            "broadcasterLogin" to (stored?.broadcasterLogin ?: ""),
-            "obtainedAt" to (stored?.obtainedAt ?: 0L),
+            "authorized" to (bot != null),
+            "broadcasterLogin" to (bot?.broadcasterLogin ?: ""),
+            "obtainedAt" to (bot?.obtainedAt ?: 0L),
         )
         return Response.ok(body).build()
     }
@@ -200,9 +209,9 @@ class TwitchAuthorizeResource {
     @POST
     @Path("revoke")
     fun revoke(@jakarta.ws.rs.core.Context request: jakarta.servlet.http.HttpServletRequest): Response {
-        val user = auth.currentUser(request) ?: throw SlopAuth.unauthorized()
-        val stored = twitchAuthDao.findByStreamer(user.name ?: "")
-        if (stored != null) {
+        auth.currentUser(request) ?: throw SlopAuth.unauthorized()
+        val bot = twitchAuthDao.findBot()
+        if (bot != null) {
             try {
                 val clientId = providerCredentials()?.clientId ?: ""
                 val client = HttpClient.newHttpClient()
@@ -211,13 +220,13 @@ class TwitchAuthorizeResource {
                     .header("Content-Type", "application/x-www-form-urlencoded")
                     .POST(HttpRequest.BodyPublishers.ofString(
                         "client_id=${URLEncoder.encode(clientId, Charsets.UTF_8)}" +
-                        "&token=${URLEncoder.encode(stored.accessToken, Charsets.UTF_8)}"))
+                        "&token=${URLEncoder.encode(bot.accessToken, Charsets.UTF_8)}"))
                     .build()
                 client.send(req, HttpResponse.BodyHandlers.discarding())
             } catch (_: Exception) {
                 // best-effort — the local record is dropped regardless
             }
-            twitchAuthDao.delete(user.name ?: "")
+            twitchAuthDao.delete("")
         }
         return Response.ok(mapOf("authorized" to false)).build()
     }

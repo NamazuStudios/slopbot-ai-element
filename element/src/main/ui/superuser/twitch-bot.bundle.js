@@ -75,9 +75,9 @@
     const connected = status?.authorized;
     return /* @__PURE__ */ React.createElement("div", { className: "p-6 max-w-xl space-y-4" },
       /* @__PURE__ */ React.createElement("div", null,
-        /* @__PURE__ */ React.createElement("h2", { className: "text-lg font-semibold" }, "Twitch bot connection"),
+        /* @__PURE__ */ React.createElement("h2", { className: "text-lg font-semibold" }, "Twitch bot (a second user)"),
         /* @__PURE__ */ React.createElement("p", { className: "text-sm text-muted-foreground" },
-          "The broadcaster's own Twitch credentials the worker pod posts chat and listens to EventSub with. One consent round-trip; revocable at any time.")),
+          "The bot is its own Twitch account — separate from yours and from the streamers it serves. Its credentials are what the worker pods use to post chat and listen to EventSub in each streamer's channel.")),
       loading ? /* @__PURE__ */ React.createElement("div", { className: "text-sm text-muted-foreground" }, "Loading…")
         : error ? /* @__PURE__ */ React.createElement("div", { className: "text-sm text-destructive" }, error)
         : /* @__PURE__ */ React.createElement(React.Fragment, null,
@@ -87,7 +87,7 @@
               ? /* @__PURE__ */ React.createElement("span", { className: "text-sm font-medium text-green-600" }, "● connected")
               : /* @__PURE__ */ React.createElement("span", { className: "text-sm text-muted-foreground" }, "○ not connected")),
           connected && /* @__PURE__ */ React.createElement("div", { className: "text-sm" },
-            /* @__PURE__ */ React.createElement("span", { className: "text-muted-foreground" }, "Broadcasting as: "),
+            /* @__PURE__ */ React.createElement("span", { className: "text-muted-foreground" }, "Bot account: "),
             /* @__PURE__ */ React.createElement("span", { className: "font-medium" }, status.broadcasterLogin || "—")),
           connected && status.obtainedAt > 0 && /* @__PURE__ */ React.createElement("div", { className: "text-sm text-muted-foreground" },
             "Authorized ", new Date(status.obtainedAt).toLocaleString())),
@@ -97,7 +97,7 @@
             : /* @__PURE__ */ React.createElement("button", { className: btn("bg-primary text-primary-foreground hover:opacity-90"), disabled: busy, onClick: connect }, busy ? "Opening Twitch…" : "Connect bot"),
           /* @__PURE__ */ React.createElement("button", { className: btn("border hover:opacity-90"), disabled: busy || loading, onClick: load }, "Refresh")),
         !connected && /* @__PURE__ */ React.createElement("p", { className: "text-xs text-muted-foreground" },
-          "Connect bot opens the Twitch consent screen directly (chat read/write, redemptions, followers). The return trip validates the streamer's dashboard session — stay logged into the SlopBot dashboard in this browser, and make sure the instance's callback URL is registered in the Twitch developer console.")),
+          "Connect bot opens the Twitch consent screen — log in AS THE BOT'S account (the second user), not your own. Each streamer the bot serves must grant it moderator for the redemption/follow EventSub scopes to fire. The return trip validates the streamer's dashboard session — stay logged into the SlopBot dashboard in this browser, and make sure the instance's callback URL is registered in the Twitch developer console.")),
     );
   }
   (_a = window.__elementsPlugins) == null ? void 0 : _a.register("slopbot-ai-twitch-bot", TwitchBotPlugin);

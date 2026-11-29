@@ -18,6 +18,7 @@ class SlopPodRegistryTest {
 
         private val twitchDao = object : dev.slopbot.element.dao.SlopTwitchAuthDao {
         override fun findByStreamer(streamer: String) = null
+        override fun findBot() = null
         override fun put(auth: dev.slopbot.element.model.TwitchAuth) = auth
         override fun delete(streamer: String) {}
     }

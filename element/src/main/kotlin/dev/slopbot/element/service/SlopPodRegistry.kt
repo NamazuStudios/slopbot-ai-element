@@ -41,14 +41,23 @@ class SlopPodRegistry @Inject constructor(
      * execute a JobRequest against the `slopbot-pod` profile directly.
      */
     private fun dispatchViaConductor(streamer: String, token: String, mode: String): Any? {
-        // The streamer's bot authorization (if any) — the Twitch credentials the
-        // worker needs for chat write + EventSub. Missing = anonymous chat
-        // capture, EventSub dormant (the reference's graceful degradation).
-        val twitchEnv = twitchAuthDao.findByStreamer(streamer)?.let { auth -> mapOf(
-            "SLOP_TWITCH_USERNAME" to (auth.broadcasterLogin),
-            "SLOP_TWITCH_OAUTH_TOKEN" to (auth.accessToken),
-            "SLOP_TWITCH_BROADCASTER_ID" to (auth.broadcasterId),
-            "SLOP_CHANNEL" to (auth.broadcasterLogin),
+        // The bot's Twitch credentials (a SECOND user, connected from the
+        // admin panel — separate from the streamer and from the operator).
+        // Every pod posts chat in the streamer's channel AS THE BOT; EventSub
+        // subscriptions target the streamer's channel with the bot as the
+        // moderator token-holder. Missing bot = anonymous chat capture,
+        // EventSub dormant (the reference's graceful degradation).
+        val appClientId = dev.slopbot.element.AttrUnwrap.unwrap(
+            dev.getelements.elements.sdk.ElementSupplier
+                .getElementLocal(SlopPodRegistry::class.java).get()
+                .getElementRecord().attributes()
+                .getAttributeOptional("dev.slopbot.element.twitch.app.client-id").orElse(null)
+        ) ?: ""
+        val twitchEnv = twitchAuthDao.findBot()?.let { bot -> mapOf(
+            "SLOP_TWITCH_USERNAME" to (bot.broadcasterLogin),
+            "SLOP_TWITCH_OAUTH_TOKEN" to (bot.accessToken),
+            "SLOP_TWITCH_CLIENT_ID" to appClientId,
+            "SLOP_CHANNEL" to streamer,
         )} ?: mapOf(
             "SLOP_CHANNEL" to streamer,
         )
