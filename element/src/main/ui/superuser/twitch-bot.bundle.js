@@ -52,6 +52,26 @@
         setBusy(false);
       }
     }
+    async function connect() {
+      setBusy(true);
+      setError(null);
+      try {
+        // The consent round-trip authenticates with the streamer's dashboard
+        // session cookie (a bare navigation carries no Elements session
+        // header) — check it BEFORE sending the browser to Twitch.
+        const me = await fetch("/slop/api/me", { credentials: "include" });
+        if (me.status === 401) throw new Error("log into the SlopBot dashboard in this browser first — the consent round-trip needs that session");
+        // Fetch the Twitch authorize URL (built server-side: client id,
+        // redirect, scopes, state) and walk the browser straight to Twitch.
+        const res = await api("/slop/api/twitch/authorize-url");
+        if (!res.ok) throw new Error(`could not build the authorize URL (${res.status})`);
+        const data = await res.json();
+        window.location.href = data.authorizeUrl;
+      } catch (e) {
+        setError(e.message);
+        setBusy(false);
+      }
+    }
     const connected = status?.authorized;
     return /* @__PURE__ */ React.createElement("div", { className: "p-6 max-w-xl space-y-4" },
       /* @__PURE__ */ React.createElement("div", null,
@@ -74,13 +94,10 @@
         /* @__PURE__ */ React.createElement("div", { className: "flex gap-2" },
           connected
             ? /* @__PURE__ */ React.createElement("button", { className: btn("border hover:opacity-90"), disabled: busy, onClick: disconnect }, busy ? "Disconnecting…" : "Disconnect bot")
-            : /* @__PURE__ */ React.createElement("button", {
-                className: btn("bg-primary text-primary-foreground hover:opacity-90"),
-                onClick: () => { window.location.href = "/slop/api/twitch/authorize"; }
-              }, "Connect bot"),
+            : /* @__PURE__ */ React.createElement("button", { className: btn("bg-primary text-primary-foreground hover:opacity-90"), disabled: busy, onClick: connect }, busy ? "Opening Twitch…" : "Connect bot"),
           /* @__PURE__ */ React.createElement("button", { className: btn("border hover:opacity-90"), disabled: busy || loading, onClick: load }, "Refresh")),
         !connected && /* @__PURE__ */ React.createElement("p", { className: "text-xs text-muted-foreground" },
-          "The consent round-trip runs in this browser against the streamer's dashboard session — make sure you are logged into the SlopBot dashboard in the same browser before connecting. Twitch must also have this instance's callback URL registered.")),
+          "Connect bot opens the Twitch consent screen directly (chat read/write, redemptions, followers). The return trip validates the streamer's dashboard session — stay logged into the SlopBot dashboard in this browser, and make sure the instance's callback URL is registered in the Twitch developer console.")),
     );
   }
   (_a = window.__elementsPlugins) == null ? void 0 : _a.register("slopbot-ai-twitch-bot", TwitchBotPlugin);

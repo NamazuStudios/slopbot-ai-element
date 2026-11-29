@@ -96,11 +96,31 @@ class TwitchAuthorizeResource {
         val user = auth.currentUser(request) ?: throw SlopAuth.unauthorized()
         val app = providerCredentials() ?: throw SlopAuth.unauthorized()
         val state = URLEncoder.encode(user.name, Charsets.UTF_8)
-        val redirect = callbackUri()
-        val target = "$AUTHORIZE_URL?client_id=${app.clientId}&redirect_uri=${URLEncoder.encode(redirect, Charsets.UTF_8)}" +
-            "&response_type=code&scope=${URLEncoder.encode(SCOPES.joinToString(" "), Charsets.UTF_8)}&state=$state"
-        return Response.temporaryRedirect(URI(target)).build()
+        return Response.temporaryRedirect(URI(authorizeUrl(app, state))).build()
     }
+
+    /**
+     * The authorize URL itself — the control-panel plugin fetches this
+     * (Elements-session-authed) and sends the browser straight to
+     * id.twitch.tv, so the OIDC walkthrough starts at Twitch, not at the
+     * element's own redirect hop (which a bare navigation can't
+     * authenticate).
+     */
+    @GET
+    @Path("authorize-url")
+    fun authorizeUrl(@jakarta.ws.rs.core.Context request: jakarta.servlet.http.HttpServletRequest): Response {
+        val user = auth.currentUser(request) ?: throw SlopAuth.unauthorized()
+        val app = providerCredentials() ?: throw SlopAuth.unauthorized()
+        val state = URLEncoder.encode(user.name, Charsets.UTF_8)
+        return Response.ok(mapOf(
+            "authorizeUrl" to authorizeUrl(app, state),
+            "redirectUri" to callbackUri(),
+        )).build()
+    }
+
+    private fun authorizeUrl(app: AppCredentials, state: String): String =
+        "$AUTHORIZE_URL?client_id=${app.clientId}&redirect_uri=${URLEncoder.encode(callbackUri(), Charsets.UTF_8)}" +
+            "&response_type=code&scope=${URLEncoder.encode(SCOPES.joinToString(" "), Charsets.UTF_8)}&state=$state"
 
     /**
      * Step 2: the callback. Exchanges the code, resolves the broadcaster,
