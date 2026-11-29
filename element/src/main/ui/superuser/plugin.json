@@ -6,6 +6,12 @@
       "icon": "Package",
       "bundlePath": "plugin.bundle.js",
       "route": "slopbot-ai-assets"
+    },
+    {
+      "label": "SlopBot AI Twitch Bot",
+      "icon": "Bot",
+      "bundlePath": "twitch-bot.bundle.js",
+      "route": "slopbot-ai-twitch-bot"
     }
   ]
 }

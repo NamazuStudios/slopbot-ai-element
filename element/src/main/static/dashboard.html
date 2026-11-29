@@ -1448,15 +1448,6 @@
       const who = document.querySelector('.page-head .who');
       who.querySelector('.avatar').outerHTML = avatar;
       who.querySelector('span').textContent = me.displayName || me.name || 'streamer';
-      // The bot connection — the broadcaster's own credentials the worker pod
-      // posts chat and listens to EventSub with. One round-trip, revocable.
-      let bot = { authorized: false };
-      try { const botRes = await fetch('/slop/api/twitch/status'); if (botRes.ok) bot = await botRes.json(); } catch (_) {}
-      const botRow = bot.authorized
-        ? `<span style="color:#35c07f;">● connected as ${bot.broadcasterLogin || me.name}</span>
-           <button class="btn ghost" id="bot-revoke" style="padding:.25rem .7rem; font-size:.75rem; margin-left:.6rem;">disconnect</button>`
-        : `<span style="color:var(--muted);">○ not connected</span>
-           <button class="btn" id="bot-authorize" style="padding:.25rem .7rem; font-size:.75rem; margin-left:.6rem;">Connect bot</button>`;
       document.getElementById('pane-account').innerHTML = `
         <div class="account" style="max-width:560px;">
           <div class="card">
@@ -1470,18 +1461,9 @@
               <div class="card"><h3>Plan</h3>${me.superuser ? 'SUPERUSER' : 'slopbot.gg'}</div>
               <div class="card"><h3>Logged in as</h3>${me.name}</div>
               <div class="card"><h3>Slops owned</h3>${document.querySelectorAll('.slop-card').length}</div>
-              <div class="card" style="grid-column:1 / -1;"><h3>Bot (chat + EventSub)</h3>${botRow}</div>
             </div>
           </div>
         </div>`;
-      const authorizeBtn = document.getElementById('bot-authorize');
-      if (authorizeBtn) authorizeBtn.addEventListener('click', () => { location.href = '/slop/api/twitch/authorize'; });
-      const revokeBtn = document.getElementById('bot-revoke');
-      if (revokeBtn) revokeBtn.addEventListener('click', async () => {
-        revokeBtn.disabled = true; revokeBtn.textContent = 'disconnecting…';
-        try { await fetch('/slop/api/twitch/revoke', { method: 'POST' }); } catch (_) {}
-        await loadMe(); // re-render with the fresh status
-      });
     } catch (_) { /* offline — placeholders stand */ }
   }
 
