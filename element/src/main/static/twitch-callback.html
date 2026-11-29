@@ -28,7 +28,7 @@
       el.innerHTML = 'Bot connected — its credentials are stored. Back in the <strong>control panel → SlopBot AI Twitch Bot</strong>, hit Refresh to see the live status.';
     } else {
       el.className = 'err';
-      el.textContent = 'The authorization did not complete (the code exchange failed, the signed state expired, or Twitch refused). Retry from the control panel.';
+      el.textContent = `The authorization did not complete (${result ?? 'no result flag'}). Retry from the control panel — the server log carries the exact step if it recurs.`;
     }
   </script>
 </body>

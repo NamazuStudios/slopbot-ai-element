@@ -38,6 +38,8 @@ import java.net.http.HttpResponse
 @Produces(MediaType.APPLICATION_JSON)
 class TwitchAuthorizeResource {
 
+    private val log = org.slf4j.LoggerFactory.getLogger(TwitchAuthorizeResource::class.java)
+
     private val element: Element = ElementSupplier.getElementLocal(TwitchAuthorizeResource::class.java).get()
 
     private val auth: SlopAuth by lazy { element.getServiceLocator().getInstance(SlopAuth::class.java) }
@@ -136,9 +138,16 @@ class TwitchAuthorizeResource {
     @GET
     @Path("callback")
     fun callback(@jakarta.ws.rs.core.Context request: jakarta.servlet.http.HttpServletRequest): Response {
-        val code = request.getParameter("code") ?: return callbackRedirect("failed")
-        val app = providerCredentials() ?: return callbackRedirect("failed")
-        if (!verifyState(request.getParameter("state"), app.clientSecret)) return callbackRedirect("failed")
+        val app = providerCredentials() ?: run { log.info("bot callback: no app credentials"); return callbackRedirect("failed-credentials") }
+        if (request.getParameter("error") != null) {
+            log.info("bot callback: Twitch refused: {}", request.getParameter("error_description"))
+            return callbackRedirect("failed-twitch-refused")
+        }
+        val code = request.getParameter("code") ?: run { log.info("bot callback: no code"); return callbackRedirect("failed-no-code") }
+        if (!verifyState(request.getParameter("state"), app.clientSecret)) {
+            log.info("bot callback: the signed state did not verify (expired/mangled/forged)")
+            return callbackRedirect("failed-state")
+        }
         val form = mapOf(
             "client_id" to app.clientId,
             "client_secret" to app.clientSecret,
@@ -155,9 +164,15 @@ class TwitchAuthorizeResource {
             }))
             .build()
         val tokenResp = client.send(tokenReq, HttpResponse.BodyHandlers.ofString())
-        if (tokenResp.statusCode() != 200) return callbackRedirect("failed")
+        if (tokenResp.statusCode() != 200) {
+            log.info("bot callback: the token exchange failed ({}) {}", tokenResp.statusCode(), tokenResp.body().take(300))
+            return callbackRedirect("failed-exchange-${tokenResp.statusCode()}")
+        }
         val tokens = parseForm(tokenResp.body())
-        val accessToken = tokens["access_token"] ?: return callbackRedirect("failed")
+        val accessToken = tokens["access_token"] ?: run {
+            log.info("bot callback: the token response carried no access_token")
+            return callbackRedirect("failed-no-token")
+        }
 
         val meReq = HttpRequest.newBuilder()
             .uri(URI.create(ME_URL))
@@ -166,7 +181,8 @@ class TwitchAuthorizeResource {
             .GET()
             .build()
         val meResp = client.send(meReq, HttpResponse.BodyHandlers.ofString())
-        val me = parseHelixUser(meResp.body()) ?: return callbackRedirect("failed")
+        if (meResp.statusCode() != 200) log.info("bot callback: the helix users lookup failed ({}) {}", meResp.statusCode(), meResp.body().take(300))
+        val me = parseHelixUser(meResp.body()) ?: return callbackRedirect("failed-helix-${meResp.statusCode()}")
 
         // The consenting Twitch account IS the bot — a second user, entirely
         // separate from the operator whose session performed the connect and
