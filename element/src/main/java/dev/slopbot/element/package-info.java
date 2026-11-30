@@ -27,6 +27,7 @@
 @ElementService(dev.slopbot.element.service.SlopEngine.class)
 @ElementService(dev.slopbot.element.engine.SlopEvents.class)
 @ElementService(dev.slopbot.element.service.SlopCommerce.class)
+@ElementService(dev.slopbot.element.service.SlopCommerceEvents.class)
 @ElementService(dev.slopbot.element.dao.SlopDao.class)
 @ElementService(dev.slopbot.element.dao.SlopAuditDao.class)
 @ElementService(dev.slopbot.element.dao.SlopAuditor.class)

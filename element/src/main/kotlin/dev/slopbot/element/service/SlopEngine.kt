@@ -83,8 +83,13 @@ class SlopEngine @Inject constructor(
     private val historyDao: SlopHistoryDao,
     val events: SlopEvents,
     val config: SlopConfig,
-    val commerce: SlopCommerce,
+    // The commerce ops resolve PER CALL (per-request construction inside the
+    // caller's scope — the singleton engine must not hold a frozen one).
+    private val commerceProvider: jakarta.inject.Provider<SlopCommerce>,
 ) : SlopEngineService {
+
+    /** The fresh commerce ops for this call (the burn/credit-back path). */
+    private fun commerce(): SlopCommerce = commerceProvider.get()
 
     private val log = org.slf4j.LoggerFactory.getLogger(SlopEngine::class.java)
 
@@ -1146,7 +1151,7 @@ class SlopEngine @Inject constructor(
         // balances (viewer-triggered included) — Plan credits first, then
         // the paid wallet; fail closed when both are empty.
         val channel = config.snapshot()["channel"]?.toString()?.ifEmpty { null } ?: user?.login
-        if (channel != null && !commerce.burnForBuild(channel)) {
+        if (channel != null && !commerce().burnForBuild(channel)) {
             events.broadcast("note", mapOf("text" to "out of Slop Tokens — the streamer needs credits"))
             events.broadcast("queue", mapOf("queue" to queue.values.toList()))
             return false
@@ -1251,7 +1256,7 @@ class SlopEngine @Inject constructor(
         // the burn back — the retry is a fresh generate() charge, net zero.
         try {
             val channel = config.snapshot()["channel"]?.toString()?.ifEmpty { null }
-            if (channel != null) commerce.creditWallet(channel, 1)
+            if (channel != null) commerce().creditWallet(channel, 1)
         } catch (_: Exception) { /* best-effort — the failure path never blocks on the credit */ }
         events.broadcast("note", mapOf("text" to ("build failed: " + (reason ?: "agent failure"))))
         events.broadcast("queue", mapOf("queue" to queue.values.toList()))

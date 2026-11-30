@@ -59,7 +59,7 @@ class PodWebsocketTest {
         val dao = InMemorySlopDao()
         val events = SlopEvents()
         val config = SlopConfig()
-        val engine = SlopEngine(dao, NoopAssetDao(), NoopHistoryDao(), events, config, TestCommerce.commerce())
+        val engine = SlopEngine(dao, NoopAssetDao(), NoopHistoryDao(), events, config, TestCommerce.provider())
         val protocol = PodWsProtocol(engine, events)
 
         /** The recorded outbound command frames (what the pod would receive). */

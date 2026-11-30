@@ -69,6 +69,13 @@ class SlopApplication : Application() {
         @ElementDefaultAttribute("")
         val POD_WS_URL: String = "dev.slopbot.element.pod.ws.url"
 
+        // The commerce surface: the element's application id (the deployment
+        // attribute) — the synthetic scope profile carries it for the bundle
+        // lookups (the commerce primitives read profile.getApplication().id).
+        @JvmField
+        @ElementDefaultAttribute("")
+        val APPLICATION_ID: String = "dev.slopbot.element.application.id"
+
         @JvmField
         @ElementDefaultAttribute("")
         val POD_WS_TOKEN: String = "dev.slopbot.element.pod.ws.token"
