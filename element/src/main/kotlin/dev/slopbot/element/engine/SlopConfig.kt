@@ -26,6 +26,11 @@ class SlopConfig {
         "playCommand" to "slop",
         "genWho" to "anyone",
         "playWho" to "anyone",
+        // The inference override (the control panel): the host + API key the
+        // dispatched pod's agent uses INSTEAD of the baked Hyper defaults.
+        // Empty = the pod's chart default (the Hyper key secret).
+        "inferenceHost" to "",
+        "inferenceApiKey" to "",
     )
 
     /** The reference MODERATION_LEVELS — the tier rules, verbatim. */
@@ -44,8 +49,14 @@ class SlopConfig {
             "self-harm or harm to others."),
     )
 
-    /** The visible config echo — the CONFIG_KEYS subset (feedPort stays internal). */
-    fun snapshot(): Map<String, Any?> = LinkedHashMap(state)
+    /** The visible config echo — the CONFIG_KEYS subset (feedPort stays
+     *  internal; the inference API key is WRITE-ONLY: the echo carries the
+     *  set/unset marker, never the key itself). */
+    fun snapshot(): Map<String, Any?> {
+        val out = LinkedHashMap(state)
+        out["inferenceApiKey"] = if (state["inferenceApiKey"]?.toString()?.isNotEmpty() == true) "••• set •••" else ""
+        return out
+    }
 
     @Suppress("UNCHECKED_CAST")
     fun allowedTriggers(): List<String> {
@@ -58,6 +69,9 @@ class SlopConfig {
 
     fun maxSlopSeconds(): Int = state["maxSlopSeconds"] as Int
     fun maxQueueDepth(): Int = state["maxQueueDepth"] as Int
+    /** The inference override (empty = the pod's baked Hyper default). */
+    fun inferenceHost(): String = state["inferenceHost"]?.toString() ?: ""
+    fun inferenceApiKey(): String = state["inferenceApiKey"]?.toString() ?: ""
     fun triggerDispatchesPerMinute(): Int = state["triggerDispatchesPerMinute"] as Int
     fun moderationLevel(): String = state["moderationLevel"] as String
     fun channel(): String = state["channel"] as String
@@ -192,6 +206,7 @@ class SlopConfig {
             "agentInstructions", "model", "triggerDispatchesPerMinute", "allowedTriggers",
             "streamerCam", "superusers",
             "genCommand", "playCommand", "genWho", "playWho",
+            "inferenceHost", "inferenceApiKey",
         )
 
         private val DEFAULTS_FOR_KEYS = mapOf(

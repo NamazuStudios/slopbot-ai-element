@@ -320,6 +320,13 @@ class SlopResource {
         return Response.ok(mapOf("ok" to engine.dispatchTrigger(event))).build()
     }
 
+    @GET
+    @Path("/config")
+    fun configEcho(@Context request: jakarta.servlet.http.HttpServletRequest): Response {
+        auth.requireStreamerOrSuperuser(request)
+        return Response.ok(engine.config.snapshot()).build()
+    }
+
     @POST
     @Path("/config")
     @Consumes(MediaType.APPLICATION_JSON)

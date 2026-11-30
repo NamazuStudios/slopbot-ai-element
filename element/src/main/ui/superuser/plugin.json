@@ -12,6 +12,12 @@
       "icon": "Bot",
       "bundlePath": "twitch-bot.bundle.js",
       "route": "slopbot-ai-twitch-bot"
+    },
+    {
+      "label": "SlopBot AI Inference",
+      "icon": "Cpu",
+      "bundlePath": "inference.bundle.js",
+      "route": "slopbot-ai-inference"
     }
   ]
 }

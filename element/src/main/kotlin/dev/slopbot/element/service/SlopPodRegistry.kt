@@ -29,6 +29,9 @@ class PodEvictedException(val streamer: String, val holder: PodLease) :
 class SlopPodRegistry @Inject constructor(
     private val leaseDao: SlopPodLeaseDao,
     private val twitchAuthDao: dev.slopbot.element.dao.SlopTwitchAuthDao,
+    // The config surface (the inference override keys ride the dispatch
+    // env). Nullable for the unit fixtures; Guice injects the real one.
+    private val config: dev.slopbot.element.engine.SlopConfig? = null,
 ) {
 
     private fun now(): Long = System.currentTimeMillis()
@@ -61,6 +64,15 @@ class SlopPodRegistry @Inject constructor(
         )} ?: mapOf(
             "SLOP_CHANNEL" to streamer,
         )
+        // The inference override (the control panel's keys): the pod's agent
+        // uses these INSTEAD of the baked Hyper defaults when set. Empty
+        // values are omitted — the chart default stands.
+        val inferenceEnv = config?.let { c ->
+            mapOf(
+                "SLOP_INFERENCE_HOST" to c.inferenceHost(),
+                "SLOP_INFERENCE_API_KEY" to c.inferenceApiKey(),
+            ).filterValues { it.isNotEmpty() }
+        } ?: emptyMap()
         // The conductor provider is a SIBLING element. From this element's
         // own registry, find it by name and take its locator.
         val element = dev.getelements.elements.sdk.ElementSupplier
@@ -89,7 +101,7 @@ class SlopPodRegistry @Inject constructor(
         val execution = orchestration.execute(
             dev.getelements.conductor.JobRequest(
                 profile = profile,
-                environment = twitchEnv + mapOf(
+                environment = twitchEnv + inferenceEnv + mapOf(
                     "SLOP_ELM_URL" to elmUrl(),
                     "SLOP_ELEMENTS_URL" to elmUrl(),
                     "SLOP_MCP_URL" to (elmUrl() + "/slop/api/mcp"),
