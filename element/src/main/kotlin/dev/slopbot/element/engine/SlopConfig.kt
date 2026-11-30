@@ -31,6 +31,9 @@ class SlopConfig {
         // Empty = the pod's chart default (the Hyper key secret).
         "inferenceHost" to "",
         "inferenceApiKey" to "",
+        // The approved-model catalog (the control panel curates; the users
+        // pick from it). Empty = the dashboard's built-in defaults stand.
+        "approvedModels" to emptyList<String>(),
     )
 
     /** The reference MODERATION_LEVELS — the tier rules, verbatim. */
@@ -72,6 +75,9 @@ class SlopConfig {
     /** The inference override (empty = the pod's baked Hyper default). */
     fun inferenceHost(): String = state["inferenceHost"]?.toString() ?: ""
     fun inferenceApiKey(): String = state["inferenceApiKey"]?.toString() ?: ""
+    /** The curated model catalog (empty = the dashboard's built-in defaults). */
+    @Suppress("UNCHECKED_CAST")
+    fun approvedModels(): List<String> = state["approvedModels"] as? List<String> ?: emptyList()
     fun triggerDispatchesPerMinute(): Int = state["triggerDispatchesPerMinute"] as Int
     fun moderationLevel(): String = state["moderationLevel"] as String
     fun channel(): String = state["channel"] as String
@@ -137,6 +143,19 @@ class SlopConfig {
                     if (cleaned.isEmpty()) continue // an empty list would mute everything
                     value = cleaned
                 }
+                "approvedModels" -> {
+                    // The curated model catalog (the control panel): a list
+                    // or a comma-separated string; trimmed, deduped, order
+                    // preserved (the user dropdown renders in this order).
+                    // An EMPTY list is legal — it means the built-in
+                    // defaults stand.
+                    val list: List<String> = if (value is List<*>) {
+                        value.map { it?.toString()?.trim() ?: "" }
+                    } else {
+                        (value?.toString() ?: "").split(",")
+                    }
+                    value = list.map { it.trim().trimStart('-') }.filter { it.isNotEmpty() }.distinct()
+                }
                 "superusers" -> {
                     val list: List<String> = if (value is List<*>) {
                         value.map { it?.toString() ?: "" }
@@ -180,8 +199,9 @@ class SlopConfig {
                     value = who
                 }
             }
-            if (key == "customRules" || key == "agentInstructions" || key == "model") {
-                value = value?.toString() ?: "" // clearing it back to '' must work
+            if (key == "customRules" || key == "agentInstructions" || key == "model"
+                || key == "inferenceHost" || key == "inferenceApiKey") {
+                value = value?.toString() ?: "" // clearing it back to '' must work (the panel's Clear key / the default restore)
             } else if (value is String && value.isBlank()) {
                 continue
             }
@@ -207,6 +227,7 @@ class SlopConfig {
             "streamerCam", "superusers",
             "genCommand", "playCommand", "genWho", "playWho",
             "inferenceHost", "inferenceApiKey",
+            "approvedModels",
         )
 
         private val DEFAULTS_FOR_KEYS = mapOf(

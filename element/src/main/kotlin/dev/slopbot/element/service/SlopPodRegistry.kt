@@ -66,11 +66,14 @@ class SlopPodRegistry @Inject constructor(
         )
         // The inference override (the control panel's keys): the pod's agent
         // uses these INSTEAD of the baked Hyper defaults when set. Empty
-        // values are omitted — the chart default stands.
+        // values are omitted — the chart default stands. The approved-model
+        // catalog rides along (the sidecar registers those models on its
+        // provider so the brief's model ids are runnable).
         val inferenceEnv = config?.let { c ->
             mapOf(
                 "SLOP_INFERENCE_HOST" to c.inferenceHost(),
                 "SLOP_INFERENCE_API_KEY" to c.inferenceApiKey(),
+                "SLOP_APPROVED_MODELS" to c.approvedModels().joinToString(","),
             ).filterValues { it.isNotEmpty() }
         } ?: emptyMap()
         // The conductor provider is a SIBLING element. From this element's
