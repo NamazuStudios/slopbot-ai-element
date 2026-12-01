@@ -36,6 +36,25 @@
     if (s.plays?.current) document.getElementById('slop-msg').textContent = 'now playing — ' + (s.plays.current.title || s.plays.current.name);
   }).catch(() => {});
   const es = new EventSource('/slop/api/slop/events');
+  // The SSE can't cross the platform's fronting proxy — poll the snapshot
+  // as the fallback (the session cookie authenticates).
+  let polling = false;
+  es.onerror = () => {
+    if (polling) return;
+    polling = true;
+    const poll = async () => {
+      try {
+        const res = await fetch('/slop/api/slop');
+        if (!res.ok) return;
+        const data = await res.json();
+        const what = document.getElementById('slop-msg');
+        const current = data.plays?.current;
+        what.textContent = current ? ('now playing: ' + (current.name ?? current.title ?? 'a slop')) : 'nothing playing — this screen renders the current slop';
+      } catch (_) {}
+    };
+    poll();
+    setInterval(poll, 5000);
+  };
   es.addEventListener('plays', (e) => {
     try {
       const d = JSON.parse(e.data);

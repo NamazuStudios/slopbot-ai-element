@@ -877,6 +877,20 @@ class SlopEngine @Inject constructor(
 
     // --- snapshot ------------------------------------------------------------------
 
+    /** The overlay's polling state (the SSE's fallback — the subset the keyed pages render). */
+    fun snapshotState(): Map<String, Any?> = mapOf(
+        "generation" to generation?.let {
+            mapOf("id" to it.itemId, "startedAt" to it.startedAt, "text" to it.text, "model" to it.model)
+        },
+        "plays" to mapOf(
+            "current" to currentPlay,
+            "upcoming" to playQueue.toList(),
+            "paused" to paused,
+            "pausedPlay" to pausedPlay,
+        ),
+        "queue" to queue.values.toList(),
+    )
+
     /**
      * The status snapshot — registry, queue, cooldowns, config echo, and
      * connection liveness (`irc.connected`, `lastTrafficAgoMs`).

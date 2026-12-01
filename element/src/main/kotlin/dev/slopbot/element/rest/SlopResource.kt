@@ -98,6 +98,19 @@ class SlopResource {
         ).build()
     }
 
+    /** The overlay's POLLING state (the SSE can't cross the platform's
+     *  fronting proxy — the keyed pages fall back to this when the event
+     *  stream dies). Same key validation as the events route. */
+    @GET
+    @Path("/overlay/state")
+    fun overlayState(@QueryParam("stream") stream: String?, @QueryParam("k") overlayKey: String?): Response {
+        if (!stream.isNullOrBlank() && !overlayKey.isNullOrBlank()) {
+            val stored = overlayKeys.findByStreamer(stream)?.key
+            if (stored == null || stored != overlayKey) return Response.status(403).build()
+        }
+        return Response.ok(engine.snapshotState()).build()
+    }
+
     @GET
     @Path("/events")
     @Produces("text/event-stream")

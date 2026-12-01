@@ -341,6 +341,36 @@ function boot() {
   const eventsUrl = feedOrigin + "/slop/api/slop/events" +
     ((overlayStream && overlayKey) ? `?stream=${encodeURIComponent(overlayStream)}&k=${encodeURIComponent(overlayKey)}` : "");
   const source = new EventSource(eventsUrl);
+
+  // The SSE can't cross the platform's fronting proxy (the stream is
+  // buffered/killed — "can't establish a connection"). On the first error:
+  // switch to polling the keyed state route and synthesize the state events
+  // the handlers already understand.
+  let polling = false;
+  source.onerror = () => {
+    if (polling || !overlayStream || !overlayKey) return;
+    polling = true;
+    const poll = async () => {
+      try {
+        const res = await fetch(`/slop/api/slop/overlay/state?stream=${encodeURIComponent(overlayStream)}&k=${encodeURIComponent(overlayKey)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        // the same shape the 'state' SSE handler consumes
+        renderGeneration(data.generation ?? null);
+        syncStage(data.plays?.current ?? null);
+        if (presentingId) {
+          const stillPresented = (data.queue ?? []).some((i) => i.id === presentingId && i.status === 'presented');
+          if (!stillPresented) {
+            presentingId = null;
+            modal.classList.remove('show');
+            setTimeout(() => { modal.hidden = true; }, 300);
+          }
+        }
+      } catch (_) { /* the next tick retries */ }
+    };
+    poll();
+    setInterval(poll, 5000);
+  };
   if (params.get('debug')) {
     debugChip = document.createElement('div');
     debugChip.className = 'debugchip';
