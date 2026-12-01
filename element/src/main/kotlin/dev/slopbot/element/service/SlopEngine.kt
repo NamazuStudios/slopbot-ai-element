@@ -94,6 +94,18 @@ class SlopEngine @Inject constructor(
     /** The fresh commerce ops for this call — constructed inside the system scope (the platform's providers demand SUPERUSER at construction). */
     private fun commerce(block: (SlopCommerce) -> Boolean): Boolean = commerceScopes.asSystem(block)
 
+    // The watchdog timer: the generation watchdog (the stale-slot check)
+    // only ran when startNextBuild was CALLED — a stuck build with nothing
+    // new queued never failed (seen live: a build sat "generating"
+    // forever). Sweep every 60s.
+    private val watchdogTimer: java.util.Timer = java.util.Timer("slop-watchdog", true).apply {
+        schedule(object : java.util.TimerTask() {
+            override fun run() {
+                try { startNextBuild() } catch (e: Exception) { log.warn("the watchdog sweep failed: {}", e.toString()) }
+            }
+        }, 60_000L, 60_000L)
+    }
+
     private val log = org.slf4j.LoggerFactory.getLogger(SlopEngine::class.java)
 
     // The pod dispatcher (Pod Boot Mechanics): the first queued slop and the

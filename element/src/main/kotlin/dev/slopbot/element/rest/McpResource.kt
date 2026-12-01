@@ -38,9 +38,17 @@ class McpResource {
     @Consumes(MediaType.APPLICATION_JSON)
     @Produces(MediaType.APPLICATION_JSON)
     @io.swagger.v3.oas.annotations.Operation(security = [])
-    fun post(@HeaderParam("Authorization") authorization: String?, body: Map<*, *>?): Response {
-        // Auth middleware — every call, before any dispatch.
-        val token = authorization?.removePrefix("Bearer ")?.trim()
+    @io.swagger.v3.oas.annotations.Operation(security = [])
+    fun post(@HeaderParam("Authorization") authorization: String?,
+             @HeaderParam("X-Slop-Oidc-Token") slopToken: String?,
+             body: Map<*, *>?): Response {
+        // Auth middleware — every call, before any dispatch. The token rides
+        // X-Slop-Oidc-Token PREFERENTIALLY: the platform's own JWT filter
+        // intercepts every Authorization: Bearer and 403s non-platform
+        // tokens before this resource runs (seen live), so the agent's MCP
+        // client is configured to send the custom header instead.
+        val token = slopToken?.takeIf { it.isNotBlank() }
+            ?: authorization?.removePrefix("Bearer ")?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
         val verified = when (val result = validator.validate(token)) {
             is OidcValidator.Result.Ok -> result.verified
             is OidcValidator.Result.Fail -> return Response.status(result.status)

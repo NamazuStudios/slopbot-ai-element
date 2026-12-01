@@ -152,11 +152,21 @@ class SlopPodRegistry @Inject constructor(
                     // secret, generated per dispatch).
                     "SLOP_OPENCODE_PASSWORD" to token,
                 ),
-                // The inference envs target the OPENCODE container directly —
-                // the flat environment applies to the primary (worker) only
-                // (the provider's per-container env, issue #73).
-                containerEnvironment = if (inferenceEnv.isEmpty()) emptyMap()
-                    else mapOf("opencode" to inferenceEnv + mapOf("SLOP_OPENCODE_PASSWORD" to token)),
+                // The inference envs + the MCP config's inputs target the
+                // OPENCODE container directly — the flat environment applies
+                // to the primary (worker) only (the provider's per-container
+                // env, issue #73).
+                // The opencode container's env: the MCP config's inputs (the
+                // ELM's url + the token — the agent's MCP client is
+                // configured at boot from these) + the server password
+                // (the worker drives with it) + the inference override envs
+                // when set. The flat environment applies to the primary
+                // (worker) only (the provider's per-container env, #73).
+                containerEnvironment = mapOf("opencode" to inferenceEnv + mapOf(
+                    "SLOP_ELM_URL" to elmUrl(),
+                    "SLOP_OIDC_TOKEN" to try { oidcIdentity.mintPodToken(streamer) } catch (_: Exception) { token },
+                    "SLOP_OPENCODE_PASSWORD" to token,
+                )),
             )
         )
         return mapOf("executionId" to execution.id, "status" to execution.status.toString())

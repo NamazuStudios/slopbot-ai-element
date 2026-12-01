@@ -105,8 +105,9 @@ class SlopOidcIdentity @Inject constructor(
     /** Mint a pod token: the signed JWT (RS256) with the issuer/audience/sub —
      * the aud list covers BOTH validators (the pod proxy's audience + the
      * element's MCP validator's), and the scope claim satisfies the MCP's
-     * 403-scope check. */
-    fun mintPodToken(streamer: String, ttlSeconds: Long = 3600): String {
+     * 403-scope check. The TTL: 24h — the pod outlives a 1h token (the
+     * stream-mode pods run for hours; the lease is the real arbiter). */
+    fun mintPodToken(streamer: String, ttlSeconds: Long = 86_400): String {
         val (kid, privateKey) = keypair()
         val now = System.currentTimeMillis() / 1000
         val header = mapOf("alg" to "RS256", "kid" to kid, "typ" to "JWT")
