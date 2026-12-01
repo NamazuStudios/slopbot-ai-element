@@ -1,6 +1,6 @@
 package dev.slopbot.element.rest
 
-import dev.slopbot.element.service.SlopCommerce
+import dev.slopbot.element.service.SlopCommerceScopes
 import io.swagger.v3.oas.annotations.Operation
 import jakarta.inject.Inject
 import jakarta.inject.Singleton
@@ -20,7 +20,7 @@ import jakarta.ws.rs.core.Response
 @Path("/inference")
 @Produces(MediaType.APPLICATION_JSON)
 class SlopInferenceResource @Inject constructor(
-    private val commerce: SlopCommerce,
+    private val scopes: SlopCommerceScopes,
     private val auth: SlopAuth,
 ) {
 
@@ -35,7 +35,7 @@ class SlopInferenceResource @Inject constructor(
             throw jakarta.ws.rs.WebApplicationException(
                 jakarta.ws.rs.core.Response.status(400).entity(mapOf("error" to "provider required")).build())
         }
-        val models = commerce.listProviderModels(provider)
+        val models = scopes.asSystem { it.listProviderModels(provider) }
         return Response.ok(mapOf("provider" to provider.trim().lowercase(), "models" to models)).build()
     }
 }

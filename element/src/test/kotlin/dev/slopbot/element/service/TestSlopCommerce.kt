@@ -32,20 +32,24 @@ object TestCommerce {
         planDao,
         SlopCheckoutRegistry(),
         dev.slopbot.element.engine.SlopConfig(configProvider()),
-        dead(dev.getelements.elements.sdk.service.goods.ItemService::class.java),
-        dead(dev.getelements.elements.sdk.service.inventory.SimpleInventoryItemService::class.java),
-        dead(dev.getelements.elements.sdk.service.goods.ProductSkuSchemaService::class.java),
-        dead(dev.getelements.elements.sdk.service.goods.ProductBundleService::class.java),
-        dead(dev.getelements.elements.sdk.service.rewardissuance.RewardIssuanceService::class.java),
-        dead(dev.getelements.elements.sdk.service.receipt.ReceiptService::class.java),
-        dead(dev.getelements.elements.sdk.service.user.UserService::class.java),
+        deadProvider(dev.getelements.elements.sdk.service.goods.ItemService::class.java),
+        deadProvider(dev.getelements.elements.sdk.service.inventory.SimpleInventoryItemService::class.java),
+        deadProvider(dev.getelements.elements.sdk.service.goods.ProductSkuSchemaService::class.java),
+        deadProvider(dev.getelements.elements.sdk.service.goods.ProductBundleService::class.java),
+        deadProvider(dev.getelements.elements.sdk.service.rewardissuance.RewardIssuanceService::class.java),
+        deadProvider(dev.getelements.elements.sdk.service.receipt.ReceiptService::class.java),
+        deadProvider(dev.getelements.elements.sdk.service.user.UserService::class.java),
     )
+
+    @Suppress("UNCHECKED_CAST")
+    fun <T : Any> deadProvider(type: Class<T>): jakarta.inject.Provider<T> =
+        jakarta.inject.Provider { dead(type) }
 
     /** The engine takes a Provider (per-call construction). */
     fun provider(): jakarta.inject.Provider<SlopCommerce> = jakarta.inject.Provider { commerce() }
 
     /** The scope helper: a dead injector — the engine's credit-back try/catch swallows the failure in tests. */
-    fun scopes() = SlopCommerceScopes(dead(com.google.inject.Injector::class.java))
+    fun scopes() = SlopCommerceScopes(provider())
 
     /** The scope-free user bootstrap — dead in tests (the credit-back path isn't exercised). */
     val userDao: dev.getelements.elements.sdk.dao.UserDao =

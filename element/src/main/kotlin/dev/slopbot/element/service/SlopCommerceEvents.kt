@@ -30,7 +30,7 @@ class SlopCommerceEvents @Inject constructor(
     private val planDao: SlopPlanDao,
     private val checkoutRegistry: SlopCheckoutRegistry,
     private val userDao: dev.getelements.elements.sdk.dao.UserDao,
-    private val injector: com.google.inject.Injector,
+    private val scopes: SlopCommerceScopes,
 ) {
 
     private val log = LoggerFactory.getLogger(SlopCommerceEvents::class.java)
@@ -40,12 +40,8 @@ class SlopCommerceEvents @Inject constructor(
         ElementSupplier.getElementLocal(SlopCommerceEvents::class.java).get()
     }
 
-    /** Construct a SlopCommerce INSIDE the user's scope and run the block with it. */
-    private fun <T> asUser(user: User, block: (SlopCommerce) -> T): T {
-        val commerce = injector.getInstance(SlopCommerce::class.java)
-        // SlopCommerce's own asUser carries the synthetic-profile machinery.
-        return commerce.asUser(user) { block(commerce) }
-    }
+    /** Construct a SlopCommerce INSIDE the system scope and run the block with it. */
+    private fun <T> asSystem(block: (SlopCommerce) -> T): T = scopes.asSystem(block)
 
     private fun userByIdOrEmpty(id: String): User? = try {
         val u = userDao.getUser(id)
@@ -58,7 +54,7 @@ class SlopCommerceEvents @Inject constructor(
         val userId = meta["userId"] ?: return
         val user = userByIdOrEmpty(userId) ?: run { log.warn("checkout {}: no user {}", event.sessionId(), userId); return }
         checkoutRegistry.confirm(event.sessionId(), event.paymentIntentId(), event.subscriptionId())
-        asUser(user) { commerce ->
+        asSystem { commerce ->
             when (meta["kind"]) {
                 "plan" -> {
                     val plan = planDao.findByUserId(userId) ?: SlopPlan()
@@ -94,10 +90,10 @@ class SlopCommerceEvents @Inject constructor(
                     if (subscriptionId.isEmpty()) return
                     val plan = planDao.findBySubscriptionId(subscriptionId) ?: return
                     val user = userByIdOrEmpty(plan.userId) ?: return
-                    asUser(user) { commerce ->
+                    asSystem { commerce ->
                         val entry = commerce.catalog().firstOrNull { it["priceId"] == plan.planPriceId }
-                            ?: commerce.catalog().firstOrNull { it["kind"] == "plan" } ?: return@asUser
-                        val productId = entry["productId"]?.toString() ?: return@asUser
+                            ?: commerce.catalog().firstOrNull { it["kind"] == "plan" } ?: return@asSystem
+                        val productId = entry["productId"]?.toString() ?: return@asSystem
                         commerce.fulfill(user, "stripe", productId, invoiceId)
                         // SET semantics — the quota stack wipes at each renewal.
                         val quotaItem = commerce.inventoryItems(user).firstOrNull { it.item.name == SlopCommerce.ITEM_QUOTA }
@@ -124,7 +120,7 @@ class SlopCommerceEvents @Inject constructor(
     fun onSubscriptionCancelled(event: dev.getelements.elements.stripe.event.StripeSubscriptionCancelledEvent) {
         val plan = planDao.findBySubscriptionId(event.subscriptionId()) ?: return
         val user = userByIdOrEmpty(plan.userId) ?: return
-        asUser(user) { commerce ->
+        asSystem { commerce ->
             val quotaItem = commerce.inventoryItems(user).firstOrNull { it.item.name == SlopCommerce.ITEM_QUOTA }
             if (quotaItem != null && quotaItem.quantity > 0) commerce.setQuota(user, quotaItem.id, 0)
             plan.status = SlopPlan.STATUS_INACTIVE

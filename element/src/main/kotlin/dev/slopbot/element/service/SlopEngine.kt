@@ -90,8 +90,8 @@ class SlopEngine @Inject constructor(
     private val userDao: dev.getelements.elements.sdk.dao.UserDao,
 ) : SlopEngineService {
 
-    /** The fresh commerce ops for this call (the burn/credit-back path). */
-    private fun commerce(): SlopCommerce = commerceProvider.get()
+    /** The fresh commerce ops for this call — constructed inside the system scope (the platform's providers demand SUPERUSER at construction). */
+    private fun commerce(block: (SlopCommerce) -> Boolean): Boolean = commerceScopes.asSystem(block)
 
     private val log = org.slf4j.LoggerFactory.getLogger(SlopEngine::class.java)
 
@@ -1153,7 +1153,7 @@ class SlopEngine @Inject constructor(
         // balances (viewer-triggered included) — Plan credits first, then
         // the paid wallet; fail closed when both are empty.
         val channel = config.snapshot()["channel"]?.toString()?.ifEmpty { null } ?: user?.login
-        if (channel != null && !commerce().burnForBuild(channel)) {
+        if (channel != null && !commerce { it.burnForBuild(channel) }) {
             events.broadcast("note", mapOf("text" to "out of Slop Tokens — the streamer needs credits"))
             events.broadcast("queue", mapOf("queue" to queue.values.toList()))
             return false
@@ -1267,7 +1267,7 @@ class SlopEngine @Inject constructor(
             val payer = channel?.let { userDao.findUserByNameOrEmail(it).orElse(null) }
                 ?.takeIf { it.level != dev.getelements.elements.sdk.model.user.User.Level.UNPRIVILEGED }
             if (payer != null) {
-                commerceScopes.with(payer) { it.creditWallet(payer.name ?: channel!!, 1) }
+                commerceScopes.asSystem { it.creditWallet(payer.name ?: channel!!, 1) }
             } else {
                 log.warn("the mulligan credit-back skipped: no tenant user resolves for '{}'", channel)
             }

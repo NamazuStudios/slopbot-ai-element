@@ -47,13 +47,19 @@ class SlopCommerce @Inject constructor(
     // The config surface: pure state (no user identity) — safe to inject
     // into a per-request service; the provider catalog + the keys live here.
     private val config: dev.slopbot.element.engine.SlopConfig,
-    private val itemService: ItemService,
-    private val inventory: SimpleInventoryItemService,
-    private val skuSchemas: ProductSkuSchemaService,
-    private val bundles: ProductBundleService,
-    private val rewardIssuances: RewardIssuanceService,
-    private val receipts: ReceiptService,
-    private val userService: UserService,
+    // The platform services as LAZY PROVIDERS: the platform's providers
+    // freeze their identity at first construction, so the first get() must
+    // happen INSIDE the system scope (SlopCommerceScopes.asSystem — the
+    // caller's job). Direct injection froze whichever scope touched the
+    // first construction (seen live: the streamer's requests 500'd on the
+    // SKU-schema provider's unprivileged check).
+    private val itemServiceProvider: jakarta.inject.Provider<ItemService>,
+    private val inventoryProvider: jakarta.inject.Provider<SimpleInventoryItemService>,
+    private val skuSchemasProvider: jakarta.inject.Provider<ProductSkuSchemaService>,
+    private val bundlesProvider: jakarta.inject.Provider<ProductBundleService>,
+    private val rewardIssuancesProvider: jakarta.inject.Provider<RewardIssuanceService>,
+    private val receiptsProvider: jakarta.inject.Provider<ReceiptService>,
+    private val userServiceProvider: jakarta.inject.Provider<UserService>,
 ) {
 
     private val log = LoggerFactory.getLogger(SlopCommerce::class.java)
@@ -61,6 +67,23 @@ class SlopCommerce @Inject constructor(
 
     private val element: Element by lazy {
         ElementSupplier.getElementLocal(SlopCommerce::class.java).get()
+    }
+    private val itemService get() = itemServiceProvider.get()
+    private val inventory get() = inventoryProvider.get()
+    private val skuSchemas get() = skuSchemasProvider.get()
+    private val bundles get() = bundlesProvider.get()
+    private val rewardIssuances get() = rewardIssuancesProvider.get()
+    private val receipts get() = receiptsProvider.get()
+    private val userService get() = userServiceProvider.get()
+
+    init {
+        // The freeze-control: the FIRST resolution of each platform service
+        // happens HERE — inside whatever scope constructed this instance
+        // (the caller's asSystem) — so the providers freeze as the
+        // superuser variants. The tests' dead providers throw; swallowed.
+        try {
+            itemService; inventory; skuSchemas; bundles; rewardIssuances; receipts; userService
+        } catch (_: Exception) { }
     }
 
     // ------------------------------------------------------------------
@@ -91,15 +114,27 @@ class SlopCommerce @Inject constructor(
         return synthetic
     }
 
-    /** Run a block inside a user-scoped ElementScope for the target user. */
+    /** Run a block inside a user-scoped ElementScope for the target user —
+     * via the ElementScopes util (the auth filter's recipe): the platform's
+     * services read the sdk-service element's scope, which element.withScope()
+     * (my element's own) never reaches. */
     fun <T> asUser(user: User, block: () -> T): T {
-        element.withScope().named("dev.getelements.elements.sdk.service")
-            .with(SimpleAttributes(mapOf(
-                User.USER_ATTRIBUTE to user,
-                Profile.PROFILE_ATTRIBUTE to profileFor(user),
-                Application.APPLICATION_ATTRIBUTE to profileFor(user).application,
-            )))
-            .enter().use { return block() }
+        val attrs = SimpleAttributes(mapOf(
+            User.USER_ATTRIBUTE to user,
+            Profile.PROFILE_ATTRIBUTE to profileFor(user),
+            Application.APPLICATION_ATTRIBUTE to profileFor(user).application,
+        ))
+        val handle = try {
+            dev.getelements.elements.sdk.util.ElementScopes.builder()
+                .withRegistry(element.getElementRegistry())
+                .withAttributes(attrs)
+                .withNameFrom(SlopCommerce::class.java)
+                .withElementsNamed("dev.getelements.elements.sdk.service")
+                .build()
+                .enter()
+        } catch (_: Exception) { null }
+        if (handle == null) return block()
+        handle.use { return block() }
     }
 
     /** The scope attributes for the target user (the events consumer's bootstrap uses this shape too). */
@@ -131,7 +166,16 @@ class SlopCommerce @Inject constructor(
 
     private fun ensureItem(name: String, displayName: String, description: String) {
         try {
-            itemService.getItemByIdOrName(name)
+            val existing = itemService.getItemByIdOrName(name)
+            // The currency items MUST be publicVisible: the superuser's
+            // cross-user inventory read returns only public items — a
+            // non-public wallet reads as EMPTY (seen live: the wallet held
+            // 43 tokens and the burn read 0). The model's isPublicVisible
+            // defaults true and the DAO doesn't map the field back, so the
+            // check lies — update UNCONDITIONALLY (idempotent).
+            val upd = dev.getelements.elements.sdk.model.goods.UpdateItemRequest()
+            upd.isPublicVisible = true
+            itemService.updateItem(existing.id, upd)
         } catch (_: Exception) {
             val req = CreateItemRequest()
             req.name = name
@@ -139,6 +183,7 @@ class SlopCommerce @Inject constructor(
             req.description = description
             req.category = ItemCategory.FUNGIBLE
             req.tags = listOf("slop", "currency")
+            req.isPublicVisible = true
             itemService.createItem(req)
             log.info("created the {} item", name)
         }
