@@ -30,8 +30,10 @@ class SlopPodRegistry @Inject constructor(
     private val leaseDao: SlopPodLeaseDao,
     private val twitchAuthDao: dev.slopbot.element.dao.SlopTwitchAuthDao,
     // The config surface (the inference override keys ride the dispatch
-    // env). Nullable for the unit fixtures; Guice injects the real one.
-    private val config: dev.slopbot.element.engine.SlopConfig? = null,
+    // env). NOT defaulted: a Kotlin default param makes Guice resolve via
+    // the synthetic constructor — the config arrives null and the dispatch
+    // env silently drops (seen live: the pod got none of the INFERENCE_*).
+    private val config: dev.slopbot.element.engine.SlopConfig,
 ) {
 
     private fun now(): Long = System.currentTimeMillis()
@@ -139,6 +141,11 @@ class SlopPodRegistry @Inject constructor(
                     "SLOP_POD_STREAMER" to streamer,
                     "SLOP_POD_MODE" to mode,
                 ),
+                // The inference envs target the OPENCODE container directly —
+                // the flat environment applies to the primary (worker) only
+                // (the provider's per-container env, issue #73).
+                containerEnvironment = if (inferenceEnv.isEmpty()) emptyMap()
+                    else mapOf("opencode" to inferenceEnv),
             )
         )
         return mapOf("executionId" to execution.id, "status" to execution.status.toString())

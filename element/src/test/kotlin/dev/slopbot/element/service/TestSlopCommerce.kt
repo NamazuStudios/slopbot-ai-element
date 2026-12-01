@@ -1,10 +1,12 @@
 package dev.slopbot.element.service
 
+import dev.slopbot.element.dao.InMemorySlopConfigDao
+import dev.slopbot.element.dao.SlopConfigDao
 import dev.slopbot.element.dao.SlopPlanDao
 import dev.slopbot.element.model.SlopPlan
 import java.lang.reflect.Proxy
 
-/** The test fixture: an in-memory SlopPlanDao, a fresh registry, and dead platform services (the tests never resolve them). */
+/** The test fixture: in-memory DAOs and dead platform services (the tests never resolve them). */
 object TestCommerce {
 
     val planDao = object : SlopPlanDao {
@@ -14,6 +16,11 @@ object TestCommerce {
             plans.values.firstOrNull { it.subscriptionId == subscriptionId }
         override fun put(plan: SlopPlan): SlopPlan { plans[plan.userId] = plan; return plan }
     }
+
+    /** The config surface's persistence: a FRESH in-memory dao per call (no cross-test leakage). */
+    fun configProvider(): jakarta.inject.Provider<SlopConfigDao> = jakarta.inject.Provider { InMemorySlopConfigDao() }
+
+    fun config() = dev.slopbot.element.engine.SlopConfig(configProvider())
 
     @Suppress("UNCHECKED_CAST")
     private fun <T : Any> dead(type: Class<T>): T =
@@ -35,4 +42,11 @@ object TestCommerce {
 
     /** The engine takes a Provider (per-call construction). */
     fun provider(): jakarta.inject.Provider<SlopCommerce> = jakarta.inject.Provider { commerce() }
+
+    /** The scope helper: a dead injector — the engine's credit-back try/catch swallows the failure in tests. */
+    fun scopes() = SlopCommerceScopes(dead(com.google.inject.Injector::class.java))
+
+    /** The scope-free user bootstrap — dead in tests (the credit-back path isn't exercised). */
+    val userDao: dev.getelements.elements.sdk.dao.UserDao =
+        dead(dev.getelements.elements.sdk.dao.UserDao::class.java)
 }

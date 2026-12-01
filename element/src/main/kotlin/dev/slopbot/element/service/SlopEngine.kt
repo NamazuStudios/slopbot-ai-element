@@ -86,6 +86,8 @@ class SlopEngine @Inject constructor(
     // The commerce ops resolve PER CALL (per-request construction inside the
     // caller's scope — the singleton engine must not hold a frozen one).
     private val commerceProvider: jakarta.inject.Provider<SlopCommerce>,
+    private val commerceScopes: SlopCommerceScopes,
+    private val userDao: dev.getelements.elements.sdk.dao.UserDao,
 ) : SlopEngineService {
 
     /** The fresh commerce ops for this call (the burn/credit-back path). */
@@ -1254,10 +1256,24 @@ class SlopEngine @Inject constructor(
         }
         // The mulligan (Commerce §viewer protection): a failed build credits
         // the burn back — the retry is a fresh generate() charge, net zero.
+        // The watchdog runs on a NON-REQUEST thread: resolve the tenant via
+        // the DAO (scope-free by design) and construct the ops INSIDE the
+        // explicit scope (SlopCommerceScopes) — a per-request construction
+        // here would resolve the platform services unprivileged and the
+        // credit would die silently.
         try {
             val channel = config.snapshot()["channel"]?.toString()?.ifEmpty { null }
-            if (channel != null) commerce().creditWallet(channel, 1)
-        } catch (_: Exception) { /* best-effort — the failure path never blocks on the credit */ }
+                ?: item?.user?.login
+            val payer = channel?.let { userDao.findUserByNameOrEmail(it).orElse(null) }
+                ?.takeIf { it.level != dev.getelements.elements.sdk.model.user.User.Level.UNPRIVILEGED }
+            if (payer != null) {
+                commerceScopes.with(payer) { it.creditWallet(payer.name ?: channel!!, 1) }
+            } else {
+                log.warn("the mulligan credit-back skipped: no tenant user resolves for '{}'", channel)
+            }
+        } catch (e: Exception) {
+            log.warn("the mulligan credit-back failed (the burn stays spent): {}", e.toString())
+        }
         events.broadcast("note", mapOf("text" to ("build failed: " + (reason ?: "agent failure"))))
         events.broadcast("queue", mapOf("queue" to queue.values.toList()))
         startNextBuild()

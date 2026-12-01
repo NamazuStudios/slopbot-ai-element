@@ -1,5 +1,6 @@
 package dev.slopbot.element.service
 
+import dev.slopbot.element.service.TestCommerce
 import dev.slopbot.api.slop.SlopTriggerEvent
 import dev.slopbot.element.engine.InMemorySlopDao
 import dev.slopbot.element.dao.InMemorySourceStore
@@ -30,8 +31,8 @@ class SlopEngineTest {
         val dao = InMemorySlopDao()
         val historyDao = RecordingHistoryDao()
         val events = SlopEvents()
-        val config = SlopConfig()
-        val engine = SlopEngine(dao, NoopAssetDao(), historyDao, events, config, TestCommerce.provider())
+        val config = SlopConfig(TestCommerce.configProvider())
+        val engine = SlopEngine(dao, NoopAssetDao(), historyDao, events, config, TestCommerce.provider(), TestCommerce.scopes(), TestCommerce.userDao)
         val notes = CopyOnWriteArrayList<String>()
 
         init {

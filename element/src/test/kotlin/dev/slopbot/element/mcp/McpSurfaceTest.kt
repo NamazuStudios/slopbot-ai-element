@@ -86,8 +86,10 @@ class McpSurfaceTest {
             override fun trim(name: String, cap: Int) {}
         },
         events,
-        SlopConfig(),
+        SlopConfig(TestCommerce.configProvider()),
         TestCommerce.provider(),
+        TestCommerce.scopes(),
+        TestCommerce.userDao,
     )
     class NoopAssetsForTools(private val store: dev.slopbot.element.dao.SourceStore) : dev.slopbot.element.dao.SlopAssetDao {
         val assets = mutableListOf<dev.slopbot.element.model.SlopAsset>()

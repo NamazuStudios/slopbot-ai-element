@@ -1,10 +1,41 @@
 package dev.slopbot.element.engine
 
+import dev.slopbot.element.dao.SlopConfigDao
+import jakarta.inject.Inject
+
 /**
  * The config port (reference `lib/slop.js` DEFAULTS/CONFIG_KEYS/configure).
  * `slop.json` keys, BOM-tolerant reads, and the merge-never-clobber semantics.
  */
-class SlopConfig {
+class SlopConfig @Inject constructor(
+    // The persistence (the singleton doc in the element's own database).
+    // Resolved LAZILY (a Provider — the datastore must not be forced at
+    // element-load time); until the first load succeeds the state runs on
+    // the defaults, and the first configure() saves everything. The TESTS
+    // pass an in-memory dao provider (TestSlopCommerce).
+    private val configDaoProvider: jakarta.inject.Provider<SlopConfigDao>,
+) {
+    private val loaded = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Load the persisted state once (the first access); a failed load keeps the defaults and retries next time. */
+    private fun ensureLoaded() {
+        if (!loaded.compareAndSet(false, true)) return
+        try {
+            val saved = configDaoProvider.get().find()?.state ?: return
+            for ((k, v) in saved) if (CONFIG_KEYS.contains(k)) state[k] = v
+        } catch (e: Exception) {
+            loaded.set(false) // retry on the next access — the defaults stand meanwhile
+            throw e
+        }
+    }
+
+    private fun persist() {
+        try {
+            configDaoProvider.get().put(dev.slopbot.element.model.SlopConfigDoc().apply { state = this@SlopConfig.state.toMap() })
+        } catch (e: Exception) {
+            // the write failing must not fail the configure — the next save retries
+        }
+    }
 
     /** The live config state — starts at the reference DEFAULTS. */
     private val state = linkedMapOf<String, Any?>(
@@ -64,6 +95,7 @@ class SlopConfig {
      *  internal; the inference keys are WRITE-ONLY: the echo carries the
      *  set/unset markers, never the keys themselves). */
     fun snapshot(): Map<String, Any?> {
+        ensureLoaded()
         val out = LinkedHashMap(state)
         out["inferenceApiKey"] = if (state["inferenceApiKey"]?.toString()?.isNotEmpty() == true) "••• set •••" else ""
         val masked: MutableList<Map<String, Any?>> = mutableListOf()
@@ -88,11 +120,12 @@ class SlopConfig {
     fun maxSlopSeconds(): Int = state["maxSlopSeconds"] as Int
     fun maxQueueDepth(): Int = state["maxQueueDepth"] as Int
     /** The inference override (empty = the pod's baked Hyper default). */
-    fun inferenceHost(): String = state["inferenceHost"]?.toString() ?: ""
-    fun inferenceApiKey(): String = state["inferenceApiKey"]?.toString() ?: ""
+    fun inferenceHost(): String { ensureLoaded(); return state["inferenceHost"]?.toString() ?: "" }
+    fun inferenceApiKey(): String { ensureLoaded(); return state["inferenceApiKey"]?.toString() ?: "" }
     /** The curated model catalog (empty = the dashboard's built-in defaults). */
     @Suppress("UNCHECKED_CAST")
     fun approvedModels(): List<String> {
+        ensureLoaded()
         val raw = state["approvedModels"] as? List<String> ?: emptyList()
         if (raw.isEmpty()) return raw
         val defaultProvider = defaultProviderName()
@@ -100,10 +133,14 @@ class SlopConfig {
     }
     /** The multi-provider catalog: [{name, baseURL, apiKey}] (the keys verbatim — the dispatch expands them to envs; the SNAPSHOT masks them). */
     @Suppress("UNCHECKED_CAST")
-    fun inferenceProviders(): List<Map<String, Any?>> =
-        state["inferenceProviders"] as? List<Map<String, Any?>> ?: emptyList()
+    fun inferenceProviders(): List<Map<String, Any?>> {
+        ensureLoaded()
+        @Suppress("UNCHECKED_CAST")
+        return state["inferenceProviders"] as? List<Map<String, Any?>> ?: emptyList()
+    }
     /** The admin's default model (provider-qualified; qualified against the default provider when bare). */
     fun defaultModel(): String {
+        ensureLoaded()
         val raw = state["defaultModel"]?.toString() ?: ""
         if (raw.isEmpty() || raw.contains('/')) return raw
         return "${defaultProviderName()}/$raw"
@@ -142,6 +179,7 @@ class SlopConfig {
      * or an error ("nothing to change") when the patch touches nothing.
      */
     fun configure(patch: Map<String, Any?>): ConfigureResult {
+        ensureLoaded()
         val applied = linkedMapOf<String, Any?>()
         for (key in CONFIG_KEYS) {
             if (!patch.containsKey(key)) continue
@@ -282,6 +320,7 @@ class SlopConfig {
         // Merge-never-clobber: the WRITE must carry keys an older running process
         // doesn't know about. (In the ELM the config persists through the platform;
         // the merge semantics stay for the direct-JSON path.)
+        persist()
         return ConfigureResult(ok = true, error = null, applied = applied)
     }
 

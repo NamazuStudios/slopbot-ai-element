@@ -1,5 +1,6 @@
 package dev.slopbot.element.service
 
+import dev.slopbot.element.service.TestCommerce
 import dev.slopbot.element.dao.InMemorySlopPodLeaseDao
 import dev.slopbot.element.model.PodLease
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -22,7 +23,7 @@ class SlopPodRegistryTest {
         override fun put(auth: dev.slopbot.element.model.TwitchAuth) = auth
         override fun delete(streamer: String) {}
     }
-    private val registry = SlopPodRegistry(InMemorySlopPodLeaseDao(), twitchDao)
+    private val registry = SlopPodRegistry(InMemorySlopPodLeaseDao(), twitchDao, dev.slopbot.element.engine.SlopConfig(TestCommerce.configProvider()))
 
     @Test
     fun `dispatch lays a DISPATCHED lease and returns the token once`() {

@@ -85,9 +85,12 @@ class SlopModule : PrivateModule() {
         // methods on the class register through this service record.
         bind(dev.slopbot.element.dao.SlopPlanDao::class.java)
             .to(dev.slopbot.element.dao.StandardSlopPlanDao::class.java)
+        bind(dev.slopbot.element.dao.SlopConfigDao::class.java)
+            .to(dev.slopbot.element.dao.StandardSlopConfigDao::class.java)
         bind(dev.slopbot.element.service.SlopCheckoutRegistry::class.java).asEagerSingleton()
         bind(dev.slopbot.element.service.SlopCommerce::class.java)
         bind(dev.slopbot.element.service.SlopCommerceEvents::class.java).asEagerSingleton()
+        bind(dev.slopbot.element.service.SlopCommerceScopes::class.java)
 
 
         // The REST auth gate.

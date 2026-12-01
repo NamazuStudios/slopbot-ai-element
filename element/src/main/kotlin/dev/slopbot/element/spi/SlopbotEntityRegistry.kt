@@ -25,5 +25,6 @@ class SlopbotEntityRegistry : EntityRegistry {
         SlopAudit::class.java,
         SlopModification::class.java,
         SlopPlan::class.java,
+        dev.slopbot.element.model.SlopConfigDoc::class.java,
     )
 }

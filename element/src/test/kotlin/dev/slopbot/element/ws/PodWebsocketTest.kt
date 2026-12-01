@@ -58,8 +58,8 @@ class PodWebsocketTest {
     private class Harness {
         val dao = InMemorySlopDao()
         val events = SlopEvents()
-        val config = SlopConfig()
-        val engine = SlopEngine(dao, NoopAssetDao(), NoopHistoryDao(), events, config, TestCommerce.provider())
+        val config = SlopConfig(TestCommerce.configProvider())
+        val engine = SlopEngine(dao, NoopAssetDao(), NoopHistoryDao(), events, config, TestCommerce.provider(), TestCommerce.scopes(), TestCommerce.userDao)
         val protocol = PodWsProtocol(engine, events)
 
         /** The recorded outbound command frames (what the pod would receive). */
