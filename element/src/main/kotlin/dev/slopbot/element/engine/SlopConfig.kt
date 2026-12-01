@@ -31,8 +31,16 @@ class SlopConfig {
         // Empty = the pod's chart default (the Hyper key secret).
         "inferenceHost" to "",
         "inferenceApiKey" to "",
+        // The multi-provider catalog (the panel): [{name, baseURL, apiKey}].
+        // Empty = the flat shorthand / the chart default stands.
+        "inferenceProviders" to emptyList<Map<String, Any?>>(),
+        // The admin's default model (provider-qualified) — applies when the
+        // streamer hasn't picked.
+        "defaultModel" to "",
         // The approved-model catalog (the control panel curates; the users
-        // pick from it). Empty = the dashboard's built-in defaults stand.
+        // pick from it). Entries are provider-qualified ("hyper/prism");
+        // bare ids auto-prefix at read time. Empty = the dashboard's
+        // built-in defaults stand.
         "approvedModels" to emptyList<String>(),
     )
 
@@ -53,11 +61,18 @@ class SlopConfig {
     )
 
     /** The visible config echo — the CONFIG_KEYS subset (feedPort stays
-     *  internal; the inference API key is WRITE-ONLY: the echo carries the
-     *  set/unset marker, never the key itself). */
+     *  internal; the inference keys are WRITE-ONLY: the echo carries the
+     *  set/unset markers, never the keys themselves). */
     fun snapshot(): Map<String, Any?> {
         val out = LinkedHashMap(state)
         out["inferenceApiKey"] = if (state["inferenceApiKey"]?.toString()?.isNotEmpty() == true) "••• set •••" else ""
+        val masked: MutableList<Map<String, Any?>> = mutableListOf()
+        for (p in (state["inferenceProviders"] as? List<*> ?: emptyList<Any>())) {
+            @Suppress("UNCHECKED_CAST")
+            val m = p as Map<String, Any?>
+            masked.add(m + mapOf("apiKey" to if (m["apiKey"]?.toString()?.isNotEmpty() == true) "••• set •••" else ""))
+        }
+        out["inferenceProviders"] = masked
         return out
     }
 
@@ -77,7 +92,24 @@ class SlopConfig {
     fun inferenceApiKey(): String = state["inferenceApiKey"]?.toString() ?: ""
     /** The curated model catalog (empty = the dashboard's built-in defaults). */
     @Suppress("UNCHECKED_CAST")
-    fun approvedModels(): List<String> = state["approvedModels"] as? List<String> ?: emptyList()
+    fun approvedModels(): List<String> {
+        val raw = state["approvedModels"] as? List<String> ?: emptyList()
+        if (raw.isEmpty()) return raw
+        val defaultProvider = defaultProviderName()
+        return raw.map { if (it.contains('/')) it else "$defaultProvider/$it" }
+    }
+    /** The multi-provider catalog: [{name, baseURL, apiKey}] (the keys verbatim — the dispatch expands them to envs; the SNAPSHOT masks them). */
+    @Suppress("UNCHECKED_CAST")
+    fun inferenceProviders(): List<Map<String, Any?>> =
+        state["inferenceProviders"] as? List<Map<String, Any?>> ?: emptyList()
+    /** The admin's default model (provider-qualified; qualified against the default provider when bare). */
+    fun defaultModel(): String {
+        val raw = state["defaultModel"]?.toString() ?: ""
+        if (raw.isEmpty() || raw.contains('/')) return raw
+        return "${defaultProviderName()}/$raw"
+    }
+    /** The default provider: the first configured provider, else hyper (the baked default). */
+    fun defaultProviderName(): String = inferenceProviders().firstOrNull()?.get("name")?.toString() ?: "hyper"
     fun triggerDispatchesPerMinute(): Int = state["triggerDispatchesPerMinute"] as Int
     fun moderationLevel(): String = state["moderationLevel"] as String
     fun channel(): String = state["channel"] as String
@@ -198,9 +230,45 @@ class SlopConfig {
                     if (who == null || who !in listOf("anyone", "vips", "mods", "broadcaster")) continue
                     value = who
                 }
+                "inferenceProviders" -> {
+                    // The multi-provider catalog: a list of
+                    // {name, baseURL, apiKey} — names lowercased and
+                    // space-free (the env-expansion key). A BLANK apiKey on
+                    // an entry whose name matches a STORED entry keeps the
+                    // stored key (the panel's masked-echo round trip: the
+                    // key never comes back, so blank = keep). Entries
+                    // without a name dropped. An EMPTY list is legal (the
+                    // flat shorthand / the chart default stands).
+                    val stored = state["inferenceProviders"] as? List<Map<String, Any?>> ?: emptyList()
+                    val raw: List<Any?> = when (value) {
+                        is List<*> -> value
+                        is String -> if (value.isBlank()) emptyList() else listOf(value)
+                        else -> emptyList()
+                    }
+                    value = raw.mapNotNull { entry ->
+                        when (entry) {
+                            is Map<*, *> -> {
+                                val name = entry["name"]?.toString()?.trim()
+                                    ?.replace(Regex("\\s+"), "-")?.lowercase()
+                                if (name.isNullOrEmpty()) null else mapOf(
+                                    "name" to name,
+                                    "baseURL" to (entry["baseURL"]?.toString()?.trim() ?: ""),
+                                    "apiKey" to (entry["apiKey"]?.toString()?.takeIf { it.isNotEmpty() }
+                                        ?: stored.firstOrNull { it["name"] == name }?.get("apiKey")?.toString() ?: ""),
+                                )
+                            }
+                            else -> null
+                        }
+                    }.distinctBy { it["name"] }
+                }
+                "defaultModel" -> {
+                    // The admin's default (provider-qualified). Clearing to
+                    // '' must work (the panel's reset).
+                    value = value?.toString()?.trim() ?: ""
+                }
             }
             if (key == "customRules" || key == "agentInstructions" || key == "model"
-                || key == "inferenceHost" || key == "inferenceApiKey") {
+                || key == "inferenceHost" || key == "inferenceApiKey" || key == "defaultModel") {
                 value = value?.toString() ?: "" // clearing it back to '' must work (the panel's Clear key / the default restore)
             } else if (value is String && value.isBlank()) {
                 continue
@@ -227,6 +295,7 @@ class SlopConfig {
             "streamerCam", "superusers",
             "genCommand", "playCommand", "genWho", "playWho",
             "inferenceHost", "inferenceApiKey",
+            "inferenceProviders", "defaultModel",
             "approvedModels",
         )
 

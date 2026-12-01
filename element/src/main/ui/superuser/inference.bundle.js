@@ -19,12 +19,28 @@
   function btn(extra) {
     return `px-3 py-1.5 rounded-md text-sm font-medium transition-opacity disabled:opacity-50 ${extra}`;
   }
+
+  // The known providers and their default endpoints (mirrored from the
+  // sidecar's table — a known provider needs only a key; the host field
+  // pre-fills and stays editable).
+  const KNOWN_PROVIDERS = {
+    hyper: "https://hyper.charm.land/v1",
+    openai: "https://api.openai.com/v1",
+    anthropic: "https://api.anthropic.com/v1",
+    openrouter: "https://openrouter.ai/api/v1",
+    groq: "https://api.groq.com/openai/v1",
+    mistral: "https://api.mistral.ai/v1",
+    deepseek: "https://api.deepseek.com/v1",
+    ollama: "http://localhost:11434/v1",
+  };
+
   function InferencePlugin() {
     const [config, setConfig] = React.useState(null);
-    const [host, setHost] = React.useState("");
-    const [apiKey, setApiKey] = React.useState("");
+    const [providers, setProviders] = React.useState([]);
     const [models, setModels] = React.useState([]);
+    const [defaultModel, setDefaultModel] = React.useState("");
     const [newModel, setNewModel] = React.useState("");
+    const [newProvider, setNewProvider] = React.useState("");
     const [error, setError] = React.useState(null);
     const [notice, setNotice] = React.useState(null);
     const [busy, setBusy] = React.useState(false);
@@ -35,16 +51,19 @@
         if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
         const cfg = await res.json();
         setConfig(cfg);
-        setHost(cfg.inferenceHost ?? "");
+        setProviders((cfg.inferenceProviders ?? []).map((p) => ({
+          name: p.name, baseURL: p.baseURL ?? "",
+          apiKey: "",
+          _hadKey: (p.apiKey ?? "") !== "", // the echo carries the masked marker
+        })));
         setModels(cfg.approvedModels ?? []);
-        // The key echoes masked — never prefill the field itself.
-        setApiKey("");
+        setDefaultModel(cfg.defaultModel ?? "");
       } catch (e) {
         setError(e.message);
       }
     }
     React.useEffect(() => { load(); }, []);
-    async function save(patch) {
+    async function save(patch, notice) {
       setBusy(true);
       setError(null);
       setNotice(null);
@@ -56,91 +75,118 @@
         });
         const data = await res.json();
         if (!res.ok || !data.ok) throw new Error(data.error || `${res.status}`);
-        return data;
+        setNotice(notice);
+        await load();
+        return true;
       } catch (e) {
         setError(e.message);
-        return null;
+        return false;
       } finally {
         setBusy(false);
       }
     }
-    async function saveInference() {
-      // Merge semantics: send the host always; the key only when typed
-      // (an empty key field means "keep the stored one").
-      const patch = { inferenceHost: host.trim() };
-      if (apiKey.trim() !== "") patch.inferenceApiKey = apiKey.trim();
-      const r = await save(patch);
-      if (r) setNotice("saved — the NEXT dispatched pod picks it up (live pods keep their current inference)");
-      await load();
+    function setProviderField(idx, field, value) {
+      setProviders(providers.map((p, i) => i === idx ? { ...p, [field]: value } : p));
     }
-    async function clearKey() {
-      const r = await save({ inferenceApiKey: "" });
-      if (r) setNotice("the custom key cleared — the pod's Hyper key default stands");
-      await load();
+    function addProvider(name) {
+      const n = (name ?? "").trim();
+      if (!n) return;
+      const key = n.toLowerCase();
+      if (providers.some((p) => p.name === key)) { setNewProvider(""); return; }
+      setProviders([...providers, { name: key, baseURL: KNOWN_PROVIDERS[key] ?? "", apiKey: "" }]);
+      setNewProvider("");
+    }
+    // A provider row's key: blank = keep the stored one (the echo never
+    // returns keys); a provider ADDED this session with a blank key is
+    // invalid until filled — the save validates.
+    function saveProviders() {
+      for (const p of providers) {
+        if (!p.name.trim()) { setError("every provider needs a name"); return; }
+        if (!p.apiKey.trim() && !p._hadKey) { setError(`provider "${p.name}" needs an API key (or remove it)`); return; }
+        if (!p.baseURL.trim() && !KNOWN_PROVIDERS[p.name.trim().toLowerCase()]) { setError(`provider "${p.name}" is not a known provider — it needs a host`); return; }
+      }
+      const patch = {
+        inferenceProviders: providers.map((p) => ({
+          name: p.name.trim(),
+          baseURL: (p.baseURL ?? "").trim(),
+          apiKey: p.apiKey.trim(), // blank + _hadKey = keep the stored one (the merge path)
+        })),
+      };
+      // The merge marker: the entries echoed as "••• set •••" mean the
+      // stored key stands — the server merges blank keys over the stored
+      // list (the configure's inferenceProviders branch keeps stored keys
+      // for entries whose apiKey arrives empty when the name matches).
+      save({ ...patch, _mergeKeys: true }, `saved — ${providers.length} provider(s); the NEXT dispatched pod picks it up`);
     }
     async function saveModels(list) {
       const cleaned = list.map((m) => m.trim()).filter(Boolean);
-      const r = await save({ approvedModels: cleaned.join(",") });
-      if (r) setNotice(`model catalog saved (${cleaned.length} approved) — new picks apply to the NEXT build`);
-      await load();
+      const ok = await save({ approvedModels: cleaned.join(",") }, `model catalog saved (${cleaned.length} approved)`);
+      if (ok) await load();
     }
     function addModel() {
-      const m = newModel.trim();
+      const m = newModel.trim().toLowerCase();
       if (!m) return;
       if (models.includes(m)) { setNewModel(""); return; }
       setModels([...models, m]);
       setNewModel("");
     }
+    // The default-model picker's options: the curated catalog (qualified).
+    const catalogOptions = (config?.approvedModels ?? []).filter(Boolean);
     const keySet = (config?.inferenceApiKey ?? "") !== "";
-    const curated = (config?.approvedModels ?? []).length > 0;
-    return /* @__PURE__ */ React.createElement("div", { className: "p-6 max-w-xl space-y-4" },
-      /* @__PURE__ */ React.createElement("div", null,
-        /* @__PURE__ */ React.createElement("h2", { className: "text-lg font-semibold" }, "Inference host & API key"),
-        /* @__PURE__ */ React.createElement("p", { className: "text-sm text-muted-foreground" },
-          "The dispatched pod's agent uses this OpenAI-compatible endpoint instead of the baked Hyper defaults. Rides the dispatch env (SLOP_INFERENCE_HOST / SLOP_INFERENCE_API_KEY) — live pods keep their current inference.")),
-      error && /* @__PURE__ */ React.createElement("div", { className: "text-sm text-destructive" }, error),
-      notice && /* @__PURE__ */ React.createElement("div", { className: "text-sm text-green-600" }, notice),
-      !config ? /* @__PURE__ */ React.createElement("div", { className: "text-sm text-muted-foreground" }, "Loading…") : /* @__PURE__ */ React.createElement(React.Fragment, null,
-        /* @__PURE__ */ React.createElement("label", { className: "text-sm space-y-1 block" },
-          /* @__PURE__ */ React.createElement("span", { className: "text-muted-foreground" }, "Inference host (the OpenAI-compatible base URL)"),
-          /* @__PURE__ */ React.createElement("input", {
-            className: "w-full rounded-md border bg-transparent px-2 py-1 text-sm",
-            value: host,
-            onChange: (e) => setHost(e.target.value),
-            placeholder: "https://hyper.charm.land/v1 (default)"
-          })),
-        /* @__PURE__ */ React.createElement("label", { className: "text-sm space-y-1 block" },
-          /* @__PURE__ */ React.createElement("span", { className: "text-muted-foreground" }, "API key ", keySet && /* @__PURE__ */ React.createElement("span", { className: "text-green-600" }, "(a custom key is set)")),
-          /* @__PURE__ */ React.createElement("input", {
-            className: "w-full rounded-md border bg-transparent px-2 py-1 text-sm",
-            type: "password",
-            value: apiKey,
-            onChange: (e) => setApiKey(e.target.value),
-            placeholder: keySet ? "leave blank to keep the stored key" : "the Hyper default stands until set"
-          })),
-        /* @__PURE__ */ React.createElement("div", { className: "flex gap-2" },
-          /* @__PURE__ */ React.createElement("button", { className: btn("bg-primary text-primary-foreground hover:opacity-90"), disabled: busy, onClick: saveInference }, busy ? "Saving…" : "Save"),
-          keySet && /* @__PURE__ */ React.createElement("button", { className: btn("border hover:opacity-90"), disabled: busy, onClick: clearKey }, "Clear key"),
-          /* @__PURE__ */ React.createElement("button", { className: btn("border hover:opacity-90"), disabled: busy, onClick: load }, "Refresh")),
-        /* @__PURE__ */ React.createElement("div", { className: "rounded-md border p-4 space-y-2" },
-          /* @__PURE__ */ React.createElement("div", { className: "text-sm font-medium" }, "Approved models",
-            !curated && /* @__PURE__ */ React.createElement("span", { className: "text-muted-foreground font-normal" }, " — none curated; users see the built-in defaults")),
-          curated && /* @__PURE__ */ React.createElement("div", { className: "flex flex-wrap gap-1" },
-            models.map((m) => /* @__PURE__ */ React.createElement("span", { key: m, className: "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs" },
+    return React.createElement("div", { className: "p-6 max-w-2xl space-y-4" },
+      React.createElement("div", null,
+        React.createElement("h2", { className: "text-lg font-semibold" }, "Inference providers, keys & the model catalog"),
+        React.createElement("p", { className: "text-sm text-muted-foreground" },
+          "The dispatched pod's agent uses these OpenAI-compatible providers. Rides the dispatch env per provider (INFERENCE_API_KEY_<P> / INFERENCE_HOST_<P>) — live pods keep their current inference.")),
+      error && React.createElement("div", { className: "text-sm text-destructive" }, error),
+      notice && React.createElement("div", { className: "text-sm text-green-600" }, notice),
+      !config ? React.createElement("div", { className: "text-sm text-muted-foreground" }, "Loading…") : React.createElement(React.Fragment, null,
+        React.createElement("div", { className: "rounded-md border p-4 space-y-3" },
+          React.createElement("div", { className: "text-sm font-medium" }, "Providers",
+            providers.length === 0 && React.createElement("span", { className: "text-muted-foreground font-normal" }, " — none configured; the pod's Hyper default stands")),
+          providers.map((p, i) => React.createElement("div", { key: p.name + i, className: "rounded border p-2 space-y-2" },
+            React.createElement("div", { className: "flex items-center gap-2" },
+              React.createElement("span", { className: "text-sm font-medium" }, p.name),
+              KNOWN_PROVIDERS[p.name] && React.createElement("span", { className: "text-xs text-muted-foreground" }, "known — the default host stands when blank"),
+              (p._hadKey ?? (config.inferenceProviders ?? []).some((s) => s.name === p.name && s.apiKey)) && React.createElement("span", { className: "text-xs text-green-600" }, "key set"),
+              React.createElement("span", { style: { marginLeft: "auto" } },
+                React.createElement("button", { className: "text-muted-foreground hover:text-destructive text-sm", disabled: busy, onClick: () => setProviders(providers.filter((_, j) => j !== i)), title: "remove this provider" }, "×"))),
+            React.createElement("label", { className: "block text-xs space-y-1" },
+              React.createElement("span", { className: "text-muted-foreground" }, "Host", KNOWN_PROVIDERS[p.name] ? ` (default: ${KNOWN_PROVIDERS[p.name]})` : " (required for a custom provider)"),
+              React.createElement("input", { className: "w-full rounded-md border bg-transparent px-2 py-1 text-sm", value: p.baseURL ?? "", onChange: (e) => setProviderField(i, "baseURL", e.target.value), placeholder: KNOWN_PROVIDERS[p.name] ?? "https://…/v1" })),
+            React.createElement("label", { className: "block text-xs space-y-1" },
+              React.createElement("span", { className: "text-muted-foreground" }, "API key", p._hadKey ? " (stored — leave blank to keep)" : ""),
+              React.createElement("input", { className: "w-full rounded-md border bg-transparent px-2 py-1 text-sm", type: "password", value: p.apiKey ?? "", onChange: (e) => setProviderField(i, "apiKey", e.target.value), placeholder: p._hadKey ? "••• stored •••" : "the key" }))))),
+        React.createElement("div", { className: "flex gap-2 items-center" },
+          React.createElement("select", { className: "rounded-md border bg-transparent px-2 py-1 text-sm", value: newProvider, onChange: (e) => { if (e.target.value) { addProvider(e.target.value); e.target.value = ""; } } },
+            React.createElement("option", { value: "" }, "add a known provider…"),
+            Object.keys(KNOWN_PROVIDERS).filter((k) => !providers.some((p) => p.name === k)).map((k) => React.createElement("option", { key: k, value: k }, k))),
+          React.createElement("input", { className: "flex-1 rounded-md border bg-transparent px-2 py-1 text-sm", value: newProvider, onChange: (e) => setNewProvider(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); addModel(); } }, placeholder: "…or a custom provider name" }),
+          React.createElement("button", { className: btn("border hover:opacity-90"), disabled: busy || !newProvider.trim(), onClick: () => addProvider(newProvider) }, "Add")),
+        React.createElement("div", { className: "flex gap-2" },
+          React.createElement("button", { className: btn("bg-primary text-primary-foreground hover:opacity-90"), disabled: busy || providers.length === 0, onClick: saveProviders }, busy ? "Saving…" : "Save providers")),
+        React.createElement("div", { className: "rounded-md border p-4 space-y-2" },
+          React.createElement("div", { className: "text-sm font-medium" }, "Approved models",
+            (config?.approvedModels ?? []).length === 0 && React.createElement("span", { className: "text-muted-foreground font-normal" }, " — none curated; users see the built-in defaults")),
+          (config?.approvedModels ?? []).length > 0 && React.createElement("div", { className: "flex flex-wrap gap-1" },
+            (config.approvedModels).map((m) => React.createElement("span", { key: m, className: "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs" },
               m,
-              /* @__PURE__ */ React.createElement("button", { className: "text-muted-foreground hover:text-destructive", disabled: busy, onClick: () => saveModels(models.filter((x) => x !== m)), title: "remove" }, "×")))),
-          /* @__PURE__ */ React.createElement("div", { className: "flex gap-2" },
-            /* @__PURE__ */ React.createElement("input", {
-              className: "flex-1 rounded-md border bg-transparent px-2 py-1 text-sm",
-              value: newModel,
-              onChange: (e) => setNewModel(e.target.value),
-              onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); addModel(); } },
-              placeholder: "model id on the provider (e.g. qwen3.8-flash)"
-            }),
-            /* @__PURE__ */ React.createElement("button", { className: btn("border hover:opacity-90"), disabled: busy || !newModel.trim(), onClick: addModel }, "Add")),
-          models.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "flex gap-2" },
-            /* @__PURE__ */ React.createElement("button", { className: btn("bg-primary text-primary-foreground hover:opacity-90"), disabled: busy, onClick: () => saveModels(models) }, busy ? "Saving…" : "Save catalog"),
-            /* @__PURE__ */ React.createElement("button", { className: btn("border hover:opacity-90"), disabled: busy, onClick: () => saveModels([]) }, "Reset to defaults"))),
+              React.createElement("button", { className: "text-muted-foreground hover:text-destructive", disabled: busy, onClick: () => saveModels((config.approvedModels).filter((x) => x !== m)), title: "remove" }, "×")))),
+          React.createElement("div", { className: "flex gap-2" },
+            React.createElement("input", { className: "flex-1 rounded-md border bg-transparent px-2 py-1 text-sm", value: newModel, onChange: (e) => setNewModel(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); addModel(); } }, placeholder: "provider/model (e.g. openai/gpt-5)" }),
+            React.createElement("button", { className: btn("border hover:opacity-90"), disabled: busy || !newModel.trim(), onClick: addModel }, "Add")),
+          (config?.approvedModels ?? []).length > 0 && React.createElement("div", { className: "flex gap-2" },
+            React.createElement("button", { className: btn("bg-primary text-primary-foreground hover:opacity-90"), disabled: busy, onClick: () => saveModels(config.approvedModels) }, busy ? "Saving…" : "Save catalog"),
+            React.createElement("button", { className: btn("border hover:opacity-90"), disabled: busy, onClick: () => saveModels([]) }, "Reset to defaults"))),
+        React.createElement("div", { className: "rounded-md border p-4 space-y-2" },
+          React.createElement("div", { className: "text-sm font-medium" }, "The default model",
+            React.createElement("span", { className: "text-muted-foreground font-normal" }, " — applies when the streamer hasn't picked; must be in the approved catalog")),
+          React.createElement("div", { className: "flex gap-2 items-center" },
+            React.createElement("select", { className: "flex-1 rounded-md border bg-transparent px-2 py-1 text-sm", value: defaultModel, onChange: (e) => setDefaultModel(e.target.value) },
+              React.createElement("option", { value: "" }, "none (the streamer's pick, else the pod's baked default)"),
+              catalogOptions.map((m) => React.createElement("option", { key: m, value: m }, m)))),
+          React.createElement("div", { className: "flex gap-2" },
+            React.createElement("button", { className: btn("bg-primary text-primary-foreground hover:opacity-90"), disabled: busy, onClick: () => save({ defaultModel }, "the default model saved — the NEXT build brief carries it") }, busy ? "Saving…" : "Save default"))),
       ),
     );
   }

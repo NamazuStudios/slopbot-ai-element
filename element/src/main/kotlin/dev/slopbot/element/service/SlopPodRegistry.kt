@@ -70,10 +70,33 @@ class SlopPodRegistry @Inject constructor(
         // catalog rides along (the sidecar registers those models on its
         // provider so the brief's model ids are runnable).
         val inferenceEnv = config?.let { c ->
-            mapOf(
-                "SLOP_INFERENCE_HOST" to c.inferenceHost(),
-                "SLOP_INFERENCE_API_KEY" to c.inferenceApiKey(),
+            // The multi-provider expansion: INFERENCE_API_KEY_<P> /
+            // INFERENCE_HOST_<P> per configured provider (the panel's
+            // list), the flat keys as the single-provider shorthand, the
+            // approved catalog + the admin's default model. The env NAME's
+            // provider suffix: uppercased, non-alphanumerics → '_'.
+            fun envSuffix(name: String) = name.uppercase().replace(Regex("[^A-Za-z0-9_]"), "_")
+            val providers = c.inferenceProviders().ifEmpty {
+                // The flat shorthand → a single "hyper" provider entry.
+                listOf(
+                    listOf("inferenceHost", "inferenceApiKey").mapNotNull { k ->
+                        val v = if (k == "inferenceHost") c.inferenceHost() else c.inferenceApiKey()
+                        if (v.isEmpty()) null else k to v
+                    }.toMap()
+                ).filter { it.isNotEmpty() }.map { m ->
+                    mapOf("name" to "hyper", "baseURL" to (m["inferenceHost"] ?: ""), "apiKey" to (m["inferenceApiKey"] ?: ""))
+                }
+            }
+            val perProvider = providers.flatMap { p ->
+                val suffix = envSuffix(p["name"]?.toString() ?: return@flatMap emptyList())
+                val out = mutableListOf<Pair<String, String>>()
+                p["apiKey"]?.toString()?.takeIf { it.isNotEmpty() }?.let { out.add("INFERENCE_API_KEY_$suffix" to it) }
+                p["baseURL"]?.toString()?.takeIf { it.isNotEmpty() }?.let { out.add("INFERENCE_HOST_$suffix" to it) }
+                out
+            }.toMap()
+            perProvider + mapOf(
                 "SLOP_APPROVED_MODELS" to c.approvedModels().joinToString(","),
+                "SLOP_DEFAULT_MODEL" to c.defaultModel(),
             ).filterValues { it.isNotEmpty() }
         } ?: emptyMap()
         // The conductor provider is a SIBLING element. From this element's

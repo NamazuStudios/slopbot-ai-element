@@ -813,11 +813,18 @@
   const MODEL_DEFAULTS = ["prism", "prism-flash", "prism-core", "qwen3.8-flash", "qwen3.6-plus", "qwen3.5-plus", "deepseek-v4.1-flash", "deepseek-v4.1-flash-1017"];
   function fillModelSelect(c) {
     const sel = document.getElementById('model-select');
+    // The curated catalog is PROVIDER-QUALIFIED ("hyper/prism"); the
+    // built-in defaults are bare (they render against the hyper label).
     const approved = (c?.approvedModels ?? []).filter(Boolean);
-    const models = approved.length ? approved : MODEL_DEFAULTS;
-    const current = c?.model || sel.value || models[0];
-    sel.innerHTML = models.map((m) => `<option value="${m}">hyper / ${m}</option>`).join('');
-    sel.value = models.includes(current) ? current : models[0];
+    const qualified = approved.length ? approved : MODEL_DEFAULTS.map((m) => `hyper/${m}`);
+    const current = c?.defaultModel || c?.model || qualified[0];
+    const currentQualified = current.includes('/') ? current : `hyper/${current}`;
+    sel.innerHTML = qualified.map((m) => {
+      const slash = m.indexOf('/');
+      const label = slash > 0 ? `${m.slice(0, slash)} / ${m.slice(slash + 1)}` : m;
+      return `<option value="${m}">${label}</option>`;
+    }).join('');
+    sel.value = qualified.includes(currentQualified) ? currentQualified : qualified[0];
   }
   function fillSettings() {
     const c = SNAPSHOT?.config;
