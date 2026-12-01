@@ -69,7 +69,7 @@
       setError(null);
       setNotice(null);
       try {
-        const res = await api("/slop/api/config", {
+        const res = await api("/slop/api/slop/config", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(patch),
