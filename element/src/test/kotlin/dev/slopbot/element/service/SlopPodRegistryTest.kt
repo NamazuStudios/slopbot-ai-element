@@ -23,7 +23,7 @@ class SlopPodRegistryTest {
         override fun put(auth: dev.slopbot.element.model.TwitchAuth) = auth
         override fun delete(streamer: String) {}
     }
-    private val registry = SlopPodRegistry(InMemorySlopPodLeaseDao(), twitchDao, dev.slopbot.element.engine.SlopConfig(TestCommerce.configProvider()))
+    private val registry = SlopPodRegistry(InMemorySlopPodLeaseDao(), twitchDao, dev.slopbot.element.engine.SlopConfig(TestCommerce.configProvider()), dev.slopbot.element.service.SlopOidcIdentity(dev.slopbot.element.engine.SlopConfig(TestCommerce.configProvider())))
 
     @Test
     fun `dispatch lays a DISPATCHED lease and returns the token once`() {

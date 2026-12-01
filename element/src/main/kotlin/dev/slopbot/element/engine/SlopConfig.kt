@@ -91,20 +91,35 @@ class SlopConfig @Inject constructor(
             "self-harm or harm to others."),
     )
 
+    /** The raw-state access for the element's internal keys (the OIDC keypair et al) — never echoed. */
+    fun rawState(key: String): Any? { ensureLoaded(); return state[key] }
+    fun setRawState(key: String, value: Any?) { ensureLoaded(); state[key] = value; persist() }
+
     /** The visible config echo — the CONFIG_KEYS subset (feedPort stays
      *  internal; the inference keys are WRITE-ONLY: the echo carries the
-     *  set/unset markers, never the keys themselves). */
+     *  set/unset markers, never the keys themselves; the raw-state keys
+     *  (the OIDC keypair) never echo). */
     fun snapshot(): Map<String, Any?> {
         ensureLoaded()
-        val out = LinkedHashMap(state)
-        out["inferenceApiKey"] = if (state["inferenceApiKey"]?.toString()?.isNotEmpty() == true) "••• set •••" else ""
-        val masked: MutableList<Map<String, Any?>> = mutableListOf()
-        for (p in (state["inferenceProviders"] as? List<*> ?: emptyList<Any>())) {
-            @Suppress("UNCHECKED_CAST")
-            val m = p as Map<String, Any?>
-            masked.add(m + mapOf("apiKey" to if (m["apiKey"]?.toString()?.isNotEmpty() == true) "••• set •••" else ""))
+        val out = LinkedHashMap<String, Any?>()
+        for (k in CONFIG_KEYS) {
+            if (k == "inferenceApiKey") {
+                out[k] = if (state[k]?.toString()?.isNotEmpty() == true) "••• set •••" else ""
+                continue
+            }
+            if (k == "inferenceProviders") {
+                val providers = state[k] as? List<*> ?: emptyList<Any>()
+                val masked: MutableList<Map<String, Any?>> = mutableListOf()
+                for (p in providers) {
+                    @Suppress("UNCHECKED_CAST")
+                    val m = p as Map<String, Any?>
+                    masked.add(m + mapOf("apiKey" to if (m["apiKey"]?.toString()?.isNotEmpty() == true) "••• set •••" else ""))
+                }
+                out[k] = masked
+                continue
+            }
+            out[k] = state[k]
         }
-        out["inferenceProviders"] = masked
         return out
     }
 

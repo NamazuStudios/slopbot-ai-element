@@ -42,6 +42,7 @@ class SlopResource {
     private val element: Element = ElementSupplier.getElementLocal(SlopResource::class.java).get()
 
     private val engine: SlopEngine by lazy { element.getServiceLocator().getInstance(SlopEngine::class.java) }
+    private val oidcIdentity: dev.slopbot.element.service.SlopOidcIdentity by lazy { element.getServiceLocator().getInstance(dev.slopbot.element.service.SlopOidcIdentity::class.java) }
     private val events: SlopEvents by lazy { element.getServiceLocator().getInstance(SlopEvents::class.java) }
     private val slopDao: SlopDao by lazy { element.getServiceLocator().getInstance(SlopDao::class.java) }
     private val auth: SlopAuth by lazy { element.getServiceLocator().getInstance(SlopAuth::class.java) }
@@ -364,6 +365,20 @@ class SlopResource {
         auth.requireStreamerOrSuperuser(request)
         return Response.ok(mapOf("ok" to engine.playRemove((body?.get("name") ?: "").toString()))).build()
     }
+
+    /** The element's own OIDC discovery (the proxy's contract: <issuer>/.well-known/… —
+     *  the instance's root carries the static copy; this serves the same at the issuer's own root). */
+    @GET
+    @Path("/.well-known/openid-configuration")
+    fun discovery(): Response = Response.ok(mapOf(
+        "issuer" to oidcIdentity.issuer(),
+        "jwks_uri" to oidcIdentity.issuer() + "/slop/jwks.json",
+    )).build()
+
+    /** The JWKS for the pod tokens (the proxy's discovery points here). */
+    @GET
+    @Path("jwks.json")
+    fun jwksSlop(): Response = Response.ok(oidcIdentity.jwks()).build()
 
     @POST
     @Path("/pending/{name}/approve")

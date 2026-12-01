@@ -34,6 +34,7 @@ class SlopPodRegistry @Inject constructor(
     // the synthetic constructor — the config arrives null and the dispatch
     // env silently drops (seen live: the pod got none of the INFERENCE_*).
     private val config: dev.slopbot.element.engine.SlopConfig,
+    private val oidcIdentity: dev.slopbot.element.service.SlopOidcIdentity,
 ) {
 
     private fun now(): Long = System.currentTimeMillis()
@@ -136,7 +137,13 @@ class SlopPodRegistry @Inject constructor(
                     "SLOP_PROXY_AUDIENCE" to "slopbot-test",
                     "SLOP_RELAY_PORT" to "8090",
                     "SLOP_POD_TOKEN" to token,
-                    "SLOP_OIDC_TOKEN" to token,
+                    // The JWT (the element as its own OIDC issuer); when the
+                    // identity machinery is unavailable (the tests, the
+                    // pre-keypair state) the raw token falls back — the
+                    // proxy's warmup then fails closed as before.
+                    "SLOP_OIDC_TOKEN" to try { oidcIdentity.mintPodToken(streamer) } catch (_: Exception) { token },
+                    "SLOP_EXPECTED_ISSUER" to try { oidcIdentity.issuer() } catch (_: Exception) { "" },
+                    "SLOP_OIDC_DISCOVERY_URL" to try { oidcIdentity.issuer() + "/.well-known/openid-configuration" } catch (_: Exception) { "" },
                     "SLOP_STREAMER" to streamer,
                     "SLOP_POD_STREAMER" to streamer,
                     "SLOP_POD_MODE" to mode,

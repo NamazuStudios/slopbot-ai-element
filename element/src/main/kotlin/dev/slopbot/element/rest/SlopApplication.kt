@@ -109,6 +109,7 @@ class SlopApplication : Application() {
         SlopCommerceResource::class.java,
         SlopInferenceResource::class.java,
         SlopPluginResource::class.java,
+        SlopOidcRootResource::class.java,
         AdminResource::class.java,
         SlopAssetAdminResource::class.java,
         McpResource::class.java,

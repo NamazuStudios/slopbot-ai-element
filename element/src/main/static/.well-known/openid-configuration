@@ -1,0 +1,4 @@
+{
+  "issuer": "https://0b52kg2zhkjy.cloud.namazustudios.com/slop/api",
+  "jwks_uri": "https://0b52kg2zhkjy.cloud.namazustudios.com/slop/api/slop/jwks.json"
+}

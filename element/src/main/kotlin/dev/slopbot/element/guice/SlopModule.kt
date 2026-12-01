@@ -10,6 +10,7 @@ import dev.slopbot.element.dao.SlopHistoryDao
 import dev.slopbot.element.service.SlopCommerce
 import dev.slopbot.element.service.SlopCommerceEvents
 import dev.slopbot.element.service.SlopCommerceScopes
+import dev.slopbot.element.service.SlopOidcIdentity
 import dev.slopbot.element.dao.SlopPodLeaseDao
 import dev.slopbot.element.dao.SlopOverlayKeyDao
 import dev.slopbot.element.dao.SlopTwitchAuthDao
@@ -94,6 +95,7 @@ class SlopModule : PrivateModule() {
         bind(dev.slopbot.element.service.SlopCommerce::class.java)
         bind(dev.slopbot.element.service.SlopCommerceEvents::class.java).asEagerSingleton()
         bind(dev.slopbot.element.service.SlopCommerceScopes::class.java).asEagerSingleton()
+        bind(dev.slopbot.element.service.SlopOidcIdentity::class.java).asEagerSingleton()
 
 
         // The REST auth gate.
