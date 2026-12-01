@@ -44,6 +44,9 @@ import org.slf4j.LoggerFactory
 class SlopCommerce @Inject constructor(
     private val planDao: SlopPlanDao,
     private val checkoutRegistry: SlopCheckoutRegistry,
+    // The config surface: pure state (no user identity) — safe to inject
+    // into a per-request service; the provider catalog + the keys live here.
+    private val config: dev.slopbot.element.engine.SlopConfig,
     private val itemService: ItemService,
     private val inventory: SimpleInventoryItemService,
     private val skuSchemas: ProductSkuSchemaService,
@@ -280,6 +283,59 @@ class SlopCommerce @Inject constructor(
     } catch (_: Exception) { null }
 
     fun userByIdOrEmpty(id: String): User? = userById(id)
+
+    // ------------------------------------------------------------------
+    // The provider's model list (the panel's picker — the ELM proxies the
+    // provider's own /models; the browser can't: no CORS on the providers).
+    // ------------------------------------------------------------------
+    /** The known providers' default endpoints (mirrors the sidecar's table). */
+    val DEFAULT_HOSTS = mapOf(
+        "hyper" to "https://hyper.charm.land/v1",
+        "opencode" to "https://opencode.ai/zen/v1",
+        "anthropic" to "https://api.anthropic.com/v1",
+        "openrouter" to "https://openrouter.ai/api/v1",
+        "groq" to "https://api.groq.com/openai/v1",
+        "mistral" to "https://api.mistral.ai/v1",
+        "deepseek" to "https://api.deepseek.com/v1",
+    )
+
+    /**
+     * The provider's model ids (the OpenAI-compatible GET /models). The
+     * qualified ids come back ("provider/model") — the panel's picker adds
+     * them straight into the approved catalog.
+     */
+    fun listProviderModels(providerName: String): List<String> {
+        val name = providerName.trim().lowercase()
+        val entry = config.inferenceProviders().firstOrNull { it["name"] == name }
+        val baseURL = entry?.get("baseURL")?.toString()?.takeIf { it.isNotEmpty() }
+            ?: DEFAULT_HOSTS[name]
+            ?: throw jakarta.ws.rs.WebApplicationException(
+                jakarta.ws.rs.core.Response.status(404).entity(mapOf(
+                    "error" to "unknown provider '$name' — configure it with a host first",
+                )).build())
+        val key = entry?.get("apiKey")?.toString()?.takeIf { it.isNotEmpty() }
+            ?: throw jakarta.ws.rs.WebApplicationException(
+                jakarta.ws.rs.core.Response.status(400).entity(mapOf(
+                    "error" to "provider '$name' has no API key stored — set it in the panel first",
+                )).build())
+        val client = java.net.http.HttpClient.newHttpClient()
+        val req = java.net.http.HttpRequest.newBuilder()
+            .uri(java.net.URI.create(baseURL.trimEnd('/') + "/models"))
+            .header("Authorization", "Bearer $key")
+            .GET()
+            .build()
+        val resp = client.send(req, java.net.http.HttpResponse.BodyHandlers.ofString())
+        if (resp.statusCode() != 200) {
+            throw jakarta.ws.rs.WebApplicationException(
+                jakarta.ws.rs.core.Response.status(502).entity(mapOf(
+                    "error" to "the provider's /models answered ${resp.statusCode()}",
+                    "body" to resp.body().take(300),
+                )).build())
+        }
+        val node = mapper.readTree(resp.body())
+        return node.get("data")?.toList()?.mapNotNull { it.get("id")?.asText() }
+            ?.map { "$name/$it" }?.sorted() ?: emptyList()
+    }
 
     // ------------------------------------------------------------------
     // Stripe checkout / portal (the stripe-element, a sibling element).

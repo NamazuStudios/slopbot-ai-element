@@ -31,6 +31,7 @@ object TestCommerce {
     fun commerce() = SlopCommerce(
         planDao,
         SlopCheckoutRegistry(),
+        dev.slopbot.element.engine.SlopConfig(configProvider()),
         dead(dev.getelements.elements.sdk.service.goods.ItemService::class.java),
         dead(dev.getelements.elements.sdk.service.inventory.SimpleInventoryItemService::class.java),
         dead(dev.getelements.elements.sdk.service.goods.ProductSkuSchemaService::class.java),

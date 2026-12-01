@@ -107,6 +107,7 @@ class SlopApplication : Application() {
         SlopPodResource::class.java,
         TwitchAuthorizeResource::class.java,
         SlopCommerceResource::class.java,
+        SlopInferenceResource::class.java,
         SlopPluginResource::class.java,
         AdminResource::class.java,
         SlopAssetAdminResource::class.java,
