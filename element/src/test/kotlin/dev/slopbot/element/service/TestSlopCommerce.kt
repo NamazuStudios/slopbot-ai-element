@@ -48,6 +48,16 @@ object TestCommerce {
     /** The engine takes a Provider (per-call construction). */
     fun provider(): jakarta.inject.Provider<SlopCommerce> = jakarta.inject.Provider { commerce() }
 
+    val templateDao = object : dev.slopbot.element.dao.SlopTemplateDao {
+        private val templates = java.util.concurrent.ConcurrentHashMap<String, dev.slopbot.element.model.SlopTemplate>()
+        private fun key(s: String, n: String) = "$s/$n"
+        override fun findByStreamer(streamer: String): List<dev.slopbot.element.model.SlopTemplate> =
+            templates.entries.filter { it.key.startsWith("$streamer/") }.map { it.value }.sortedByDescending { it.updatedAt }
+        override fun find(streamer: String, name: String) = templates[key(streamer, name)]
+        override fun put(template: dev.slopbot.element.model.SlopTemplate): dev.slopbot.element.model.SlopTemplate { templates[key(template.streamer, template.name)] = template; return template }
+        override fun delete(streamer: String, name: String) { templates.remove(key(streamer, name)) }
+    }
+
     /** The scope helper: a dead injector — the engine's credit-back try/catch swallows the failure in tests. */
     fun scopes() = SlopCommerceScopes(provider())
 

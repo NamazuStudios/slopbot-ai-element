@@ -10,6 +10,7 @@ import dev.getelements.elements.sdk.Element
 import dev.getelements.elements.sdk.ElementSupplier
 import jakarta.inject.Inject
 import jakarta.ws.rs.Consumes
+import jakarta.ws.rs.DELETE
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.OPTIONS
 import jakarta.ws.rs.POST
@@ -369,6 +370,54 @@ class SlopResource {
     fun pendingApprove(@PathParam("name") name: String, @Context request: jakarta.servlet.http.HttpServletRequest): Response {
         auth.requireStreamerOrSuperuser(request)
         return Response.ok(mapOf("ok" to engine.approvePending(name))).build()
+    }
+
+    // --- the workshop's queue controls + the templates --------------------
+
+    /** Stop/delete a build (a queued item leaves; a generating one fails + credits back). */
+    @POST
+    @Path("/queue/{id}/cancel")
+    fun cancelQueued(@PathParam("id") id: String, @Context request: jakarta.servlet.http.HttpServletRequest): Response {
+        auth.requireStreamerOrSuperuser(request)
+        return Response.ok(engine.cancelItem(id)).build()
+    }
+
+    /** The mulligan: re-queue a FAILED build with an optionally-edited prompt. */
+    @POST
+    @Path("/queue/{id}/regenerate")
+    @Consumes(MediaType.APPLICATION_JSON)
+    fun regenerate(@PathParam("id") id: String, body: Map<String, Any?>?, @Context request: jakarta.servlet.http.HttpServletRequest): Response {
+        auth.requireStreamerOrSuperuser(request)
+        return Response.ok(engine.regenerateItem(id, body?.get("prompt")?.toString())).build()
+    }
+
+    /** The streamer's templates (the saved prompts + the overrides). */
+    @GET
+    @Path("/templates")
+    fun templates(@Context request: jakarta.servlet.http.HttpServletRequest): Response {
+        val user = auth.requireStreamerOrSuperuser(request)
+        return Response.ok(engine.templatesFor(user.name ?: "")).build()
+    }
+
+    /** Save a template (the name + the prompt + the overrides; upsert). */
+    @POST
+    @Path("/templates")
+    @Consumes(MediaType.APPLICATION_JSON)
+    fun saveTemplate(body: Map<String, Any?>?, @Context request: jakarta.servlet.http.HttpServletRequest): Response {
+        val user = auth.requireStreamerOrSuperuser(request)
+        val name = body?.get("name")?.toString()?.trim()
+            ?: throw WebApplicationException(Response.status(400).entity(mapOf("error" to "name is required")).build())
+        val prompt = body["prompt"]?.toString() ?: ""
+        @Suppress("UNCHECKED_CAST")
+        val overrides = (body["overrides"] as? Map<String, Any?>) ?: emptyMap()
+        return Response.ok(engine.saveTemplate(user.name ?: "", name, prompt, overrides)).build()
+    }
+
+    @DELETE
+    @Path("/templates/{name}")
+    fun deleteTemplate(@PathParam("name") name: String, @Context request: jakarta.servlet.http.HttpServletRequest): Response {
+        val user = auth.requireStreamerOrSuperuser(request)
+        return Response.ok(engine.deleteTemplate(user.name ?: "", name)).build()
     }
 
     @POST

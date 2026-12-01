@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Test
 class ModerationLoopE2ETest {
 
     private val dao = InMemorySlopDao()
-    private val engine = SlopEngine(dao, NoopAssetDao(), NoopHistoryDao(), SlopEvents(), SlopConfig(TestCommerce.configProvider()), TestCommerce.provider(), TestCommerce.scopes(), TestCommerce.userDao)
+    private val engine = SlopEngine(dao, NoopAssetDao(), NoopHistoryDao(), SlopEvents(), SlopConfig(TestCommerce.configProvider()), TestCommerce.provider(), TestCommerce.scopes(), TestCommerce.userDao, TestCommerce.templateDao)
 
     private class NoopAssetDao : SlopAssetDao {
         override fun list(tag: String?) = emptyList<dev.slopbot.element.model.SlopAsset>()

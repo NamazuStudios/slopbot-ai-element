@@ -88,6 +88,7 @@ class SlopEngine @Inject constructor(
     private val commerceProvider: jakarta.inject.Provider<SlopCommerce>,
     private val commerceScopes: SlopCommerceScopes,
     private val userDao: dev.getelements.elements.sdk.dao.UserDao,
+    private val templateDao: dev.slopbot.element.dao.SlopTemplateDao,
 ) : SlopEngineService {
 
     /** The fresh commerce ops for this call — constructed inside the system scope (the platform's providers demand SUPERUSER at construction). */
@@ -1243,9 +1244,110 @@ class SlopEngine @Inject constructor(
         return brief
     }
 
+    // --- the workshop's queue controls (the build card's buttons) ---------
+
+    /**
+     * Stop/delete a build: a QUEUED item leaves the queue (the burn
+     * credited back — the streamer didn't get the slop); a GENERATING one
+     * fails through the standard path (the slot frees, the credit-back);
+     * a FAILED one leaves the history.
+     */
+    fun cancelItem(itemId: String): Map<String, Any?> {
+        val item = queue[itemId]
+        if (item == null) {
+            // Not in the queue — a failed one in the history?
+            val inHistory = history.firstOrNull { it.id == itemId }
+            if (inHistory != null) history.remove(inHistory)
+            return mapOf("ok" to true, "removed" to (inHistory != null), "where" to if (inHistory != null) "history" else "nowhere")
+        }
+        when (item.status) {
+            "generating" -> {
+                failGeneration("stopped by the streamer") // the slot frees + the credit-back
+                queue.remove(itemId)
+            }
+            "buildqueued", "pending" -> {
+                queue.remove(itemId)
+                buildQueue.remove(itemId)
+                creditBackForItem(item)
+                events.broadcast("queue", mapOf("queue" to queue.values.toList()))
+            }
+            else -> queue.remove(itemId)
+        }
+        return mapOf("ok" to true, "removed" to true)
+    }
+
+    /**
+     * The mulligan (Commerce §viewer protection): re-queue a FAILED build
+     * with an optionally-edited prompt. The original burn was credited
+     * back on failure; the retry queues through the normal generate path
+     * (a fresh burn) — net zero.
+     */
+    fun regenerateItem(itemId: String, editedPrompt: String?): Map<String, Any?> {
+        val original = queue[itemId] ?: history.firstOrNull { it.id == itemId }
+            ?: return mapOf("ok" to false, "error" to "no such build")
+        if (original.status != "failed") return mapOf("ok" to false, "error" to "only a failed build can regenerate")
+        val prompt = editedPrompt?.trim()?.takeIf { it.isNotEmpty() } ?: original.input
+        // Drop the failed original from the history (the retry replaces it).
+        history.remove(original)
+        queue.remove(itemId)
+        val ok = generate(text = prompt, user = original.user, overrides = original.overrides)
+        events.broadcast("queue", mapOf("queue" to queue.values.toList()))
+        return mapOf("ok" to ok)
+    }
+
+    // --- the workshop templates (was "drafts" — the designer's rename) ---
+
+    /** The streamer's templates, newest first. */
+    fun templatesFor(streamer: String): List<Map<String, Any?>> =
+        templateDao.findByStreamer(streamer).map { t ->
+            mapOf(
+                "name" to t.name,
+                "prompt" to t.prompt,
+                "overrides" to t.overrides,
+                "updatedAt" to t.updatedAt,
+            )
+        }
+
+    /** Upsert a template. */
+    fun saveTemplate(streamer: String, name: String, prompt: String, overrides: Map<String, Any?>): Map<String, Any?> {
+        if (name.isEmpty()) return mapOf("ok" to false, "error" to "name is required")
+        val existing = templateDao.find(streamer, name)
+        val t = existing ?: dev.slopbot.element.model.SlopTemplate().apply {
+            this.streamer = streamer
+            this.name = name
+            createdAt = now()
+        }
+        t.prompt = prompt
+        t.overrides = overrides
+        t.updatedAt = now()
+        templateDao.put(t)
+        events.broadcast("note", mapOf("text" to "template \"${name}\" saved"))
+        return mapOf("ok" to true, "name" to name)
+    }
+
+    fun deleteTemplate(streamer: String, name: String): Map<String, Any?> {
+        templateDao.delete(streamer, name)
+        return mapOf("ok" to true)
+    }
+
+    /** The credit-back for a cancelled/failed item (the mulligan's mechanics, best-effort). */
+    private fun creditBackForItem(item: QueueItem?) {        try {
+            val channel = config.snapshot()["channel"]?.toString()?.ifEmpty { null }
+                ?: item?.user?.login ?: return
+            val payer = userDao.findUserByNameOrEmail(channel).orElse(null)
+                ?.takeIf { it.level != dev.getelements.elements.sdk.model.user.User.Level.UNPRIVILEGED }
+            if (payer != null) {
+                commerceScopes.asSystem { it.creditWallet(payer.name ?: channel, 1) }
+            } else {
+                log.warn("the credit-back skipped: no tenant user resolves for '{}'", channel)
+            }
+        } catch (e: Exception) {
+            log.warn("the credit-back failed (the burn stays spent): {}", e.toString())
+        }
+    }
+
     /** The agent reports a build failure: the slot frees, the item fails visibly. */
-    fun failGeneration(reason: String?): Boolean {
-        val gen = generation ?: return false
+    fun failGeneration(reason: String?): Boolean {        val gen = generation ?: return false
         val item = queue[gen.itemId]
         generation = null
         if (item != null) {
@@ -1256,24 +1358,9 @@ class SlopEngine @Inject constructor(
         }
         // The mulligan (Commerce §viewer protection): a failed build credits
         // the burn back — the retry is a fresh generate() charge, net zero.
-        // The watchdog runs on a NON-REQUEST thread: resolve the tenant via
-        // the DAO (scope-free by design) and construct the ops INSIDE the
-        // explicit scope (SlopCommerceScopes) — a per-request construction
-        // here would resolve the platform services unprivileged and the
-        // credit would die silently.
-        try {
-            val channel = config.snapshot()["channel"]?.toString()?.ifEmpty { null }
-                ?: item?.user?.login
-            val payer = channel?.let { userDao.findUserByNameOrEmail(it).orElse(null) }
-                ?.takeIf { it.level != dev.getelements.elements.sdk.model.user.User.Level.UNPRIVILEGED }
-            if (payer != null) {
-                commerceScopes.asSystem { it.creditWallet(payer.name ?: channel!!, 1) }
-            } else {
-                log.warn("the mulligan credit-back skipped: no tenant user resolves for '{}'", channel)
-            }
-        } catch (e: Exception) {
-            log.warn("the mulligan credit-back failed (the burn stays spent): {}", e.toString())
-        }
+        // The watchdog runs on a NON-REQUEST thread: the credit-back via
+        // the shared helper (the DAO bootstrap + the explicit scope).
+        creditBackForItem(item)
         events.broadcast("note", mapOf("text" to ("build failed: " + (reason ?: "agent failure"))))
         events.broadcast("queue", mapOf("queue" to queue.values.toList()))
         startNextBuild()

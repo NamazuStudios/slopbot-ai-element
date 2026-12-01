@@ -88,6 +88,8 @@ class SlopModule : PrivateModule() {
             .to(dev.slopbot.element.dao.StandardSlopPlanDao::class.java)
         bind(dev.slopbot.element.dao.SlopConfigDao::class.java)
             .to(dev.slopbot.element.dao.StandardSlopConfigDao::class.java)
+        bind(dev.slopbot.element.dao.SlopTemplateDao::class.java)
+            .to(dev.slopbot.element.dao.StandardSlopTemplateDao::class.java)
         bind(dev.slopbot.element.service.SlopCheckoutRegistry::class.java).asEagerSingleton()
         bind(dev.slopbot.element.service.SlopCommerce::class.java)
         bind(dev.slopbot.element.service.SlopCommerceEvents::class.java).asEagerSingleton()

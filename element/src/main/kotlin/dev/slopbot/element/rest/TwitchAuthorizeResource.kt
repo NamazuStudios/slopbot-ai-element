@@ -8,6 +8,7 @@ import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
+import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
@@ -230,6 +231,29 @@ class TwitchAuthorizeResource {
             "obtainedAt" to (bot?.obtainedAt ?: 0L),
         )
         return Response.ok(body).build()
+    }
+
+    /** The Twitch avatar for a login (the bot's Helix credentials; 302 to the CDN image). */
+    @GET
+    @Path("avatar/{login}")
+    fun avatar(@jakarta.ws.rs.core.Context request: jakarta.servlet.http.HttpServletRequest,
+               @PathParam("login") login: String): Response {
+        auth.currentUser(request) ?: throw SlopAuth.unauthorized()
+        val bot = twitchAuthDao.findBot()
+        val clientId = providerCredentials()?.clientId
+        if (bot == null || clientId.isNullOrEmpty()) return Response.status(404).build()
+        val client = HttpClient.newHttpClient()
+        val req = HttpRequest.newBuilder()
+            .uri(URI.create("https://api.twitch.tv/helix/users?login=${URLEncoder.encode(login, Charsets.UTF_8)}"))
+            .header("Authorization", "Bearer ${bot.accessToken}")
+            .header("Client-Id", clientId)
+            .GET()
+            .build()
+        val resp = client.send(req, HttpResponse.BodyHandlers.ofString())
+        if (resp.statusCode() != 200) return Response.status(404).build()
+        val me = parseHelixUser(resp.body()) ?: return Response.status(404).build()
+        val image = me["profile_image_url"] ?: return Response.status(404).build()
+        return Response.temporaryRedirect(URI.create(image)).build()
     }
 
     /**

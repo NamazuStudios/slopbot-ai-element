@@ -32,7 +32,7 @@ class SlopEngineTest {
         val historyDao = RecordingHistoryDao()
         val events = SlopEvents()
         val config = SlopConfig(TestCommerce.configProvider())
-        val engine = SlopEngine(dao, NoopAssetDao(), historyDao, events, config, TestCommerce.provider(), TestCommerce.scopes(), TestCommerce.userDao)
+        val engine = SlopEngine(dao, NoopAssetDao(), historyDao, events, config, TestCommerce.provider(), TestCommerce.scopes(), TestCommerce.userDao, TestCommerce.templateDao)
         val notes = CopyOnWriteArrayList<String>()
 
         init {

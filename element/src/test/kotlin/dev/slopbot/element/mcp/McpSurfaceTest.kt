@@ -90,6 +90,7 @@ class McpSurfaceTest {
         TestCommerce.provider(),
         TestCommerce.scopes(),
         TestCommerce.userDao,
+        TestCommerce.templateDao,
     )
     class NoopAssetsForTools(private val store: dev.slopbot.element.dao.SourceStore) : dev.slopbot.element.dao.SlopAssetDao {
         val assets = mutableListOf<dev.slopbot.element.model.SlopAsset>()
