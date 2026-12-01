@@ -2,6 +2,7 @@ package dev.slopbot.element.spi
 
 import dev.getelements.elements.sdk.Element
 import dev.getelements.elements.sdk.ElementSupplier
+import dev.slopbot.element.AttrUnwrap
 import dev.slopbot.element.mcp.OidcValidator
 import dev.slopbot.element.rest.SlopApplication
 import jakarta.inject.Provider
@@ -18,7 +19,7 @@ class SlopbotOidcConfig : Provider<OidcValidator> {
         val element: Element = ElementSupplier.getElementLocal(SlopbotOidcConfig::class.java).get()
         val attributes = element.getElementRecord().attributes()
         fun attribute(name: String): String? =
-            attributes.getAttributeOptional(name)?.toString()?.takeIf { it.isNotEmpty() }
+            AttrUnwrap.unwrap(attributes.getAttributeOptional(name).orElse(null))?.takeIf { it.isNotEmpty() }
         return OidcValidator(
             issuer = attribute(SlopApplication.OIDC_ISSUER),
             audience = attribute(SlopApplication.OIDC_AUDIENCE) ?: OidcValidator.DEFAULT_AUDIENCE,

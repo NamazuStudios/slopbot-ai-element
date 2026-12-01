@@ -92,10 +92,12 @@ class PodWebsocketClient @Inject constructor(
         if (running.get()) return this
         val element: Element = ElementSupplier.getElementLocal(PodWebsocketClient::class.java).get()
         val attributes = element.getElementRecord().attributes()
-        podWsUrl = attributes.getAttributeOptional(POD_WS_URL)
-            ?.toString()?.takeIf { it.isNotEmpty() }
-        podWsToken = attributes.getAttributeOptional(POD_WS_TOKEN)
-            ?.toString()?.takeIf { it.isNotEmpty() }
+        podWsUrl = dev.slopbot.element.AttrUnwrap.unwrap(
+            attributes.getAttributeOptional(POD_WS_URL).orElse(null)
+        )?.takeIf { it.isNotEmpty() }
+        podWsToken = dev.slopbot.element.AttrUnwrap.unwrap(
+            attributes.getAttributeOptional(POD_WS_TOKEN).orElse(null)
+        )?.takeIf { it.isNotEmpty() }
         // Wire the engine bus → the pod's command sink (the live session).
         protocol.wire(object : PodWsProtocol.CommandSink {
             override fun send(frame: String): Boolean {
