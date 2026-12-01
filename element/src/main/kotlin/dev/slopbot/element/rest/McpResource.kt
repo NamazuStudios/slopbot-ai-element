@@ -37,6 +37,7 @@ class McpResource {
     @POST
     @Consumes(MediaType.APPLICATION_JSON)
     @Produces(MediaType.APPLICATION_JSON)
+    @io.swagger.v3.oas.annotations.Operation(security = [])
     fun post(@HeaderParam("Authorization") authorization: String?, body: Map<*, *>?): Response {
         // Auth middleware — every call, before any dispatch.
         val token = authorization?.removePrefix("Bearer ")?.trim()
@@ -54,6 +55,7 @@ class McpResource {
     @GET
     @Path("/events")
     @Produces("text/event-stream")
+    @io.swagger.v3.oas.annotations.Operation(security = [])
     fun events(): Response {
         val stream = StreamingOutput { output ->
             output.write("retry: 2000\n\n".toByteArray(StandardCharsets.UTF_8))

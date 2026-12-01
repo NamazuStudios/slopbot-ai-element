@@ -4,7 +4,6 @@ import dev.getelements.elements.sdk.Element
 import dev.getelements.elements.sdk.ElementSupplier
 import dev.slopbot.element.AttrUnwrap
 import jakarta.inject.Inject
-import jakarta.inject.Singleton
 import java.security.KeyFactory
 import java.security.KeyPair
 import java.security.KeyPairGenerator
@@ -27,7 +26,6 @@ import java.util.Base64
  * fetches the JWKS, and every dispatched pod's token is signed by this
  * keypair with iss/aud matching the proxy's contract.
  */
-@Singleton
 class SlopOidcIdentity @Inject constructor(
     private val config: dev.slopbot.element.engine.SlopConfig,
 ) {
@@ -60,8 +58,11 @@ class SlopOidcIdentity @Inject constructor(
         return elmUrl.trimEnd('/') + "/slop/api"
     }
 
-    /** The audience the pods' proxy enforces (the dispatch env SLOP_PROXY_AUDIENCE's value). */
-    fun audience(): String = stateValue(AUDIENCE_STATE) ?: "slopbot-test"
+    /** The audience the element's MCP validator enforces (the element attribute's default). */
+    fun audience(): String = AttrUnwrap.unwrap(
+        element.getElementRecord().attributes()
+            .getAttributeOptional("dev.slopbot.element.oidc.audience").orElse(null)
+    ) ?: "slopbot-ai"
 
     /** The keypair: loaded from the config store, generated on first use. */
     @Synchronized
@@ -101,14 +102,18 @@ class SlopOidcIdentity @Inject constructor(
         )
     }
 
-    /** Mint a pod token: the signed JWT (RS256) with the issuer/audience/sub. */
+    /** Mint a pod token: the signed JWT (RS256) with the issuer/audience/sub —
+     * the aud list covers BOTH validators (the pod proxy's audience + the
+     * element's MCP validator's), and the scope claim satisfies the MCP's
+     * 403-scope check. */
     fun mintPodToken(streamer: String, ttlSeconds: Long = 3600): String {
         val (kid, privateKey) = keypair()
         val now = System.currentTimeMillis() / 1000
         val header = mapOf("alg" to "RS256", "kid" to kid, "typ" to "JWT")
         val payload = mapOf(
             "iss" to issuer(),
-            "aud" to audience(),
+            "aud" to listOf(audience(), "slopbot-test"),
+            "scope" to "slop:mcp",
             "sub" to streamer,
             "iat" to now,
             "exp" to now + ttlSeconds,

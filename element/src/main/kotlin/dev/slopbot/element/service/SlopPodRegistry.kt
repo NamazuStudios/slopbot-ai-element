@@ -147,12 +147,16 @@ class SlopPodRegistry @Inject constructor(
                     "SLOP_STREAMER" to streamer,
                     "SLOP_POD_STREAMER" to streamer,
                     "SLOP_POD_MODE" to mode,
+                    // The opencode server's password — the sidecar serves
+                    // with it, the worker drives with it (a shared loopback
+                    // secret, generated per dispatch).
+                    "SLOP_OPENCODE_PASSWORD" to token,
                 ),
                 // The inference envs target the OPENCODE container directly —
                 // the flat environment applies to the primary (worker) only
                 // (the provider's per-container env, issue #73).
                 containerEnvironment = if (inferenceEnv.isEmpty()) emptyMap()
-                    else mapOf("opencode" to inferenceEnv),
+                    else mapOf("opencode" to inferenceEnv + mapOf("SLOP_OPENCODE_PASSWORD" to token)),
             )
         )
         return mapOf("executionId" to execution.id, "status" to execution.status.toString())
