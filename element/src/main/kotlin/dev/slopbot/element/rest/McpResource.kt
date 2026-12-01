@@ -38,7 +38,6 @@ class McpResource {
     @Consumes(MediaType.APPLICATION_JSON)
     @Produces(MediaType.APPLICATION_JSON)
     @io.swagger.v3.oas.annotations.Operation(security = [])
-    @io.swagger.v3.oas.annotations.Operation(security = [])
     fun post(@HeaderParam("Authorization") authorization: String?,
              @HeaderParam("X-Slop-Oidc-Token") slopToken: String?,
              body: Map<*, *>?): Response {
