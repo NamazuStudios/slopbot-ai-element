@@ -1215,8 +1215,12 @@ class SlopEngine @Inject constructor(
         // agent (the MCP client) consumes it.
         generation?.let { gen ->
             // The watchdog: a build in the slot older than the window never
-            // advanced (no agent took it) — fail it so the queue drains.
-            if (now() - gen.startedAt > 300_000L) {
+            // advanced — fail it so the queue drains. The window must cover
+            // the ENTIRE agent build (the session boot, the contract read,
+            // the write, the create) — a real build runs ~5-15 min, so the
+            // default window is 15 min, not 5 (a 5-min window failed builds
+            // the agent was actively working on — seen live).
+            if (now() - gen.startedAt > 900_000L) {
                 log.warn("generation {} exceeded the watchdog — failing it", gen.itemId)
                 failGeneration("no agent took the build within the watchdog window")
             }
