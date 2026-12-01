@@ -68,8 +68,10 @@ data class CurrentPlay(
     var triggerEvent: SlopTriggerEvent? = null,
 )
 
-/** The generation slot — one build at a time. */
-data class Generation(var itemId: String, var startedAt: Long, var text: String?, var model: String?)
+/** The generation slot — one build at a time. `lastActivity` rides the
+ * watchdog: every agent MCP tool call refreshes it (the driver's builds.next
+ * polling does NOT — it's the pod's keepalive, not the agent's work). */
+data class Generation(var itemId: String, var startedAt: Long, var text: String?, var model: String?, var lastActivity: Long = startedAt)
 
 /**
  * The slop engine — the ELM's control-plane state machine, ported from the
@@ -1214,15 +1216,17 @@ class SlopEngine @Inject constructor(
         // jobs are waiting, the oldest queued job becomes the generation; the
         // agent (the MCP client) consumes it.
         generation?.let { gen ->
-            // The watchdog: a build in the slot older than the window never
-            // advanced — fail it so the queue drains. The window must cover
-            // the ENTIRE agent build (the session boot, the contract read,
-            // the write, the create) — a real build runs ~5-15 min, so the
-            // default window is 15 min, not 5 (a 5-min window failed builds
-            // the agent was actively working on — seen live).
-            if (now() - gen.startedAt > 900_000L) {
-                log.warn("generation {} exceeded the watchdog — failing it", gen.itemId)
-                failGeneration("no agent took the build within the watchdog window")
+            // The watchdog: two windows — no agent MCP activity for 15 min
+            // (an abandoned build), or a 45-min absolute ceiling (a runaway).
+            // A wall-clock-only window failed builds the agent was actively
+            // writing (a thorough agent runs 15+ min — seen live twice).
+            val idle = now() - gen.lastActivity
+            if (idle > 900_000L) {
+                log.warn("generation {} exceeded the watchdog — idle {}ms — failing it", gen.itemId, idle)
+                failGeneration("no agent activity for 15 minutes — the build was abandoned")
+            } else if (now() - gen.startedAt > 2_700_000L) {
+                log.warn("generation {} exceeded the absolute ceiling — failing it", gen.itemId)
+                failGeneration("the build exceeded the 45-minute ceiling")
             }
         }
         if (generation != null) return
@@ -1374,6 +1378,13 @@ class SlopEngine @Inject constructor(
         } catch (e: Exception) {
             log.warn("the credit-back failed (the burn stays spent): {}", e.toString())
         }
+    }
+
+    /** The generation's activity ping — every agent MCP tool call refreshes
+     * the watchdog's idle clock (the driver's builds.next polling excluded —
+     * that's the pod's keepalive, not the agent's work). */
+    fun touchGenerationActivity() {
+        generation?.lastActivity = now()
     }
 
     /** The agent reports a build failure: the slot frees, the item fails visibly. */

@@ -180,6 +180,12 @@ class McpTools @Inject constructor(
      * JSON-RPC response), or throws [McpToolError] (mapped to a JSON-RPC error).
      */
     fun call(name: String, arguments: Map<String, Any?>, streamer: String): Map<String, Any?> {
+        // The watchdog's activity ping — every agent call refreshes the idle
+        // clock EXCEPT builds.next: the pod's driver polls that every 10s as
+        // its keepalive, which would make the watchdog toothless. The agent's
+        // own calls (search/source/read/create/update/assets/…) are the work
+        // evidence.
+        if (name != "builds.next") engine.touchGenerationActivity()
         val result: Any? = when (name) {
             "slops.search" -> search(arguments, streamer)
             "slops.source" -> source(arguments, streamer)
