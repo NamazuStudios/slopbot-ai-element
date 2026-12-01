@@ -1360,12 +1360,19 @@
     if (ovs[2]?.classList.contains('expanded')) body.agentNotes = ovs[2].querySelector('textarea').value;
     if (ovs[3]?.classList.contains('expanded')) body.maxSeconds = Number(ovs[3].querySelector('input').value) || 60;
     try {
-      await SLOP.api('/slop/api/slop/generate', { body });
-      SLOP.toast('Build queued — watch the build queue.');
-      document.getElementById('build-prompt').value = '';
+      const res = await SLOP.api('/slop/api/slop/generate', { body });
+      if (res.ok) {
+        SLOP.toast('Build queued — watch the build queue.');
+        document.getElementById('build-prompt').value = '';
+      } else {
+        SLOP.toast('The build was rejected: ' + (res.error || 'out of Slop Tokens?'), true);
+        return;
+      }
     } catch (e) {
       SLOP.toast('Build failed: ' + e.message, true);
+      return;
     }
+    await loadSnapshot(); // the SSE can't cross Cloudflare — refresh directly
   });
 
   // ---------- the workshop: the build cards + the templates -------------
@@ -1729,6 +1736,10 @@
   }
   loadBalances();
   setInterval(loadBalances, 30000);
+  // The queue/config poll: the SSE event stream can't cross the CDN
+  // (Cloudflare buffers/kills the stream — "can't establish a connection"),
+  // so the dashboard refreshes the snapshot directly.
+  setInterval(async () => { try { await loadSnapshot(); } catch (_) {} }, 10000);
 </script>
 </body>
 </html>
