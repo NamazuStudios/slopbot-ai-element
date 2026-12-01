@@ -46,7 +46,9 @@
     async function load() {
       setError(null);
       try {
-        const res = await api("/slop/api/config");
+        // The config surface lives under the element's /slop segment (the
+        // SlopResource's class-level path) — /slop/api/slop/config.
+        const res = await api("/slop/api/slop/config");
         if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
         const cfg = await res.json();
         setConfig(cfg);
