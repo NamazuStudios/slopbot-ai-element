@@ -160,6 +160,33 @@
         its dirs from the kotlin-maven-plugin's <sourceDirs> below.
         -->
         <plugins>
+            <!--
+            The UI plugin files ON THE CLASSPATH: the element serves its own
+            plugin manifest + bundles at its RS root (/slop/api/superuser/…)
+            — the admin SPA probes the element's declared roots first, and the
+            static /app/ui mount alone proved flaky (seen live: the probe never
+            fired and the panel 404'd).
+            -->
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>build-helper-maven-plugin</artifactId>
+                <version>3.5.0</version>
+                <executions>
+                    <execution>
+                        <id>add-ui-as-classpath</id>
+                        <phase>generate-resources</phase>
+                        <goals><goal>add-resource</goal></goals>
+                        <configuration>
+                            <resources>
+                                <resource>
+                                    <directory>${project.basedir}/src/main/ui</directory>
+                                    <targetPath>ui</targetPath>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
 
             <plugin>
                 <groupId>org.jetbrains.kotlin</groupId>
