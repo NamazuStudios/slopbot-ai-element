@@ -1461,6 +1461,7 @@ class SlopEngine @Inject constructor(
         val doneAt = item.doneAt ?: now()
         val metrics = BuildMetrics(
             model = (model ?: item.model).ifEmpty { null },
+            provider = (model ?: item.model).ifEmpty { null }?.substringBefore('/'),
             durationMs = durationMs,
             totalMs = doneAt - item.at,
             tokensIn = tokensIn,
@@ -1504,6 +1505,17 @@ class SlopEngine @Inject constructor(
             cur["sumTokensOut"] = ((cur["sumTokensOut"] as? Number)?.toLong() ?: 0L) + (m.tokensOut ?: 0L)
             rates[model] = cur
             config.setRawState("modelRates", rates)
+            // The provider rollup (the designer's ask): the same accumulation,
+            // keyed by provider — the Economics panel's provider-first view.
+            val prov = m.provider ?: model.substringBefore('/')
+            val pRates = (config.rawState("providerRates") as? Map<String, Any?>)?.toMutableMap() ?: mutableMapOf<String, Any?>()
+            val pCur = (pRates[prov] as? Map<String, Any?>)?.toMutableMap() ?: mutableMapOf<String, Any?>()
+            pCur["count"] = ((pCur["count"] as? Number)?.toLong() ?: 0L) + 1L
+            pCur["sumDurationMs"] = ((pCur["sumDurationMs"] as? Number)?.toLong() ?: 0L) + (m.durationMs ?: 0L)
+            pCur["sumTotalMs"] = ((pCur["sumTotalMs"] as? Number)?.toLong() ?: 0L) + (m.totalMs ?: 0L)
+            pCur["sumCostUsd"] = ((pCur["sumCostUsd"] as? Number)?.toDouble() ?: 0.0) + (m.costUsd ?: 0.0)
+            pRates[prov] = pCur
+            config.setRawState("providerRates", pRates)
         } catch (e: Throwable) {
             log.warn("the model-rate recording failed: {}", e.toString())
         }

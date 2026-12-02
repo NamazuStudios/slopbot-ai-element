@@ -21,6 +21,12 @@ class BuildMetrics(
     /** The model that actually drove the build (the brief's model as-run). */
     var model: String? = null,
 
+    /** The provider half of the model id (e.g. `hyper`, `opencode`) — the
+     * aggregation dimension for the provider-level cost comparison (the
+     * designer's ask: the Economics panel groups by provider FIRST). Null
+     * only for legacy rows (derive it from model). */
+    var provider: String? = null,
+
     /** The agent turn's wall time (the opencode session's created→updated). */
     var durationMs: Long? = null,
 
