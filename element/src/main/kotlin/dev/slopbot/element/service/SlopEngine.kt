@@ -1230,18 +1230,19 @@ class SlopEngine @Inject constructor(
         // jobs are waiting, the oldest queued job becomes the generation; the
         // agent (the MCP client) consumes it.
         generation?.let { gen ->
-            // The watchdog: two windows — no agent MCP activity for 10 min
-            // (an abandoned build), or a 20-min absolute ceiling (a runaway).
-            // The model choice dominates the build time: the RIGHT model
-            // finishes the whole slop in <60s (the designer's live measure),
-            // so generous windows only ever padded a stuck one.
+            // The watchdog: two windows — no agent MCP activity for 4 min
+            // (an abandoned build), or a 6-min absolute ceiling. The SLA is
+            // the streamer's wait: < 5 minutes (the designer's ruling — the
+            // RIGHT models finish a whole slop in <60s; the slow ones have
+            // no business holding the slot, and a ceiling miss credits the
+            // burn back so nobody pays for a late build).
             val idle = now() - gen.lastActivity
-            if (idle > 600_000L) {
+            if (idle > 240_000L) {
                 log.warn("generation {} exceeded the watchdog — idle {}ms — failing it", gen.itemId, idle)
-                failGeneration("no agent activity for 10 minutes — the build was abandoned")
-            } else if (now() - gen.startedAt > 1_200_000L) {
+                failGeneration("no agent activity for 4 minutes — the build was abandoned")
+            } else if (now() - gen.startedAt > 360_000L) {
                 log.warn("generation {} exceeded the absolute ceiling — failing it", gen.itemId)
-                failGeneration("the build exceeded the 20-minute ceiling")
+                failGeneration("the build exceeded the 6-minute ceiling")
             }
         }
         if (generation != null) return
