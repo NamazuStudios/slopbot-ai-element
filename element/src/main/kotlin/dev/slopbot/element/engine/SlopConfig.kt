@@ -44,14 +44,28 @@ class SlopConfig @Inject constructor(
     }
 
     private fun persist() {
-        // A persist on an UN-LOADED state would overwrite the store with the
-        // defaults — the destroy path that ate the keypair + the build state
-        // (seen live). The first SUCCESSFUL load gates every write.
-        if (!loadSucceeded.get()) return
         try {
-            configDaoProvider.get().put(dev.slopbot.element.model.SlopConfigDoc().apply { state = this@SlopConfig.state.toMap() })
+            val dao = configDaoProvider.get()
+            // The merge-never-clobber the docstring always promised: read the
+            // doc (retrying through the boot race), overlay ONLY the dirty
+            // keys, write back. A whole-state put let a boot-raced load
+            // overwrite the store with the defaults — the OIDC keypair and
+            // the build state died exactly that way (seen live, twice).
+            var doc = dao.find()
+            for (attempt in 1..6) {
+                if (doc != null) break
+                Thread.sleep(500)
+                doc = dao.find()
+            }
+            val keys = dirty.toList()
+            if (keys.isEmpty()) return
+            val base = (doc?.state ?: emptyMap<String, Any?>()).toMutableMap()
+            for (k in keys) base[k] = state[k]
+            dao.put(dev.slopbot.element.model.SlopConfigDoc().apply { state = base })
+            dirty.clear()
         } catch (e: Exception) {
-            // the write failing must not fail the configure — the next save retries
+            // the write failing must not fail the configure — the dirty keys
+            // stay marked, the next save retries
         }
     }
 
@@ -111,7 +125,10 @@ class SlopConfig @Inject constructor(
 
     /** The raw-state access for the element's internal keys (the OIDC keypair et al) — never echoed. */
     fun rawState(key: String): Any? { ensureLoaded(); return state[key] }
-    fun setRawState(key: String, value: Any?) { ensureLoaded(); state[key] = value; persist() }
+    fun setRawState(key: String, value: Any?) { ensureLoaded(); state[key] = value; dirty.add(key); persist() }
+
+    /** The keys mutated since the last successful persist — the merge set. */
+    private val dirty = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     /** The visible config echo — the CONFIG_KEYS subset (feedPort stays
      *  internal; the inference keys are WRITE-ONLY: the echo carries the
@@ -350,6 +367,7 @@ class SlopConfig @Inject constructor(
         if (applied.isEmpty()) {
             return ConfigureResult(ok = false, error = "nothing to change", applied = emptyMap())
         }
+        applied.keys.forEach { dirty.add(it) }
         // Merge-never-clobber: the WRITE must carry keys an older running process
         // doesn't know about. (In the ELM the config persists through the platform;
         // the merge semantics stay for the direct-JSON path.)
