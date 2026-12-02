@@ -16,13 +16,27 @@ class SlopConfig @Inject constructor(
     private val configDaoProvider: jakarta.inject.Provider<SlopConfigDao>,
 ) {
     private val loaded = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val loadSucceeded = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** Load the persisted state once (the first access); a failed load keeps the defaults and retries next time. */
     private fun ensureLoaded() {
+        if (loadSucceeded.get()) return
         if (!loaded.compareAndSet(false, true)) return
         try {
-            val saved = configDaoProvider.get().find()?.state ?: return
-            for ((k, v) in saved) if (CONFIG_KEYS.contains(k)) state[k] = v
+            // The boot race: the element's DB binding comes up AFTER the
+            // services' first reads — a null find() here once latched the
+            // defaults and the next persist OVERWROTE the whole store (the
+            // OIDC keypair + the build state, seen live). Retry briefly
+            // before accepting an empty store, and never let an un-loaded
+            // state write (persist() gates on loadSucceeded).
+            var saved: Map<String, Any?>? = null
+            for (attempt in 1..6) {
+                saved = configDaoProvider.get().find()?.state
+                if (saved != null) break
+                Thread.sleep(500)
+            }
+            if (saved != null) for ((k, v) in saved) if (CONFIG_KEYS.contains(k)) state[k] = v
+            loadSucceeded.set(true) // the doc loaded — or the store's genuinely empty (the fresh install)
         } catch (e: Exception) {
             loaded.set(false) // retry on the next access — the defaults stand meanwhile
             throw e
@@ -30,6 +44,10 @@ class SlopConfig @Inject constructor(
     }
 
     private fun persist() {
+        // A persist on an UN-LOADED state would overwrite the store with the
+        // defaults — the destroy path that ate the keypair + the build state
+        // (seen live). The first SUCCESSFUL load gates every write.
+        if (!loadSucceeded.get()) return
         try {
             configDaoProvider.get().put(dev.slopbot.element.model.SlopConfigDoc().apply { state = this@SlopConfig.state.toMap() })
         } catch (e: Exception) {
