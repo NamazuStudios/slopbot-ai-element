@@ -752,7 +752,16 @@ class SlopEngine @Inject constructor(
         val gen = generation
         if (gen != null) {
             generation = null
-            queue[gen.itemId]?.let { it.status = "complete" }
+            queue[gen.itemId]?.let {
+                it.status = "complete"
+                // The completed build LEAVES the queue: the moderation entry
+                // (the slop itself, pending approval) is the visible result —
+                // a complete card squatting in the queue read like a stuck
+                // build (seen live). The record rides the history.
+                queue.remove(gen.itemId)
+                history.addFirst(it)
+                if (history.size > 50) history.removeLast()
+            }
             events.broadcast("buildDone", mapOf("itemId" to gen.itemId, "name" to name))
             events.broadcast("queue", mapOf("queue" to queue.values.toList()))
             startNextBuild()
