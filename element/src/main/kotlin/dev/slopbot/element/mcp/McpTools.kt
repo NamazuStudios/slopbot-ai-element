@@ -165,6 +165,11 @@ class McpTools @Inject constructor(
                 ),
             ),
             mapOf(
+                "name" to "builds.alive",
+                "description" to "The driver's liveness heartbeat — the session is streaming but the agent's build phase makes no MCP calls for minutes. Refreshes the build's idle watchdog.",
+                "inputSchema" to mapOf("type" to "object", "properties" to emptyMap<String, Any?>()),
+            ),
+            mapOf(
                 "name" to "assets.list",
                 "description" to ("Every asset available to the tenant (the shared pool tagged 'shared'), " +
                     "with kind/mime/size."),
@@ -231,6 +236,16 @@ class McpTools @Inject constructor(
                     (arguments["costUsd"] as? Number)?.toDouble(),
                 )
                 mapOf("ok" to ok)
+            }
+            "builds.alive" -> {
+                // The driver's liveness heartbeat: the session's streaming
+                // (the driver watches its liveness) but the agent's build
+                // phases (reading the contract, writing the slop, testing
+                // locally) make ZERO MCP calls for minutes — the idle
+                // watchdog false-killed healthy builds on MCP silence alone
+                // (seen live). The heartbeat IS the agent's activity.
+                engine.touchGenerationActivity()
+                mapOf("ok" to true)
             }
             "assets.list" -> assetsList(streamer)
             "assets.read" -> assetsRead(arguments)

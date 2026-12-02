@@ -359,8 +359,8 @@ class McpSurfaceTest {
             tools.call("assets.read", mapOf("name" to "shared/huge"), "savorysailor")
         }
         assertTrue(e.message!!.contains("8 MiB cap"))
-        // The tool list: the 8 original verbs + the three build-loop verbs
-        // (builds.next, builds.fail, builds.metrics).
-        assertEquals(11, McpTools.TOOLS.size)
+        // The tool list: the 8 original verbs + the four build-loop verbs
+        // (builds.next, builds.fail, builds.metrics, builds.alive).
+        assertEquals(12, McpTools.TOOLS.size)
     }
 }
