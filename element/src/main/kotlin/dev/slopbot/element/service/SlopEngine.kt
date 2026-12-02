@@ -103,7 +103,10 @@ class SlopEngine @Inject constructor(
     private val watchdogTimer: java.util.Timer = java.util.Timer("slop-watchdog", true).apply {
         schedule(object : java.util.TimerTask() {
             override fun run() {
-                try { startNextBuild() } catch (e: Exception) { log.warn("the watchdog sweep failed: {}", e.toString()) }
+                // Throwable, not Exception: a single escaped Error would
+                // terminate the Timer thread silently and every future sweep
+                // with it (seen live via the credit-back's scope bootstrap).
+                try { startNextBuild() } catch (e: Throwable) { log.warn("the watchdog sweep failed: {}", e.toString()) }
             }
         }, 60_000L, 60_000L)
     }
@@ -1400,8 +1403,15 @@ class SlopEngine @Inject constructor(
         // The mulligan (Commerce §viewer protection): a failed build credits
         // the burn back — the retry is a fresh generate() charge, net zero.
         // The watchdog runs on a NON-REQUEST thread: the credit-back via
-        // the shared helper (the DAO bootstrap + the explicit scope).
-        creditBackForItem(item)
+        // the shared helper (the DAO bootstrap + the explicit scope). An
+        // uncaught throw here KILLS the java.util.Timer thread (seen live:
+        // the scope bootstrap threw, the timer died, builds sat "generating"
+        // forever) — best-effort, never fatal to the caller.
+        try {
+            creditBackForItem(item)
+        } catch (e: Throwable) {
+            log.warn("the mulligan credit-back failed (best-effort — the build still fails): {}", e.toString())
+        }
         events.broadcast("note", mapOf("text" to ("build failed: " + (reason ?: "agent failure"))))
         events.broadcast("queue", mapOf("queue" to queue.values.toList()))
         startNextBuild()
