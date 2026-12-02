@@ -1219,14 +1219,16 @@ class SlopEngine @Inject constructor(
         // jobs are waiting, the oldest queued job becomes the generation; the
         // agent (the MCP client) consumes it.
         generation?.let { gen ->
-            // The watchdog: two windows — no agent MCP activity for 15 min
+            // The watchdog: two windows — no agent MCP activity for 20 min
             // (an abandoned build), or a 45-min absolute ceiling (a runaway).
-            // A wall-clock-only window failed builds the agent was actively
-            // writing (a thorough agent runs 15+ min — seen live twice).
+            // The 20-min idle must EXCEED the driver's own stall cycle (the
+            // 10-min stall detection + the fresh session's first MCP touch
+            // ~2-3 min later — a 15-min window raced the retry and killed
+            // the build under its replacement agent, seen live).
             val idle = now() - gen.lastActivity
-            if (idle > 900_000L) {
+            if (idle > 1_200_000L) {
                 log.warn("generation {} exceeded the watchdog — idle {}ms — failing it", gen.itemId, idle)
-                failGeneration("no agent activity for 15 minutes — the build was abandoned")
+                failGeneration("no agent activity for 20 minutes — the build was abandoned")
             } else if (now() - gen.startedAt > 2_700_000L) {
                 log.warn("generation {} exceeded the absolute ceiling — failing it", gen.itemId)
                 failGeneration("the build exceeded the 45-minute ceiling")
