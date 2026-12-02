@@ -1234,7 +1234,12 @@ class SlopEngine @Inject constructor(
             rewardCost = 0,
             synthetic = true,
             status = "buildqueued",
-            model = (overrides?.get("model") ?: config.snapshot()["model"])?.toString()?.ifEmpty { "agent default" }
+            // The model: the per-build override wins, else the inference
+            // panel's default (the `defaultModel` key — the fast-models
+            // ruling's knob). The legacy `model` state key is NOT consulted:
+            // a stale panel save there (opencode/deepseek — the 3-5-min
+            // stall-prone one) drove builds past the SLA (seen live).
+            model = (overrides?.get("model") ?: config.defaultModel().ifEmpty { null })?.toString()?.ifEmpty { "agent default" }
                 ?: "agent default",
             overrides = overrides,
         )
