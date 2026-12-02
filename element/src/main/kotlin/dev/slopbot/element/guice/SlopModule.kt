@@ -95,7 +95,12 @@ class SlopModule : PrivateModule() {
         bind(dev.slopbot.element.service.SlopCommerce::class.java)
         bind(dev.slopbot.element.service.SlopCommerceEvents::class.java).asEagerSingleton()
         bind(dev.slopbot.element.service.SlopCommerceScopes::class.java)
-        bind(dev.slopbot.element.service.SlopOidcIdentity::class.java)
+        // ONE identity per element runtime — the minting (the dispatch), the JWKS,
+         // and the discovery MUST all resolve the SAME keypair. Unscoped, a raced
+         // boot minted three throwaway keypairs (the token's kid != the JWKS's kid
+         // != the store's — every pod 401'd, seen live); scoped, a raced boot
+         // generates at most one.
+         bind(dev.slopbot.element.service.SlopOidcIdentity::class.java).asEagerSingleton()
 
 
         // The REST auth gate.
