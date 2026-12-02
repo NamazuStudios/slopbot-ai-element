@@ -66,6 +66,11 @@ class Slop {
     /** Remarks about the contents. */
     var contentRemarks: MutableList<Remark> = mutableListOf()
 
+    /** The build's cost/metrics — ADMIN-ONLY data (the cost, the tokens, the
+     * turn duration). The user-facing serializers never map this field; the
+     * user sees only [BuildMetrics.totalSeconds] via the registry entry. */
+    var buildMetrics: BuildMetrics? = null
+
     companion object {
         const val MODERATION_PENDING = "PENDING"
         const val MODERATION_APPROVED = "APPROVED"

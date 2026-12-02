@@ -29,4 +29,8 @@ data class RegistryEntry(
     var streamer: Participant? = null,
     var createdAt: Long? = null,
     var playCount: Long = 0,
+    /** The user-facing metrics slice (the designer's ruling): ONLY the total
+     * generation time, in seconds. The cost/tokens are admin-only and never
+     * ride this entry. */
+    var buildSeconds: Int? = null,
 )

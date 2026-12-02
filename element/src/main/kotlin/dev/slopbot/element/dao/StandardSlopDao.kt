@@ -97,6 +97,7 @@ class StandardSlopDao @Inject constructor(
         patch.contentRemarks?.let { slop.contentRemarks = it.toMutableList(); touched = true }
         patch.owner?.let { slop.streamer = it; touched = true }
         patch.creator?.let { slop.creator = it; touched = true }
+        patch.metrics?.let { slop.buildMetrics = it; touched = true }
         if (!touched) return null
         datastore.save(slop)
         return slop

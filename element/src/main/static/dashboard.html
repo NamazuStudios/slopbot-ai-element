@@ -658,6 +658,9 @@
       nsfw: Boolean(e.nsfw),
       short: e.short || e.name,
       suspended: Boolean(e.suspended),
+      // The ONLY user-facing build metric (the designer's ruling): the total
+      // generation time. The cost/the tokens are admin-only.
+      buildSeconds: e.buildSeconds ?? null,
     }));
   }
 
@@ -688,7 +691,7 @@
       const disabled = s.enabled === false;
       const blurred = s.nsfw && !showNsfw && !revealed.has(s.name);
       el.className = 'card slop-card' + (disabled ? ' is-disabled' : '') + (blurred ? ' nsfw' : '');
-      el.innerHTML = `<div class="slop-inner"><h4>${s.title}</h4><div class="by">by ${s.by} · ${s.plays} plays</div>
+      el.innerHTML = `<div class="slop-inner"><h4>${s.title}</h4><div class="by">by ${s.by} · ${s.plays} plays${s.buildSeconds ? ` · built in ${s.buildSeconds}s` : ''}</div>
         <div class="row"><span class="pill ${disabled ? 'disabled' : s.state}">${disabled ? 'disabled' : s.state}</span>${s.nsfw ? '<span class="pill rejected">nsfw</span>' : ''}
           <span style="display:flex; gap:.4rem;">
             ${s.state === 'pending' ? `<button class="btn ghost" style="padding:.3rem .6rem" data-approve="${s.name}" title="approve — it can air">✓</button><button class="btn ghost" style="padding:.3rem .6rem" data-reject="${s.name}" title="reject — stays out of plays">✕</button>` : ''}

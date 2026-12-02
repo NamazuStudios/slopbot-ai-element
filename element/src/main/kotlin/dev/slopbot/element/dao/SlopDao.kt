@@ -1,5 +1,6 @@
 package dev.slopbot.element.dao
 
+import dev.slopbot.element.model.BuildMetrics
 import dev.slopbot.element.model.Participant
 import dev.slopbot.element.model.Remark
 import dev.slopbot.element.model.Slop
@@ -25,6 +26,8 @@ data class SlopPatch(
     val owner: Participant? = null,
     /** Attribution repair (admin reassign): the chat user who prompted. */
     val creator: Participant? = null,
+    /** The build's cost/metrics (admin-only — the driver's builds.metrics report). */
+    val metrics: BuildMetrics? = null,
 )
 
 /**

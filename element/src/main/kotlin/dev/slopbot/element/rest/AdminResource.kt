@@ -87,6 +87,43 @@ class AdminResource {
         return Response.ok(engine.snapshotMap()["registered"] ?: emptyList<Any>()).build()
     }
 
+    /** The builds' full cost/metrics records — ADMIN-ONLY (the cost and the
+     * tokens never surface on any user-facing route). */
+    @GET
+    @Path("/build-metrics")
+    fun buildMetrics(@HeaderParam(SlopAuth.ACTING_IDENTITY_HEADER) actingAs: String?): Response {
+        auth.requireSuperuser()
+        return Response.ok(
+            slopDao.list()
+                .filter { it.buildMetrics != null }
+                .map { doc ->
+                    val m = doc.buildMetrics!!
+                    mapOf(
+                        "name" to doc.name,
+                        "displayName" to doc.displayName,
+                        "model" to m.model,
+                        "durationMs" to m.durationMs,
+                        "totalMs" to m.totalMs,
+                        "tokensIn" to m.tokensIn,
+                        "tokensOut" to m.tokensOut,
+                        "tokensReasoning" to m.tokensReasoning,
+                        "cacheRead" to m.cacheRead,
+                        "cacheWrite" to m.cacheWrite,
+                        "costUsd" to m.costUsd,
+                        "createdAt" to doc.timestamp,
+                    )
+                }
+        ).build()
+    }
+
+    /** The per-model rate averages — the baseline-pricing view (admin-only). */
+    @GET
+    @Path("/model-rates")
+    fun modelRates(@HeaderParam(SlopAuth.ACTING_IDENTITY_HEADER) actingAs: String?): Response {
+        auth.requireSuperuser()
+        return Response.ok(engine.modelRates()).build()
+    }
+
     @POST
     @Path("/{name}/suspend")
     fun suspend(@PathParam("name") name: String, @HeaderParam(SlopAuth.ACTING_IDENTITY_HEADER) actingAs: String?): Response =

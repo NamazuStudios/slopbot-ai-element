@@ -11,6 +11,7 @@ import dev.slopbot.element.dao.SlopDao
 import dev.slopbot.element.dao.SlopHistoryDao
 import dev.slopbot.element.dao.SlopModification
 import dev.slopbot.element.dao.SlopPatch
+import dev.slopbot.element.model.BuildMetrics
 import dev.slopbot.element.engine.CooldownRegistry
 import dev.slopbot.element.engine.FirstEverTracker
 import dev.slopbot.element.engine.FloodCap
@@ -51,6 +52,15 @@ data class QueueItem(
     var reason: String? = null,
     /** The workshop's per-build overrides (moderationLevel/model/agentNotes/maxSeconds). */
     var overrides: Map<String, Any?>? = null,
+
+    /** The slop this build produced (set at buildDone — the metrics linkage). */
+    var slopName: String? = null,
+
+    /** When the build completed (the totalMs's endpoint). */
+    var doneAt: Long? = null,
+
+    /** The build's cost/metrics (admin-only — see BuildMetrics). */
+    var metrics: BuildMetrics? = null,
 ) {
     data class Target(var name: String = "", var mode: String = "")
 }
@@ -219,6 +229,7 @@ class SlopEngine @Inject constructor(
             streamer = doc.streamer,
             createdAt = doc.timestamp,
             playCount = doc.playCount,
+            buildSeconds = doc.buildMetrics?.totalSeconds,
         )
         registered[doc.name] = entry
         sourceCache[doc.name] = code
@@ -754,6 +765,8 @@ class SlopEngine @Inject constructor(
             generation = null
             queue[gen.itemId]?.let {
                 it.status = "complete"
+                it.slopName = name
+                it.doneAt = now()
                 // The completed build LEAVES the queue: the moderation entry
                 // (the slop itself, pending approval) is the visible result —
                 // a complete card squatting in the queue read like a stuck
@@ -1413,6 +1426,95 @@ class SlopEngine @Inject constructor(
         generation?.lastActivity = now()
     }
 
+    /**
+     * The build's cost/metrics report (the driver reads the opencode session's
+     * actuals after the turn and reports via the `builds.metrics` MCP tool).
+     * Records on the build item (admin-only), patches the slop document, and
+     * ticks the per-model rate accumulator (the rate chart's data).
+     *
+     * **The visibility ruling:** end users see ONLY the total generation time
+     * (the registry entry's `buildSeconds`). The cost and every token count
+     * are admin-only — they surface exclusively through the superuser
+     * registry/panel.
+     */
+    fun recordBuildMetrics(
+        itemId: String,
+        model: String?,
+        durationMs: Long?,
+        tokensIn: Long?,
+        tokensOut: Long?,
+        tokensReasoning: Long?,
+        cacheRead: Long?,
+        cacheWrite: Long?,
+        costUsd: Double?,
+    ): Boolean {
+        if (itemId.isEmpty()) return false
+        val item = queue[itemId] ?: history.firstOrNull { it.id == itemId } ?: return false
+        val doneAt = item.doneAt ?: now()
+        val metrics = BuildMetrics(
+            model = (model ?: item.model).ifEmpty { null },
+            durationMs = durationMs,
+            totalMs = doneAt - item.at,
+            tokensIn = tokensIn,
+            tokensOut = tokensOut,
+            tokensReasoning = tokensReasoning,
+            cacheRead = cacheRead,
+            cacheWrite = cacheWrite,
+            costUsd = costUsd,
+        )
+        item.metrics = metrics
+        // The slop document (the per-slop record) — and the registry entry's
+        // user-facing slice (the total seconds) refreshes with it.
+        val name = item.slopName
+        if (name != null) {
+            slopDao.update(name, SlopPatch(metrics = metrics))
+            slopDao.findByName(name)?.let { register(it) }
+        }
+        recordModelRate(metrics)
+        persistBuildState()
+        return true
+    }
+
+    /** The per-model rate accumulator — the rate chart's data (the config store). */
+    @Suppress("UNCHECKED_CAST")
+    private fun recordModelRate(m: BuildMetrics) {
+        val model = m.model ?: return
+        try {
+            val rates = (config.rawState("modelRates") as? Map<String, Any?>)?.toMutableMap() ?: mutableMapOf<String, Any?>()
+            val cur = (rates[model] as? Map<String, Any?>)?.toMutableMap() ?: mutableMapOf<String, Any?>()
+            cur["count"] = ((cur["count"] as? Number)?.toLong() ?: 0L) + 1L
+            cur["sumDurationMs"] = ((cur["sumDurationMs"] as? Number)?.toLong() ?: 0L) + (m.durationMs ?: 0L)
+            cur["sumTotalMs"] = ((cur["sumTotalMs"] as? Number)?.toLong() ?: 0L) + (m.totalMs ?: 0L)
+            cur["sumCostUsd"] = ((cur["sumCostUsd"] as? Number)?.toDouble() ?: 0.0) + (m.costUsd ?: 0.0)
+            cur["sumTokensOut"] = ((cur["sumTokensOut"] as? Number)?.toLong() ?: 0L) + (m.tokensOut ?: 0L)
+            rates[model] = cur
+            config.setRawState("modelRates", rates)
+        } catch (e: Throwable) {
+            log.warn("the model-rate recording failed: {}", e.toString())
+        }
+    }
+
+    /** The per-model rate averages — the admin's baseline-pricing view. */
+    @Suppress("UNCHECKED_CAST")
+    fun modelRates(): List<Map<String, Any?>> {
+        val rates = (config.rawState("modelRates") as? Map<String, Any?>) ?: return emptyList()
+        return rates.entries.map { (model, raw) ->
+            val cur = raw as? Map<String, Any?> ?: return@map mapOf("model" to model)
+            val count = (cur["count"] as? Number)?.toLong() ?: 0L
+            val sumDur = (cur["sumDurationMs"] as? Number)?.toLong() ?: 0L
+            val sumTot = (cur["sumTotalMs"] as? Number)?.toLong() ?: 0L
+            val sumCost = (cur["sumCostUsd"] as? Number)?.toDouble() ?: 0.0
+            mapOf(
+                "model" to model,
+                "count" to count,
+                "avgDurationMs" to if (count > 0) sumDur / count else 0L,
+                "avgTotalMs" to if (count > 0) sumTot / count else 0L,
+                "avgCostUsd" to if (count > 0) sumCost / count else 0.0,
+                "totalCostUsd" to sumCost,
+            )
+        }.sortedBy { it["avgCostUsd"] as? Double ?: 0.0 }
+    }
+
     // --- the build-state durability (see the init block) ---------------------
 
     private fun buildState(): Map<String, Any?> {
@@ -1424,6 +1526,12 @@ class SlopEngine @Inject constructor(
             "status" to q.status, "model" to q.model,
             "target" to q.target?.let { mapOf("name" to it.name, "mode" to it.mode) },
             "reason" to q.reason, "overrides" to q.overrides,
+            "slopName" to q.slopName, "doneAt" to q.doneAt,
+            "metrics" to q.metrics?.let { m ->
+                mapOf("model" to m.model, "durationMs" to m.durationMs, "totalMs" to m.totalMs,
+                    "tokensIn" to m.tokensIn, "tokensOut" to m.tokensOut, "tokensReasoning" to m.tokensReasoning,
+                    "cacheRead" to m.cacheRead, "cacheWrite" to m.cacheWrite, "costUsd" to m.costUsd)
+            },
         )
         return mapOf(
             "queue" to queue.values.map { item(it) },
@@ -1454,6 +1562,20 @@ class SlopEngine @Inject constructor(
                 status = m["status"]?.toString() ?: "pending", model = m["model"]?.toString() ?: "",
                 target = (m["target"] as? Map<String, Any?>)?.let { QueueItem.Target(name = it["name"]?.toString() ?: "", mode = it["mode"]?.toString() ?: "") },
                 reason = m["reason"]?.toString(), overrides = m["overrides"] as? Map<String, Any?>,
+                slopName = m["slopName"]?.toString(), doneAt = (m["doneAt"] as? Number)?.toLong(),
+                metrics = (m["metrics"] as? Map<String, Any?>)?.let { mm ->
+                    BuildMetrics(
+                        model = mm["model"]?.toString(),
+                        durationMs = (mm["durationMs"] as? Number)?.toLong(),
+                        totalMs = (mm["totalMs"] as? Number)?.toLong(),
+                        tokensIn = (mm["tokensIn"] as? Number)?.toLong(),
+                        tokensOut = (mm["tokensOut"] as? Number)?.toLong(),
+                        tokensReasoning = (mm["tokensReasoning"] as? Number)?.toLong(),
+                        cacheRead = (mm["cacheRead"] as? Number)?.toLong(),
+                        cacheWrite = (mm["cacheWrite"] as? Number)?.toLong(),
+                        costUsd = (mm["costUsd"] as? Number)?.toDouble(),
+                    )
+                },
             )
             for (q in (s["queue"] as? List<Map<String, Any?>>) ?: emptyList()) { val it = item(q); if (it.id.isNotEmpty()) queue[it.id] = it }
             for (id in (s["buildQueue"] as? List<Any>) ?: emptyList()) buildQueue.addLast(id.toString())

@@ -147,6 +147,24 @@ class McpTools @Inject constructor(
                 ),
             ),
             mapOf(
+                "name" to "builds.metrics",
+                "description" to "Report the completed build's session metrics (the driver calls this after the session ends — the agent never does): cost, token counts, and the turn's duration. Records admin-only cost analytics on the slop.",
+                "inputSchema" to mapOf(
+                    "type" to "object",
+                    "properties" to mapOf(
+                        "itemId" to mapOf("type" to "string"),
+                        "model" to mapOf("type" to "string"),
+                        "durationMs" to mapOf("type" to "number"),
+                        "tokensIn" to mapOf("type" to "number"),
+                        "tokensOut" to mapOf("type" to "number"),
+                        "tokensReasoning" to mapOf("type" to "number"),
+                        "cacheRead" to mapOf("type" to "number"),
+                        "cacheWrite" to mapOf("type" to "number"),
+                        "costUsd" to mapOf("type" to "number"),
+                    ),
+                ),
+            ),
+            mapOf(
                 "name" to "assets.list",
                 "description" to ("Every asset available to the tenant (the shared pool tagged 'shared'), " +
                     "with kind/mime/size."),
@@ -196,6 +214,22 @@ class McpTools @Inject constructor(
                 ?: mapOf("empty" to true, "message" to "no build is waiting — the queue advances when a prompt arrives")
             "builds.fail" -> {
                 val ok = engine.failGeneration(arguments["reason"]?.toString())
+                mapOf("ok" to ok)
+            }
+            "builds.metrics" -> {
+                // The driver's post-session report: the opencode session's
+                // actuals → the slop doc + the per-model rate accumulator.
+                val ok = engine.recordBuildMetrics(
+                    arguments["itemId"]?.toString() ?: "",
+                    arguments["model"]?.toString(),
+                    (arguments["durationMs"] as? Number)?.toLong(),
+                    (arguments["tokensIn"] as? Number)?.toLong(),
+                    (arguments["tokensOut"] as? Number)?.toLong(),
+                    (arguments["tokensReasoning"] as? Number)?.toLong(),
+                    (arguments["cacheRead"] as? Number)?.toLong(),
+                    (arguments["cacheWrite"] as? Number)?.toLong(),
+                    (arguments["costUsd"] as? Number)?.toDouble(),
+                )
                 mapOf("ok" to ok)
             }
             "assets.list" -> assetsList(streamer)

@@ -18,6 +18,12 @@
       "icon": "Cpu",
       "bundlePath": "inference.bundle.js",
       "route": "slopbot-ai-inference"
+    },
+    {
+      "label": "SlopBot AI Build Economics",
+      "icon": "BarChart3",
+      "bundlePath": "economics.bundle.js",
+      "route": "slopbot-ai-economics"
     }
   ]
 }
