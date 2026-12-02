@@ -170,6 +170,15 @@ class McpTools @Inject constructor(
                 "inputSchema" to mapOf("type" to "object", "properties" to emptyMap<String, Any?>()),
             ),
             mapOf(
+                "name" to "builds.status",
+                "description" to "Report the build's status (the driver's completion check + heartbeat): complete | failed | generating | buildqueued. Also feeds the idle watchdog — the driver shepherding is activity.",
+                "inputSchema" to mapOf(
+                    "type" to "object",
+                    "required" to listOf("itemId"),
+                    "properties" to mapOf("itemId" to mapOf("type" to "string")),
+                ),
+            ),
+            mapOf(
                 "name" to "assets.list",
                 "description" to ("Every asset available to the tenant (the shared pool tagged 'shared'), " +
                     "with kind/mime/size."),
@@ -246,6 +255,13 @@ class McpTools @Inject constructor(
                 // (seen live). The heartbeat IS the agent's activity.
                 engine.touchGenerationActivity()
                 mapOf("ok" to true)
+            }
+            "builds.status" -> {
+                // The driver's status poll (completion check + heartbeat in
+                // one): returns the build's status — complete | failed |
+                // generating | buildqueued — and feeds the idle watchdog
+                // (the driver shepherding IS activity, live or stalling).
+                engine.buildStatus(arguments["itemId"]?.toString() ?: "")
             }
             "assets.list" -> assetsList(streamer)
             "assets.read" -> assetsRead(arguments)

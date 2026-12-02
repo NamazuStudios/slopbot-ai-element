@@ -1257,19 +1257,22 @@ class SlopEngine @Inject constructor(
         // jobs are waiting, the oldest queued job becomes the generation; the
         // agent (the MCP client) consumes it.
         generation?.let { gen ->
-            // The watchdog: two windows — no agent MCP activity for 4 min
-            // (an abandoned build), or a 6-min absolute ceiling. The SLA is
-            // the streamer's wait: < 5 minutes (the designer's ruling — the
-            // RIGHT models finish a whole slop in <60s; the slow ones have
-            // no business holding the slot, and a ceiling miss credits the
-            // burn back so nobody pays for a late build).
+            // The two bounds (the designer's ruling):
+            //   4-min idle — NO driver signals at all: a dead pod, a crashed
+            //     driver. A live driver heartbeats builds.status every 30s
+            //     (live OR stalling — shepherding is activity), so this only
+            //     ever fires when nobody's home.
+            //   12-min absolute — the backstop above the driver's own bounds
+            //     (10 min of consecutive quiet, nudged every 45s): a build
+            //     that's past the nudge window is already doomed; this just
+            //     brackets a live-but-looping agent. A miss credits back.
             val idle = now() - gen.lastActivity
             if (idle > 240_000L) {
                 log.warn("generation {} exceeded the watchdog — idle {}ms — failing it", gen.itemId, idle)
-                failGeneration("no agent activity for 4 minutes — the build was abandoned")
-            } else if (now() - gen.startedAt > 360_000L) {
+                failGeneration("no driver activity for 4 minutes — the build was abandoned")
+            } else if (now() - gen.startedAt > 720_000L) {
                 log.warn("generation {} exceeded the absolute ceiling — failing it", gen.itemId)
-                failGeneration("the build exceeded the 6-minute ceiling")
+                failGeneration("the build exceeded the 12-minute ceiling")
             }
         }
         if (generation != null) return
@@ -1478,6 +1481,13 @@ class SlopEngine @Inject constructor(
         recordModelRate(metrics)
         persistBuildState()
         return true
+    }
+
+    fun buildStatus(itemId: String): Map<String, Any?> {
+        touchGenerationActivity()
+        val item = queue[itemId] ?: history.firstOrNull { it.id == itemId }
+        val status = item?.status ?: if (generation?.itemId == itemId) "generating" else null
+        return mapOf("status" to (status ?: "unknown"), "slopName" to item?.slopName)
     }
 
     /** The per-model rate accumulator — the rate chart's data (the config store). */
