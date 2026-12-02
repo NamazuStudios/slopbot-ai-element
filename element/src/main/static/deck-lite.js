@@ -104,9 +104,20 @@ function renderCounts(s) {
   el('counts').textContent = `${(s.registered || []).length} slops · ${(s.queue || []).length} building · ${(s.plays?.upcoming || []).length} queued`;
 }
 
+// The generator pod indicator (the designer's ruling): green Ready, yellow
+// Standby — across the top of every page.
+function renderPodPill(state) {
+  const pill = document.getElementById('pod-pill');
+  if (!pill) return;
+  const ready = state === 'ready';
+  pill.className = 'pod-pill ' + (ready ? 'ready' : 'standby');
+  pill.textContent = ready ? 'Generator: Ready' : 'Generator: Standby';
+}
+
 let last = PLACEHOLDER;
 function render(s) {
   last = s;
+  renderPodPill(s.pod?.state);
   renderRegistry(s.registered || []);
   renderGeneration(s.queue || []);
   renderPlayback(s.plays || {});

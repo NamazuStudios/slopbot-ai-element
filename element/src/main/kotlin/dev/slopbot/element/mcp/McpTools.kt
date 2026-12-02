@@ -224,8 +224,19 @@ class McpTools @Inject constructor(
             "slops.read" -> read(arguments, streamer)
             "slops.create" -> create(arguments, streamer)
             "slops.update" -> update(arguments, streamer)
-            "builds.next" -> engine.generationBrief()
-                ?: mapOf("empty" to true, "message" to "no build is waiting — the queue advances when a prompt arrives")
+            "builds.next" -> {
+                val brief = engine.generationBrief()
+                if (brief != null) {
+                    // The pod's driver took the brief — the build is genuinely
+                    // GENERATING now (the designer's ruling: the item sits Queued
+                    // while the slot merely holds it; this is the moment the pod
+                    // actually begins work).
+                    engine.markBuildTaken(brief["itemId"]?.toString() ?: "")
+                }
+                // Either way, a driver poll is the pod's existence signal.
+                engine.touchPodSignal()
+                brief ?: mapOf("empty" to true, "message" to "no build is waiting — the queue advances when a prompt arrives")
+            }
             "builds.fail" -> {
                 val ok = engine.failGeneration(arguments["reason"]?.toString())
                 mapOf("ok" to ok)
@@ -254,6 +265,7 @@ class McpTools @Inject constructor(
                 // watchdog false-killed healthy builds on MCP silence alone
                 // (seen live). The heartbeat IS the agent's activity.
                 engine.touchGenerationActivity()
+                engine.touchPodSignal()
                 mapOf("ok" to true)
             }
             "builds.status" -> {
@@ -261,6 +273,7 @@ class McpTools @Inject constructor(
                 // one): returns the build's status — complete | failed |
                 // generating | buildqueued — and feeds the idle watchdog
                 // (the driver shepherding IS activity, live or stalling).
+                engine.touchPodSignal()
                 engine.buildStatus(arguments["itemId"]?.toString() ?: "")
             }
             "assets.list" -> assetsList(streamer)

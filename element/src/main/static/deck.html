@@ -19,6 +19,16 @@
   header .hint { color: var(--muted); font-size: .8rem; }
   header .right { display: flex; gap: .5rem; align-items: center; }
   header .back { color: var(--muted); text-decoration: none; font-size: .85rem; }
+  .pod-pill {
+    display: inline-flex; align-items: center; gap: .35rem;
+    font-size: .72rem; padding: .14rem .55rem; border-radius: 999px;
+    border: 1px solid var(--line); color: var(--muted); white-space: nowrap;
+  }
+  .pod-pill::before { content: ''; width: 7px; height: 7px; border-radius: 50%; }
+  .pod-pill.ready { color: #34d399; border-color: rgba(52, 211, 153, .4); }
+  .pod-pill.ready::before { background: #34d399; }
+  .pod-pill.standby { color: #fbbf24; border-color: rgba(251, 191, 36, .4); }
+  .pod-pill.standby::before { background: #fbbf24; }
   header .back:hover { color: #fff; }
 
   /* The deck grid: registry left (full height); right column = generation
@@ -66,6 +76,7 @@
 <header>
   <div class="left">
     <div class="logo">slopbot<em>.gg</em> · deck</div>
+    <span id="pod-pill" class="pod-pill standby">Generator: Standby</span>
     <span class="chip"><span class="dot"></span> live</span>
     <span class="hint" id="conn-hint">on-screen · keep this tab on the capture</span>
   </div>

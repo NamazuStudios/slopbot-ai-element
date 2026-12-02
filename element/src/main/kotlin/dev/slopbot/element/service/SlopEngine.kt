@@ -36,6 +36,22 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /** A queued redemption item (the review trail). */
+/** The queue-item states — CONSTANTS, not scattered strings (the designer's
+ * ruling): the wire values stay stable (the persisted buildState's history
+ * and the frontend's display map both key on them), and the user-facing
+ * labels render per "The Workshop Page — Design" (Queued / Generating /
+ * Pending Approval / Failed). */
+object QueueStatus {
+    const val PENDING = "pending"           // the redeem-review lane (pre-existing)
+    const val PRESENTED = "presented"       // the redeem-review lane (pre-existing)
+    const val QUEUED = "buildqueued"        // waiting for the pod to begin work
+    const val GENERATING = "generating"     // the pod's driver took the brief
+    const val COMPLETE = "complete"         // built — Pending Approval (vanishes only on review)
+    const val FAILED = "failed"
+    const val REJECTED = "rejected"
+    const val REMOVED = "removed"
+}
+
 data class QueueItem(
     var id: String = "",
     var at: Long = 0,
@@ -46,7 +62,7 @@ data class QueueItem(
     var rewardCost: Long = 0,
     var redemptionId: String? = null,
     var synthetic: Boolean = false,
-    var status: String = "pending",
+    var status: String = QueueStatus.PENDING,
     var model: String = "",
     var target: Target? = null,
     var reason: String? = null,
@@ -764,16 +780,15 @@ class SlopEngine @Inject constructor(
         if (gen != null) {
             generation = null
             queue[gen.itemId]?.let {
-                it.status = "complete"
+                it.status = QueueStatus.COMPLETE
                 it.slopName = name
                 it.doneAt = now()
-                // The completed build LEAVES the queue: the moderation entry
-                // (the slop itself, pending approval) is the visible result —
-                // a complete card squatting in the queue read like a stuck
-                // build (seen live). The record rides the history.
-                queue.remove(gen.itemId)
-                history.addFirst(it)
-                if (history.size > 50) history.removeLast()
+                // The completed build STAYS in the queue as a Pending
+                // Approval card — the queue IS the moderation surface (the
+                // designer's ruling): the entry vanishes only on the review
+                // decision (acceptBuild / declineBuild), not the moment the
+                // slop lands. The earlier drop-to-history made the queue
+                // read as if nothing had landed.
             }
             events.broadcast("buildDone", mapOf("itemId" to gen.itemId, "name" to name))
             events.broadcast("queue", mapOf("queue" to queue.values.toList()))
@@ -946,6 +961,7 @@ class SlopEngine @Inject constructor(
      */
     fun snapshotMap(): Map<String, Any?> = mapOf(
         "queue" to queue.values.toList(),
+        "pod" to mapOf("state" to podState()),
         "generation" to generation?.let {
             mapOf("id" to it.itemId, "startedAt" to it.startedAt, "text" to it.text, "model" to it.model)
         },
@@ -1013,7 +1029,7 @@ class SlopEngine @Inject constructor(
 
     // --- the redemption queue ------------------------------------------------------
 
-    fun pendingCount(): Int = queue.values.count { it.status == "pending" }
+    fun pendingCount(): Int = queue.values.count { it.status == QueueStatus.PENDING }
 
     /**
      * The redemption intake — a reward redemption for the slop machine.
@@ -1039,7 +1055,7 @@ class SlopEngine @Inject constructor(
             rewardCost = rewardCost,
             redemptionId = redemptionId,
             synthetic = synthetic,
-            status = "pending",
+            status = QueueStatus.PENDING,
             model = (config.snapshot()["model"]?.toString() ?: "").ifEmpty { "agent default" },
         )
 
@@ -1091,8 +1107,8 @@ class SlopEngine @Inject constructor(
 
     fun present(id: String): Boolean {
         val item = queue[id] ?: return false
-        if (item.status != "pending") return false
-        item.status = "presented"
+        if (item.status != QueueStatus.PENDING) return false
+        item.status = QueueStatus.PRESENTED
         events.broadcast("presented", mapOf("item" to item))
         events.broadcast("queue", mapOf("queue" to queue.values.toList()))
         return true
@@ -1100,8 +1116,8 @@ class SlopEngine @Inject constructor(
 
     fun dismiss(id: String): Boolean {
         val item = queue[id] ?: return false
-        if (item.status != "presented") return false
-        item.status = "pending"
+        if (item.status != QueueStatus.PRESENTED) return false
+        item.status = QueueStatus.PENDING
         events.broadcast("dismissed", mapOf("id" to id))
         events.broadcast("queue", mapOf("queue" to queue.values.toList()))
         return true
@@ -1109,8 +1125,8 @@ class SlopEngine @Inject constructor(
 
     fun reject(id: String): Boolean {
         val item = queue[id] ?: return false
-        if (item.status != "presented" && item.status != "pending") return false
-        item.status = "rejected"
+        if (item.status != QueueStatus.PRESENTED && item.status != QueueStatus.PENDING) return false
+        item.status = QueueStatus.REJECTED
         queue.remove(id)
         history.addFirst(item)
         if (history.size > 30) history.removeLast()
@@ -1123,8 +1139,8 @@ class SlopEngine @Inject constructor(
     /** Pull an item off the queue without the "rejected" theater. */
     fun remove(id: String): Boolean {
         val item = queue[id] ?: return false
-        if (item.status != "presented" && item.status != "pending") return false
-        item.status = "removed"
+        if (item.status != QueueStatus.PRESENTED && item.status != QueueStatus.PENDING) return false
+        item.status = QueueStatus.REMOVED
         queue.remove(id)
         history.addFirst(item)
         if (history.size > 30) history.removeLast()
@@ -1148,7 +1164,7 @@ class SlopEngine @Inject constructor(
             sourceCache.remove(name)
             cooldowns.remove(name)
             slopDao.delete(name)
-            item.status = "complete"
+            item.status = QueueStatus.COMPLETE
             queue.remove(id)
             history.addFirst(item)
             if (history.size > 30) history.removeLast()
@@ -1158,7 +1174,7 @@ class SlopEngine @Inject constructor(
             return true
         }
 
-        item.status = "buildqueued"
+        item.status = QueueStatus.QUEUED
         events.broadcast("queue", mapOf("queue" to queue.values.toList()))
         buildQueue.addLast(id)
         startNextBuild()
@@ -1168,9 +1184,9 @@ class SlopEngine @Inject constructor(
     /** Manual controls for jobs in the build queue: restart a failed/stuck build. */
     fun restartJob(id: String): Boolean {
         val item = queue[id] ?: return false
-        if (item.status != "failed" && item.status != "generating") return false
-        if (item.status == "generating" && generation?.itemId == id) generation = null
-        item.status = "buildqueued"
+        if (item.status != QueueStatus.FAILED && item.status != QueueStatus.GENERATING) return false
+        if (item.status == QueueStatus.GENERATING && generation?.itemId == id) generation = null
+        item.status = QueueStatus.QUEUED
         events.broadcast("queue", mapOf("queue" to queue.values.toList()))
         buildQueue.addLast(id)
         startNextBuild()
@@ -1180,8 +1196,8 @@ class SlopEngine @Inject constructor(
     /** Cancel a build job entirely. */
     fun cancelJob(id: String): Boolean {
         val item = queue[id] ?: return false
-        if (item.status != "buildqueued" && item.status != "generating" && item.status != "failed") return false
-        if (item.status == "generating" && generation?.itemId == id) generation = null
+        if (item.status != QueueStatus.QUEUED && item.status != QueueStatus.GENERATING && item.status != QueueStatus.FAILED) return false
+        if (item.status == QueueStatus.GENERATING && generation?.itemId == id) generation = null
         buildQueue.remove(id)
         item.status = "canceled"
         queue.remove(id)
@@ -1233,7 +1249,7 @@ class SlopEngine @Inject constructor(
             rewardTitle = "Deck build",
             rewardCost = 0,
             synthetic = true,
-            status = "buildqueued",
+            status = QueueStatus.QUEUED,
             // The model: the per-build override wins, else the inference
             // panel's default (the `defaultModel` key — the fast-models
             // ruling's knob). The legacy `model` state key is NOT consulted:
@@ -1279,14 +1295,36 @@ class SlopEngine @Inject constructor(
         while (buildQueue.isNotEmpty()) {
             val id = buildQueue.removeFirst()
             val item = queue[id] ?: continue
-            if (item.status != "buildqueued") continue
+            if (item.status != QueueStatus.QUEUED) continue
             generation = Generation(itemId = id, startedAt = now(), text = item.input, model = item.model)
-            item.status = "generating"
+            // The status STAYS Queued here: the slot is only the reservation.
+            // The flip to GENERATING happens when the pod's driver actually
+            // takes the brief (markBuildTaken on the first non-empty
+            // builds.next serve) — the designer's ruling: no "Generating"
+            // while no pod exists yet.
             events.broadcast("queue", mapOf("queue" to queue.values.toList()))
             maybeDispatchPod(item.user?.login, "build", "the first slop queued")
             return
         }
     }
+
+    /** The pod's driver took the brief — the build is genuinely generating. */
+    fun markBuildTaken(itemId: String) {
+        val item = queue[itemId] ?: return
+        if (item.status != QueueStatus.QUEUED) return
+        item.status = QueueStatus.GENERATING
+        events.broadcast("queue", mapOf("queue" to queue.values.toList()))
+        persistBuildState()
+    }
+
+    /** The pod's liveness signal (any driver-originated MCP call) — the
+     * generator indicator's data: green Ready within the window, else
+     * yellow Standby. Tracked separately from the build's idle watchdog
+     * (that one measures the DRIVER's shepherding; this one measures the
+     * pod's existence). */
+    @Volatile private var lastPodSignalAt = 0L
+    fun touchPodSignal() { lastPodSignalAt = now() }
+    fun podState(): String = if (lastPodSignalAt > 0 && now() - lastPodSignalAt < 45_000L) "ready" else "standby"
 
     fun takeGeneration(): Generation? = generation
 
@@ -1487,8 +1525,40 @@ class SlopEngine @Inject constructor(
     fun buildStatus(itemId: String): Map<String, Any?> {
         touchGenerationActivity()
         val item = queue[itemId] ?: history.firstOrNull { it.id == itemId }
-        val status = item?.status ?: if (generation?.itemId == itemId) "generating" else null
+        val status = item?.status ?: if (generation?.itemId == itemId) QueueStatus.GENERATING else null
         return mapOf("status" to (status ?: "unknown"), "slopName" to item?.slopName)
+    }
+
+    /**
+     * The completed build's review, given directly on the workshop (the
+     * designer's ruling: the queue permits moderation; the entry vanishes
+     * only now). Accept → the slop approves (and plays, per the deck's
+     * approval semantic); Decline → the slop rejects (deleted). Both move
+     * the queue item to history.
+     */
+    fun acceptBuild(id: String): Boolean {
+        val item = queue[id] ?: return false
+        if (item.status != QueueStatus.COMPLETE) return false
+        val name = item.slopName ?: return false
+        queue.remove(id)
+        history.addFirst(item)
+        if (history.size > 30) history.removeLast()
+        persistBuildState()
+        events.broadcast("queue", mapOf("queue" to queue.values.toList()))
+        return approvePending(name)
+    }
+
+    fun declineBuild(id: String): Boolean {
+        val item = queue[id] ?: return false
+        if (item.status != QueueStatus.COMPLETE) return false
+        val name = item.slopName ?: return false
+        queue.remove(id)
+        item.status = QueueStatus.REJECTED
+        history.addFirst(item)
+        if (history.size > 30) history.removeLast()
+        persistBuildState()
+        events.broadcast("queue", mapOf("queue" to queue.values.toList()))
+        return rejectPending(name)
     }
 
     /** The per-model rate accumulator — the rate chart's data (the config store). */
@@ -1632,7 +1702,7 @@ class SlopEngine @Inject constructor(
         val item = queue[gen.itemId]
         generation = null
         if (item != null) {
-            item.status = "failed"
+            item.status = QueueStatus.FAILED
             item.reason = reason ?: "the agent reported a failure"
             history.addFirst(item)
             if (history.size > 50) history.removeLast()

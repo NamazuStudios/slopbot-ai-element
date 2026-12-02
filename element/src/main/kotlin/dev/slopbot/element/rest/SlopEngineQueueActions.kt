@@ -10,7 +10,11 @@ enum class SlopEngineQueueActions {
     APPROVE,
     RESTART,
     CANCEL,
-    REMOVE;
+    REMOVE,
+    /** The completed build's review: Accept — the slop approves (and plays). */
+    ACCEPT,
+    /** The completed build's review: Decline — the slop rejects (deleted). */
+    DECLINE;
 
     companion object {
         fun of(action: String): SlopEngineQueueActions? = entries.firstOrNull { it.name.equals(action, ignoreCase = true) }

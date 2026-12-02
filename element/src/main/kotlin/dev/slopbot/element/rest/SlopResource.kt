@@ -253,6 +253,10 @@ class SlopResource {
             SlopEngineQueueActions.RESTART -> engine.restartJob(id)
             SlopEngineQueueActions.CANCEL -> engine.cancelJob(id)
             SlopEngineQueueActions.REMOVE -> engine.remove(id)
+            // The completed build's review (the workshop's Pending Approval
+            // cards — the designer's ruling: the queue permits moderation).
+            SlopEngineQueueActions.ACCEPT -> engine.acceptBuild(id)
+            SlopEngineQueueActions.DECLINE -> engine.declineBuild(id)
             null -> throw WebApplicationException(Response.status(404).entity(mapOf("error" to "no such action")).build())
         }
         return Response.ok(mapOf("ok" to ok)).build()

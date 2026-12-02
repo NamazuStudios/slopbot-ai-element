@@ -282,6 +282,27 @@ function boot() {
     }
   }
 
+  // The generator pod indicator (the designer's ruling): a small corner
+  // chip on the overlay too — 45% opacity so it never fights the stream.
+  function renderPodChip(state) {
+    let chip = document.getElementById('pod-chip');
+    if (!chip) {
+      chip = document.createElement('div');
+      chip.id = 'pod-chip';
+      chip.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:40;display:inline-flex;align-items:center;gap:4px;'
+        + 'font:600 10px/1 ui-monospace,monospace;letter-spacing:.06em;padding:4px 8px;border-radius:999px;'
+        + 'background:rgba(6,9,26,.55);color:#cdd3f0;opacity:.45;pointer-events:none;';
+      const dot = document.createElement('span');
+      dot.id = 'pod-chip-dot';
+      dot.style.cssText = 'width:7px;height:7px;border-radius:50%;background:#fbbf24';
+      chip.append(dot, document.createTextNode('Generator: Standby'));
+      document.body.append(chip);
+    }
+    const ready = state === 'ready';
+    chip.lastChild.textContent = ready ? 'Generator: Ready' : 'Generator: Standby';
+    document.getElementById('pod-chip-dot').style.background = ready ? '#34d399' : '#fbbf24';
+  }
+
   // Fallback monitor: OBS shares ONE browser process across every source,
   // and its per-host connection limit can starve this page's SSE feed. A
   // 1s poll keeps the stage, the review modal, and the queue correct even
@@ -303,6 +324,7 @@ function boot() {
       }
       if (!res || !res.ok) res = await fetch('/slop/api/slop');
       const s = await res.json();
+      renderPodChip(s.pod?.state);
       renderGeneration(s.generation ?? null);
       syncStage(s.plays?.current ?? null);
       const cur = s.plays?.current ?? null;

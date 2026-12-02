@@ -16,6 +16,17 @@
   .center .logo { font-size: 1.3rem; color: var(--text); margin-bottom: .6rem; }
   .center .what { font-size: .9rem; }
   .center .hint { font-size: .75rem; color: #6d76a8; margin-top: .4rem; font-family: ui-monospace, monospace; }
+  .pod-pill {
+    display: inline-flex; align-items: center; gap: .35rem;
+    font-size: .72rem; padding: .14rem .55rem; border-radius: 999px;
+    border: 1px solid rgba(255,255,255,.12); color: var(--muted); white-space: nowrap;
+    background: rgba(0,0,0,.25);
+  }
+  .pod-pill::before { content: ''; width: 7px; height: 7px; border-radius: 50%; }
+  .pod-pill.ready { color: #34d399; }
+  .pod-pill.ready::before { background: #34d399; }
+  .pod-pill.standby { color: #fbbf24; }
+  .pod-pill.standby::before { background: #fbbf24; }
 </style>
 </head>
 <body>
@@ -25,6 +36,7 @@
     <div class="what" id="slop-msg">nothing playing — this screen renders the current slop</div>
     <div class="hint" id="slop-hint">open it from the dashboard's "Slop" entry · keep it on a display or a browser source</div>
   </div>
+  <span id="pod-pill" class="pod-pill standby" style="position:fixed; top:10px; right:12px;">Generator: Standby</span>
 </div>
 <script>
   // Session-gated (unique to the logged-in streamer): no session → landing.
@@ -47,6 +59,7 @@
         const res = await fetch('/slop/api/slop');
         if (!res.ok) return;
         const data = await res.json();
+        renderPodPill(data.pod?.state);
         const what = document.getElementById('slop-msg');
         const current = data.plays?.current;
         what.textContent = current ? ('now playing: ' + (current.name ?? current.title ?? 'a slop')) : 'nothing playing — this screen renders the current slop';
@@ -55,6 +68,15 @@
     poll();
     setInterval(poll, 5000);
   };
+  // The generator pod indicator (the designer's ruling) — every page.
+  function renderPodPill(state) {
+    const pill = document.getElementById('pod-pill');
+    if (!pill) return;
+    const ready = state === 'ready';
+    pill.className = 'pod-pill ' + (ready ? 'ready' : 'standby');
+    pill.textContent = ready ? 'Generator: Ready' : 'Generator: Standby';
+  }
+  fetch('/slop/api/slop').then((r) => r.ok ? r.json() : null).then((s) => { if (s) renderPodPill(s.pod?.state); }).catch(() => {});
   es.addEventListener('plays', (e) => {
     try {
       const d = JSON.parse(e.data);

@@ -104,6 +104,10 @@
   .build-line .st.generating { background: var(--warn); animation: pulse 1.2s infinite; }
   .build-line .st.failed { background: #ff5f7a; }
   .build-line .st.complete { background: #35c07f; }
+  .build-line .st-label { font-size: .68rem; color: var(--muted); flex: none; min-width: 5.4rem; }
+  .build-line .st-label.complete { color: #35c07f; }
+  .build-line .st-label.generating { color: var(--warn); }
+  .build-line .st-label.failed { color: #ff5f7a; }
   .build-line .who2 { color: var(--muted); font-size: .78rem; flex: none; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .build-line .what { font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
   .build-line .chev { color: var(--muted); flex: none; transition: transform .15s; }
@@ -221,6 +225,18 @@
   .cam-readout { display: flex; gap: .8rem; margin-top: .5rem; color: var(--muted); font-size: .78rem; font-family: ui-monospace, monospace; align-items: center; }
   .cam-readout b { color: var(--text); font-weight: 600; }
 
+  /* ---- the generator pod indicator (the designer's ruling) ---- */
+  .pod-pill {
+    display: inline-flex; align-items: center; gap: .4rem;
+    font-size: .75rem; padding: .18rem .6rem; border-radius: 999px;
+    border: 1px solid var(--line); color: var(--muted); white-space: nowrap;
+  }
+  .pod-pill::before { content: ''; width: 8px; height: 8px; border-radius: 50%; }
+  .pod-pill.ready { color: #34d399; border-color: rgba(52, 211, 153, .4); }
+  .pod-pill.ready::before { background: #34d399; box-shadow: 0 0 6px rgba(52, 211, 153, .8); }
+  .pod-pill.standby { color: #fbbf24; border-color: rgba(251, 191, 36, .4); }
+  .pod-pill.standby::before { background: #fbbf24; box-shadow: 0 0 6px rgba(251, 191, 36, .8); }
+
   /* ---- per-slop settings modal (preview + triggers) ---- */
   .slop-modal {
     width: min(640px, calc(100vw - 3rem)); max-height: calc(100vh - 4rem); overflow-y: auto;
@@ -252,6 +268,9 @@
     font-size: 1.5rem; color: #fff;
   }
   .spt-stage .play:hover span { background: var(--pink); }
+  .spt-stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .spt-row .tst { border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: .1rem .4rem; border-radius: 6px; font-size: .8rem; flex: none; }
+  .spt-row .tst:hover { color: #fff; background: rgba(255,255,255,.08); }
   .spt-list { display: flex; flex-direction: column; gap: .4rem; margin: .8rem 0; }
   .spt-row {
     display: flex; align-items: center; gap: .7rem;
@@ -325,6 +344,7 @@
   <div class="page-head">
     <h1 id="pane-title">Slops</h1>
     <div style="display:flex; align-items:center; gap:1rem;">
+      <span id="pod-pill" class="pod-pill standby" title="the generator pod">Generator: Standby</span>
       <span id="balances" style="font-size:.85rem; color:var(--muted);"></span>
       <div class="who"><div class="avatar"></div><span>Placeholder Streamer</span></div>
     </div>
@@ -651,7 +671,10 @@
       name: e.name,
       title: e.title || e.name,
       by: e.author || 'anonymous',
-      state: e.pending ? 'pending' : (e.moderationLevel || 'approved').toLowerCase(),
+      // The status vocabulary (the designer's ruling): PENDING renders as
+      // "Pending Approval", everything serving renders as "Ready".
+      state: e.pending ? 'Pending Approval' : 'Ready',
+      stateKind: e.pending ? 'pending' : (e.suspended ? 'suspended' : 'ready'),
       plays: e.playCount ?? 0,
       added: Math.round((e.createdAt ?? 0) / 1000) || 0,
       enabled: !e.suspended,
@@ -692,9 +715,9 @@
       const blurred = s.nsfw && !showNsfw && !revealed.has(s.name);
       el.className = 'card slop-card' + (disabled ? ' is-disabled' : '') + (blurred ? ' nsfw' : '');
       el.innerHTML = `<div class="slop-inner"><h4>${s.title}</h4><div class="by">by ${s.by} · ${s.plays} plays${s.buildSeconds ? ` · built in ${s.buildSeconds}s` : ''}</div>
-        <div class="row"><span class="pill ${disabled ? 'disabled' : s.state}">${disabled ? 'disabled' : s.state}</span>${s.nsfw ? '<span class="pill rejected">nsfw</span>' : ''}
+        <div class="row"><span class="pill ${disabled ? 'disabled' : s.stateKind}">${disabled ? 'disabled' : s.state}</span>${s.nsfw ? '<span class="pill rejected">nsfw</span>' : ''}
           <span style="display:flex; gap:.4rem;">
-            ${s.state === 'pending' ? `<button class="btn ghost" style="padding:.3rem .6rem" data-approve="${s.name}" title="approve — it can air">✓</button><button class="btn ghost" style="padding:.3rem .6rem" data-reject="${s.name}" title="reject — stays out of plays">✕</button>` : ''}
+            ${s.stateKind === 'pending' ? `<button class="btn ghost" style="padding:.3rem .6rem" data-approve="${s.name}" title="approve — it can air">✓</button><button class="btn ghost" style="padding:.3rem .6rem" data-reject="${s.name}" title="reject — stays out of plays">✕</button>` : ''}
             <button class="btn ghost" style="padding:.3rem .6rem" data-play="${s.short}" title="play now">▶</button>
             <button class="btn ghost" style="padding:.3rem .6rem" data-gear="${s.name}" title="Preview + triggers">⚙</button>
             <button class="btn ghost" style="padding:.3rem .6rem" data-del="${s.name}" title="delete">🗑</button>
@@ -711,9 +734,24 @@
       if (e.status !== 401) SLOP.toast('The engine is not answering — placeholders shown', true);
       return;
     }
+    renderPodPill(SNAPSHOT.pod?.state);
     renderSlops();
     renderBuildQueue();
     fillSettings();
+  }
+
+  // The generator pod indicator (the designer's ruling): green Ready when
+  // the pod is up and signaling, yellow Standby otherwise. Sits in the page
+  // head on every screen.
+  function renderPodPill(state) {
+    const pill = document.getElementById('pod-pill');
+    if (!pill) return;
+    const ready = state === 'ready';
+    pill.className = 'pod-pill ' + (ready ? 'ready' : 'standby');
+    pill.textContent = ready ? 'Generator: Ready' : 'Generator: Standby';
+    pill.title = ready
+      ? 'the build pod is up — prompts build immediately'
+      : 'no build pod is signaling — dispatching one takes ~60-90s on the first prompt';
   }
 
   search.addEventListener('input', renderSlops);
@@ -1124,6 +1162,46 @@
     });
   }
 
+  // ---------- the preview playback (the designer's design: the Slop
+  // Preview & Properties Pane) ----------
+  // The slop plays on a blank page on a LOOP (the sandbox mounts it exactly
+  // like the overlay does — reportEnded false, muted, and onEnded remounts),
+  // so the reviewer always sees it in motion while editing triggers below.
+  let previewMount = null;
+  let previewBundle = null;
+  let previewMountStage = null;
+
+  const syntheticEventFor = (t) => {
+    switch (t.type) {
+      case 'follow': return { type: 'follow', user: 'testviewer', first: false };
+      case 'firstfollow': return { type: 'follow', user: 'testviewer', first: true };
+      case 'firstchat': return { type: 'firstchat', user: 'testviewer', text: 'hello!' };
+      case 'sub': return { type: 'sub', user: 'testviewer', tier: 1, months: 1 };
+      case 'resub': return { type: 'sub', user: 'testviewer', tier: 1, months: t.minMonths || 5 };
+      case 'subgift': return { type: 'subgift', user: 'testviewer', tier: 1 };
+      case 'raid': return { type: 'raid', user: 'testraider', viewers: Math.max(t.minViewers || 0, 10) };
+      case 'redemption': return { type: 'redemption', user: 'testviewer', reward: t.reward || 'test reward' };
+      default: return { type: 'chat', user: 'testviewer', text: 'test' };
+    }
+  };
+
+  async function startPreviewMount(stage, triggerOverride) {
+    if (!previewBundle || !stage) return;
+    try {
+      const { mountSlop } = await import('/lib/slop-sandbox.js');
+      previewMount?.stop();
+      previewMount = mountSlop(stage, triggerOverride
+        ? { ...previewBundle, trigger: triggerOverride }
+        : previewBundle, {
+        reportEnded: false, // a local preview — never touches the play queue
+        muted: true,
+        stageBg: '#0d1335',
+        onEnded: () => startPreviewMount(stage), // THE LOOP: replay instead of closing
+      });
+      previewMountStage = stage;
+    } catch (err) { SLOP.toast('Preview failed: ' + err.message, true); }
+  }
+
   async function openSlopSettings(name) {
     const slop = currentSlops().find((s) => s.name === name) || { name, title: name, enabled: true, nsfw: false };
     let list = [];
@@ -1145,6 +1223,12 @@
     // shown as the synthetic first row, saved back as slopCommand
     let playslopOn = slopCommand;
     const title = slop.title;
+    // The completed build's queue item (the review linkage): the Accept /
+    // Reject buttons on TOP of the modal act through the queue action when
+    // the slop came from a build (removing the queue card with it), else
+    // through the name-scoped pending routes.
+    const queueItem = (SNAPSHOT?.queue ?? []).find((q) => q.slopName === name && q.status === 'complete');
+    const pending = Boolean(slop.stateKind === 'pending' || slop.pending || queueItem);
 
     const backdrop = document.createElement('div');
     backdrop.className = 'confirm-backdrop';
@@ -1152,9 +1236,12 @@
       <div class="slop-modal">
         <div class="spt-head">
           <h4>${title} — preview &amp; triggers</h4>
-          <button class="x" data-x="close" title="close">✕</button>
+          <span style="display:flex; gap:.5rem; align-items:center;">
+            ${pending ? `<button class="btn" style="padding:.3rem .9rem" data-modal-accept>Accept</button><button class="btn ghost" style="padding:.3rem .9rem" data-modal-decline>Reject</button>` : ''}
+            <button class="x" data-x="close" title="close">✕</button>
+          </span>
         </div>
-        <div class="spt-stage">
+        <div class="spt-stage" data-stage>
           <span class="scene-title">${title}</span>
           <button class="play" title="preview this slop"><span>▶</span></button>
         </div>
@@ -1203,9 +1290,11 @@
         const removable = t.type !== 'playslop';
         row.innerHTML = `
           <div class="det"><b>${trigLabel(t)}</b><span data-det></span></div>
+          ${t.type !== 'playslop' ? '<button class="tst" title="test this trigger in the preview loop">▶</button>' : ''}
           <button class="toggle ${t.enabled ? 'on' : ''}" title="enable/disable"></button>
           ${removable ? '<button class="rm" title="Remove this trigger">✕</button>' : ''}`;
         if (t.type === 'playslop') t.__onPlayslop = () => { playslopOn = t.enabled; };
+        row.querySelector('.tst')?.addEventListener('click', () => testTrigger(t));
         const det = row.querySelector('[data-det]');
         function paintDetail() {
           det.textContent = trigDetail(t);
@@ -1305,10 +1394,60 @@
         const t = list.find((x) => x.id === row.dataset.id);
         row.classList.toggle('matched', Boolean(t && line && lineMatches(t, line)));
       }
+      // Live-forward to the preview loop when a matching chat trigger fires —
+      // the reviewer sees the slop REACT, not just the row light up.
+      if (line && previewMount?.handle?.sendChat) {
+        const hit = list.some((t) => t.enabled && lineMatches(t, line));
+        if (hit) previewMount.handle.sendChat({ user: 'you', text: line });
+      }
     });
-    modal.querySelector('.play').addEventListener('click', () => {
-      modal.querySelector('.scene-title').textContent = `▶ previewing “${title}”`;
+    // ---------- the playback: mount the slop on a loop ----------
+    const stageEl = modal.querySelector('[data-stage]');
+    previewBundle = null;
+    previewMount?.stop();
+    previewMount = null;
+    const bootPreview = async (triggerOverride) => {
+      try {
+        if (!previewBundle) {
+          const res = await fetch('/slop/api/slop/bundle/' + encodeURIComponent(name), { credentials: 'include' });
+          if (!res.ok) throw new Error('bundle failed (' + res.status + ')');
+          previewBundle = await res.json();
+        }
+        modal.querySelector('.scene-title')?.remove();
+        modal.querySelector('.play')?.remove();
+        await startPreviewMount(stageEl, triggerOverride);
+      } catch (err) { SLOP.toast('Preview failed: ' + err.message, true); }
+    };
+    modal.querySelector('.play')?.addEventListener('click', () => bootPreview());
+    if (loaded) bootPreview(); // auto-start: the pane opens with the slop in motion
+
+    // The review buttons (pending slops only — the designer's ruling).
+    const acceptBtn = modal.querySelector('[data-modal-accept]');
+    const declineBtn = modal.querySelector('[data-modal-decline]');
+    const reviewDone = () => { previewMount?.stop(); previewMount = null; backdrop.remove(); loadSnapshot(); };
+    acceptBtn?.addEventListener('click', async () => {
+      acceptBtn.disabled = true;
+      try {
+        if (queueItem) await SLOP.api(`/slop/api/slop/queue/${encodeURIComponent(queueItem.id)}/accept`, { method: 'POST' });
+        else await SLOP.api(`/slop/api/slop/pending/approve/${encodeURIComponent(name)}`, { method: 'POST' });
+        SLOP.toast('Accepted — it can air.');
+        reviewDone();
+      } catch (e) { SLOP.toast('Accept failed: ' + e.message, true); acceptBtn.disabled = false; }
     });
+    declineBtn?.addEventListener('click', async () => {
+      declineBtn.disabled = true;
+      try {
+        if (queueItem) await SLOP.api(`/slop/api/slop/queue/${encodeURIComponent(queueItem.id)}/decline`, { method: 'POST' });
+        else await SLOP.api(`/slop/api/slop/pending/reject/${encodeURIComponent(name)}`, { method: 'POST' });
+        SLOP.toast('Rejected.');
+        reviewDone();
+      } catch (e) { SLOP.toast('Reject failed: ' + e.message, true); declineBtn.disabled = false; }
+    });
+
+    // The trigger test: each declared trigger row gains a ▶ that remounts
+    // the preview with a synthetic event of that type (the design's
+    // trigger simulator — the reviewer watches each reaction).
+    function testTrigger(t) { bootPreview(syntheticEventFor(t)); }
 
     const saveHint = document.createElement('div');
     saveHint.className = 'spt-save-hint';
@@ -1342,6 +1481,8 @@
         }
       }
       backdrop.remove();
+      previewMount?.stop(); // the preview loop dies with the modal
+      previewMount = null;
       loadSnapshot();
     };
     backdrop.addEventListener('click', (e) => {
@@ -1408,6 +1549,26 @@
       if (edited === null) { regen.disabled = false; return; } // cancelled
       try { await SLOP.api(`/slop/api/slop/queue/${encodeURIComponent(regen.dataset.regen)}/regenerate`, { method: 'POST', body: { prompt: edited } }); SLOP.toast('regenerating…'); } catch (err) { SLOP.toast('regenerate failed: ' + err.message, true); }
       await loadSnapshot();
+      return;
+    }
+    const accept = e.target.closest('[data-accept]');
+    if (accept) {
+      accept.disabled = true;
+      try { await SLOP.api(`/slop/api/slop/queue/${encodeURIComponent(accept.dataset.accept)}/accept`, { method: 'POST' }); SLOP.toast('accepted — the slop is live'); } catch (err) { SLOP.toast('accept failed: ' + err.message, true); }
+      await loadSnapshot();
+      return;
+    }
+    const decline = e.target.closest('[data-decline]');
+    if (decline) {
+      decline.disabled = true;
+      try { await SLOP.api(`/slop/api/slop/queue/${encodeURIComponent(decline.dataset.decline)}/decline`, { method: 'POST' }); SLOP.toast('rejected — the slop is deleted'); } catch (err) { SLOP.toast('reject failed: ' + err.message, true); }
+      await loadSnapshot();
+      return;
+    }
+    const previewLink = e.target.closest('[data-preview-slop]');
+    if (previewLink) {
+      e.preventDefault();
+      openSlopSettings(previewLink.dataset.previewSlop);
       return;
     }
     const del = e.target.closest('[data-del]');
@@ -1492,6 +1653,19 @@
   });
   loadTemplates();
 
+  // The status vocabulary (the designer's ruling — "The Workshop Page —
+  // Design"): the display labels, properly capitalized, keyed by the
+  // engine's stable wire states (QueueStatus). No ad-hoc status strings.
+  const BUILD_STATUS_LABEL = {
+    buildqueued: 'Queued',       // waiting for the pod to begin work
+    generating: 'Generating',    // the pod's driver took the brief
+    complete: 'Pending Approval', // built — the queue IS the moderation surface
+    failed: 'Failed',
+    pending: 'Queued',           // the legacy redeem lane reads as queued work
+    presented: 'Queued',
+  };
+  const statusLabel = (st) => BUILD_STATUS_LABEL[st || 'buildqueued'] || st;
+
   function renderBuildQueue() {
     const body = document.getElementById('build-queue-body');
     if (!body || !SNAPSHOT) return;
@@ -1504,7 +1678,7 @@
       return;
     }
     body.innerHTML = items.map((q) => {
-      const st = q.status || 'queued';
+      const st = q.status || 'buildqueued';
       const who = q.user?.displayName || q.user?.login || 'the deck';
       const prompt = q.input || q.text || q.prompt || '';
       const expanded = q.id === expandedBuildId;
@@ -1512,6 +1686,7 @@
       return `<div class="build-card ${expanded ? 'open' : ''}" data-build="${q.id}">
         <div class="build-line" data-expand="${q.id}">
           <span class="st ${st}"></span>
+          <span class="st-label ${st}">${statusLabel(st)}</span>
           <span class="who2">${who}</span>
           <span class="what">${escapeHtml(prompt.slice(0, 70))}${prompt.length > 70 ? '…' : ''}</span>
           <span class="chev">▸</span>
@@ -1524,25 +1699,28 @@
   let expandedBuildId = null;
 
   function renderBuildDetail(q) {
-    const st = q.status || 'queued';
+    const st = q.status || 'buildqueued';
     const who = q.user?.displayName || q.user?.login || 'the deck';
     const login = q.user?.login || '';
     const pic = login ? `/slop/api/twitch/avatar/${encodeURIComponent(login)}` : '';
     const prompt = q.input || q.text || q.prompt || '';
     const notes = q.overrides?.agentNotes || '';
     const model = q.model || 'agent default';
+    const builtIn = q.metrics?.totalMs ? ` (${Math.round(q.metrics.totalMs / 1000)}s)` : '';
     return `<div class="build-detail">
       <div class="creator-row">
         ${pic ? `<img src="${pic}" alt="" onerror="this.remove()">` : '<div class="avatar" style="width:28px;height:28px"></div>'}
         <div><b>${escapeHtml(who)}</b>${login && login !== who ? `<span style="color:var(--muted)"> · ${escapeHtml(login)}</span>` : ''}</div>
       </div>
       <div class="kv2">
-        <span class="k">status</span><span>${st}${q.reason ? ` — ${escapeHtml(q.reason)}` : ''}</span>
+        <span class="k">status</span><span>${statusLabel(st)}${q.reason ? ` — ${escapeHtml(q.reason)}` : ''}</span>
         <span class="k">model</span><span>${escapeHtml(model)}</span>
         <span class="k">prompt</span><span>${escapeHtml(prompt)}</span>
+        ${q.slopName ? `<span class="k">built</span><span><a href="#" data-preview-slop="${escapeHtml(q.slopName)}">${escapeHtml(q.slopName)}</a>${builtIn}</span>` : ''}
         ${notes ? `<span class="k">agent notes</span><span>${escapeHtml(notes)}</span>` : ''}
       </div>
       <div class="btnrow">
+        ${st === 'complete' ? `<button class="btn" style="padding:.25rem .7rem" data-accept="${q.id}">Accept</button><button class="btn ghost" style="padding:.25rem .7rem" data-decline="${q.id}">Reject</button>` : ''}
         ${st === 'generating' || st === 'buildqueued' ? `<button class="btn ghost" style="padding:.25rem .7rem" data-stop="${q.id}">stop</button>` : ''}
         ${st === 'failed' ? `<button class="btn ghost" style="padding:.25rem .7rem" data-regen="${q.id}">regenerate</button>` : ''}
         <button class="btn ghost" style="padding:.25rem .7rem" data-del="${q.id}">delete</button>
