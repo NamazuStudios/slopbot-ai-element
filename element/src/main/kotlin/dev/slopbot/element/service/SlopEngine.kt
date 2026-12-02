@@ -106,7 +106,7 @@ class SlopEngine @Inject constructor(
                 // Throwable, not Exception: a single escaped Error would
                 // terminate the Timer thread silently and every future sweep
                 // with it (seen live via the credit-back's scope bootstrap).
-                try { startNextBuild() } catch (e: Throwable) { log.warn("the watchdog sweep failed: {}", e.toString()) }
+                try { startNextBuild(); persistBuildState() } catch (e: Throwable) { log.warn("the watchdog sweep failed: {}", e.toString()) }
             }
         }, 60_000L, 60_000L)
     }
@@ -151,6 +151,15 @@ class SlopEngine @Inject constructor(
     private val history = ArrayDeque<QueueItem>()
     private val buildQueue = ArrayDeque<String>()
     private var generation: Generation? = null
+
+    // The build-state durability: the engine's queue/slot state rides the
+    // config store, because EVERY element deploy bumps the version and
+    // reloads the element — an in-memory-only queue burned the user's charge
+    // silently on every deploy (seen live: a mid-build reload emptied the
+    // queue; the charge vanished with no mulligan). The generation slot
+    // reopens on boot with a fresh idle window — the POD's driver re-takes
+    // the brief via builds.next and a fresh agent rebuilds it.
+    init { rehydrateBuildState() }
 
     private val playQueue = ArrayDeque<CurrentPlay>()
     @Volatile
@@ -747,6 +756,7 @@ class SlopEngine @Inject constructor(
             events.broadcast("buildDone", mapOf("itemId" to gen.itemId, "name" to name))
             events.broadcast("queue", mapOf("queue" to queue.values.toList()))
             startNextBuild()
+            persistBuildState()
         }
         return name
     }
@@ -1211,6 +1221,7 @@ class SlopEngine @Inject constructor(
         events.broadcast("queue", mapOf("queue" to queue.values.toList()))
         maybeDispatchPod(item.user?.login, "build", "the first slop queued")
         startNextBuild()
+        persistBuildState()
         return true
     }
 
@@ -1312,6 +1323,7 @@ class SlopEngine @Inject constructor(
             }
             else -> queue.remove(itemId)
         }
+        persistBuildState()
         return mapOf("ok" to true, "removed" to true)
     }
 
@@ -1392,6 +1404,71 @@ class SlopEngine @Inject constructor(
         generation?.lastActivity = now()
     }
 
+    // --- the build-state durability (see the init block) ---------------------
+
+    private fun buildState(): Map<String, Any?> {
+        fun item(q: QueueItem): Map<String, Any?> = mapOf(
+            "id" to q.id, "at" to q.at,
+            "user" to q.user?.let { mapOf("id" to it.id, "login" to it.login, "displayName" to it.displayName) },
+            "input" to q.input, "rewardId" to q.rewardId, "rewardTitle" to q.rewardTitle,
+            "rewardCost" to q.rewardCost, "redemptionId" to q.redemptionId, "synthetic" to q.synthetic,
+            "status" to q.status, "model" to q.model,
+            "target" to q.target?.let { mapOf("name" to it.name, "mode" to it.mode) },
+            "reason" to q.reason, "overrides" to q.overrides,
+        )
+        return mapOf(
+            "queue" to queue.values.map { item(it) },
+            "buildQueue" to buildQueue.toList(),
+            "generation" to generation?.let { g ->
+                mapOf("itemId" to g.itemId, "startedAt" to g.startedAt, "text" to g.text, "model" to g.model, "lastActivity" to g.lastActivity)
+            },
+            "history" to history.take(25).map { item(it) },
+        )
+    }
+
+    private fun persistBuildState() {
+        try { config.setRawState("buildState", buildState()) } catch (e: Throwable) { log.warn("the build-state persist failed: {}", e.toString()) }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun rehydrateBuildState() {
+        try {
+            val s = config.rawState("buildState") as? Map<String, Any?> ?: return
+            fun item(m: Map<String, Any?>): QueueItem = QueueItem(
+                id = m["id"]?.toString() ?: "", at = (m["at"] as? Number)?.toLong() ?: 0L,
+                user = (m["user"] as? Map<String, Any?>)?.let {
+                    Participant(id = it["id"]?.toString(), login = it["login"]?.toString() ?: "", displayName = it["displayName"]?.toString())
+                },
+                input = m["input"]?.toString() ?: "", rewardId = m["rewardId"]?.toString(),
+                rewardTitle = m["rewardTitle"]?.toString(), rewardCost = (m["rewardCost"] as? Number)?.toLong() ?: 0L,
+                redemptionId = m["redemptionId"]?.toString(), synthetic = m["synthetic"] == true,
+                status = m["status"]?.toString() ?: "pending", model = m["model"]?.toString() ?: "",
+                target = (m["target"] as? Map<String, Any?>)?.let { QueueItem.Target(name = it["name"]?.toString() ?: "", mode = it["mode"]?.toString() ?: "") },
+                reason = m["reason"]?.toString(), overrides = m["overrides"] as? Map<String, Any?>,
+            )
+            for (q in (s["queue"] as? List<Map<String, Any?>>) ?: emptyList()) { val it = item(q); if (it.id.isNotEmpty()) queue[it.id] = it }
+            for (id in (s["buildQueue"] as? List<Any>) ?: emptyList()) buildQueue.addLast(id.toString())
+            for (m in ((s["history"] as? List<Map<String, Any?>>) ?: emptyList()).asReversed()) { val it = item(m); if (it.id.isNotEmpty()) history.addLast(it) }
+            (s["generation"] as? Map<String, Any?>)?.let { g ->
+                val id = g["itemId"]?.toString()
+                val item = queue[id]
+                if (id != null && item != null && item.status == "generating") {
+                    // The agent's session died with the old process: the slot
+                    // reopens with a FULL idle window — the pod's driver
+                    // re-takes the brief via builds.next and a fresh agent
+                    // rebuilds it. The user's charge survives the reload.
+                    generation = Generation(itemId = id, startedAt = (g["startedAt"] as? Number)?.toLong() ?: now(),
+                        text = g["text"]?.toString(), model = g["model"]?.toString())
+                }
+            }
+            if (queue.isNotEmpty() || generation != null) {
+                log.info("the build state rehydrated: {} queued, {} build-queued, generation={}", queue.size, buildQueue.size, generation?.itemId)
+            }
+        } catch (e: Throwable) {
+            log.warn("the build-state rehydration failed: {}", e.toString())
+        }
+    }
+
     /** The agent reports a build failure: the slot frees, the item fails visibly. */
     fun failGeneration(reason: String?): Boolean {        val gen = generation ?: return false
         val item = queue[gen.itemId]
@@ -1417,6 +1494,7 @@ class SlopEngine @Inject constructor(
         events.broadcast("note", mapOf("text" to ("build failed: " + (reason ?: "agent failure"))))
         events.broadcast("queue", mapOf("queue" to queue.values.toList()))
         startNextBuild()
+        persistBuildState()
         return true
     }
 
