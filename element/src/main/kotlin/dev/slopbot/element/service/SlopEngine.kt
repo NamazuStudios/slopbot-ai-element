@@ -215,6 +215,22 @@ class SlopEngine @Inject constructor(
     val seenUsers = FirstEverTracker()
     val floodCap = FloodCap(this::now)
 
+    // The boot registry load — the store is the authority. loadRegistry()
+    // previously had NO CALLER: a fresh element process served an EMPTY
+    // registry until a new create happened in-process, so every deploy
+    // blanked the dashboard's gallery (seen live — the registry showed one
+    // slop, the one created post-boot, while the DB held 21). The init sits
+    // AFTER every property register() touches (registered, sourceCache,
+    // cooldowns — Kotlin's declaration order).
+    init {
+        try {
+            loadRegistry()
+            log.info("the registry loaded at boot: {} slops", registered.size)
+        } catch (e: Throwable) {
+            log.warn("the boot registry load failed: {}", e.toString())
+        }
+    }
+
     // --- registration ------------------------------------------------------------
 
     /**
