@@ -664,8 +664,16 @@
   function liveEntries() {
     if (!SNAPSHOT) return null;
     const reg = SNAPSHOT.registered || [];
+    // The tenancy filter — CASE-INSENSITIVE: Twitch logins are (the stored
+    // attribution is lowercased, the session's ME.name/displayName carry
+    // their original casing — a case-sensitive includes() filtered out
+    // even the user's OWN slops, blanking the gallery after the placeholders
+    // painted; seen live).
+    const same = (a, b) => String(a ?? '').toLowerCase() === String(b ?? '').toLowerCase();
     const mine = (ME && !ME.superuser)
-      ? reg.filter((e) => !e.streamer || [e.streamer.login, e.streamer.displayName].includes(ME.name) || [e.streamer.login, e.streamer.displayName].includes(ME.displayName))
+      ? reg.filter((e) => !e.streamer
+        || same(e.streamer.login, ME.name) || same(e.streamer.displayName, ME.name)
+        || same(e.streamer.login, ME.displayName) || same(e.streamer.displayName, ME.displayName))
       : reg;
     return mine.map((e) => ({
       name: e.name,

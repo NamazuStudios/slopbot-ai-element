@@ -190,6 +190,11 @@ class AdminResource {
                 Response.status(404).entity(mapOf("error" to (e.message ?: "not found"))).build(),
             )
         }
+        // The registry entry must reflect the reassignment immediately: the
+        // dashboard's tenancy filter keys on the ENTRY's streamer, and the
+        // in-memory registry kept the stale attribution (seen live — the
+        // reassign updated the DB but the tenant's gallery stayed empty).
+        try { engine.register(updated) } catch (e: Exception) { /* the registry refresh is best-effort */ }
         return Response.ok(
             mapOf(
                 "ok" to true,
