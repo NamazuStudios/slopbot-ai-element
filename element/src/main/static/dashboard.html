@@ -737,7 +737,7 @@
       el.innerHTML = `<div class="slop-inner"><h4>${s.title}</h4><div class="by">by ${s.by} · ${s.plays} plays${s.buildSeconds ? ` · built in ${s.buildSeconds}s` : ''}</div>
         <div class="row"><span class="pill ${disabled ? 'disabled' : s.stateKind}${pillClickable ? ' clickable' : ''}"${pillClickable ? ` data-pill="${s.name}" title="open the preview pane"` : ''}>${disabled ? 'disabled' : s.state}</span>${s.nsfw ? '<span class="pill rejected">nsfw</span>' : ''}
           <span style="display:flex; gap:.4rem;">
-            <button class="btn ghost" style="padding:.3rem .6rem" data-play="${s.short}" title="play now">▶</button>
+            ${s.stateKind === 'ready' ? `<button class="btn ghost" style="padding:.3rem .6rem" data-play="${s.short}" title="play now">▶</button>` : ''}
             <button class="btn ghost" style="padding:.3rem .6rem" data-gear="${s.name}" title="Preview + triggers">⚙</button>
             <button class="btn ghost" style="padding:.3rem .6rem" data-del="${s.name}" title="delete">🗑</button>
           </span></div></div>

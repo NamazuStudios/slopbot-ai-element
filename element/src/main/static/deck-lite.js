@@ -41,10 +41,16 @@ function renderRegistry(entries) {
   for (const e of entries) {
     const d = document.createElement('div');
     d.className = 'item';
+    // The play control shows ONLY for Ready slops (the 2026-12-07 ruling:
+    // not here, not in the deck, unless the slop is Ready) — pending,
+    // rejected and suspended entries get none.
+    const ready = !e.pending && !e.suspended && (e.moderation || 'APPROVED') !== 'REJECTED';
     d.innerHTML = `
       <div class="t"><b>${esc(e.title || short(e))}</b><span>by ${esc(e.author || 'unknown')} · ${esc(e.name)}</span></div>
+      ${e.pending ? '<span class="st pill pending">pending</span>' : ''}
+      ${!e.pending && e.moderation === 'REJECTED' ? '<span class="st pill rejected">rejected</span>' : ''}
       ${e.suspended ? '<span class="st pill rejected">suspended</span>' : ''}
-      <div class="act"><button data-play="${esc(short(e))}">Play</button></div>`;
+      <div class="act">${ready ? `<button data-play="${esc(short(e))}">Play</button>` : ''}</div>`;
     list.appendChild(d);
   }
 }
