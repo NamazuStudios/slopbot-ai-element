@@ -737,8 +737,6 @@
       el.innerHTML = `<div class="slop-inner"><h4>${s.title}</h4><div class="by">by ${s.by} · ${s.plays} plays${s.buildSeconds ? ` · built in ${s.buildSeconds}s` : ''}</div>
         <div class="row"><span class="pill ${disabled ? 'disabled' : s.stateKind}${pillClickable ? ' clickable' : ''}"${pillClickable ? ` data-pill="${s.name}" title="open the preview pane"` : ''}>${disabled ? 'disabled' : s.state}</span>${s.nsfw ? '<span class="pill rejected">nsfw</span>' : ''}
           <span style="display:flex; gap:.4rem;">
-            ${s.stateKind === 'pending' ? `<button class="btn ghost" style="padding:.3rem .6rem" data-approve="${s.name}" title="approve — it can air">✓</button><button class="btn ghost" style="padding:.3rem .6rem" data-reject="${s.name}" title="reject — stays out of plays">✕</button>` : ''}
-            ${rejected ? `<button class="btn ghost" style="padding:.3rem .6rem" data-approve="${s.name}" title="re-approve — it can air again">✓</button>` : ''}
             <button class="btn ghost" style="padding:.3rem .6rem" data-play="${s.short}" title="play now">▶</button>
             <button class="btn ghost" style="padding:.3rem .6rem" data-gear="${s.name}" title="Preview + triggers">⚙</button>
             <button class="btn ghost" style="padding:.3rem .6rem" data-del="${s.name}" title="delete">🗑</button>
@@ -1039,20 +1037,6 @@
     }
     const pill = e.target.closest('[data-pill]');
     if (pill) { openSlopSettings(pill.dataset.pill); return; }
-    const approve = e.target.closest('[data-approve]');
-    if (approve) {
-      SLOP.api(`/slop/api/slop/pending/approve/${encodeURIComponent(approve.dataset.approve)}`, { method: 'POST' })
-        .then(() => { SLOP.toast('Approved — it can air.'); return loadSnapshot(); })
-        .catch((e) => SLOP.toast('Approve failed: ' + e.message, true));
-      return;
-    }
-    const reject = e.target.closest('[data-reject]');
-    if (reject) {
-      SLOP.api(`/slop/api/slop/pending/reject/${encodeURIComponent(reject.dataset.reject)}`, { method: 'POST', body: {} })
-        .then(() => { SLOP.toast('Rejected — glassed, re-approvable.'); return loadSnapshot(); })
-        .catch((e) => SLOP.toast('Reject failed: ' + e.message, true));
-      return;
-    }
     const play = e.target.closest('[data-play]');
     if (play) {
       SLOP.api(`/slop/api/slop/play/${encodeURIComponent(play.dataset.play)}`, { body: { via: 'dashboard' } })
