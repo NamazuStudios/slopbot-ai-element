@@ -68,7 +68,7 @@
 
   /* the NSFW glass over blurred cards */
   .slop-card { position: relative; }
-  .slop-card.nsfw .slop-inner { filter: blur(7px); pointer-events: none; }
+  .slop-card.nsfw .slop-inner, .slop-card.is-rejected .slop-inner { filter: blur(7px); pointer-events: none; }
   .slop-card .glass {
     position: absolute; inset: 0; z-index: 2;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3rem;
@@ -312,6 +312,10 @@
   .spt-save-hint.show { display: block; }
   .slop-card.is-disabled { opacity: .55; }
   .pill.disabled { background: rgba(154, 163, 208, .15); color: var(--muted); }
+  /* the status pill is a preview-pane affordance for pending/rejected slops
+     (the 2026-12-07 ruling: click the pill → the pane with the verdict) */
+  .pill.clickable { cursor: pointer; text-decoration: underline dotted; text-underline-offset: .2em; }
+  .pill.clickable:hover { color: #fff; }
 </style>
 </head>
 <body>
@@ -680,9 +684,12 @@
       title: e.title || e.name,
       by: e.author || 'anonymous',
       // The status vocabulary (the designer's ruling): PENDING renders as
-      // "Pending Approval", everything serving renders as "Ready".
-      state: e.pending ? 'Pending Approval' : 'Ready',
-      stateKind: e.pending ? 'pending' : (e.suspended ? 'suspended' : 'ready'),
+      // "Pending Approval", everything serving renders as "Ready" — and a
+      // REJECTED slop (retained, glassed, re-approvable — the 2026-12-07
+      // ruling) renders as "Rejected".
+      state: e.pending ? 'Pending Approval' : (e.moderation === 'REJECTED' ? 'Rejected' : 'Ready'),
+      stateKind: e.pending ? 'pending' : (e.moderation === 'REJECTED' ? 'rejected' : (e.suspended ? 'suspended' : 'ready')),
+      rejected: e.moderation === 'REJECTED',
       plays: e.playCount ?? 0,
       added: Math.round((e.createdAt ?? 0) / 1000) || 0,
       enabled: !e.suspended,
@@ -720,16 +727,23 @@
     for (const s of items) {
       const el = document.createElement('div');
       const disabled = s.enabled === false;
+      const rejected = Boolean(s.rejected);
       const blurred = s.nsfw && !showNsfw && !revealed.has(s.name);
-      el.className = 'card slop-card' + (disabled ? ' is-disabled' : '') + (blurred ? ' nsfw' : '');
+      const glassed = rejected && !revealed.has(s.name);
+      // the status pill opens the preview pane for pending/rejected slops
+      // (the 2026-12-07 ruling: the pill is the moderation affordance)
+      const pillClickable = s.stateKind === 'pending' || rejected;
+      el.className = 'card slop-card' + (disabled ? ' is-disabled' : '') + (blurred ? ' nsfw' : '') + (glassed ? ' is-rejected' : '');
       el.innerHTML = `<div class="slop-inner"><h4>${s.title}</h4><div class="by">by ${s.by} · ${s.plays} plays${s.buildSeconds ? ` · built in ${s.buildSeconds}s` : ''}</div>
-        <div class="row"><span class="pill ${disabled ? 'disabled' : s.stateKind}">${disabled ? 'disabled' : s.state}</span>${s.nsfw ? '<span class="pill rejected">nsfw</span>' : ''}
+        <div class="row"><span class="pill ${disabled ? 'disabled' : s.stateKind}${pillClickable ? ' clickable' : ''}"${pillClickable ? ` data-pill="${s.name}" title="open the preview pane"` : ''}>${disabled ? 'disabled' : s.state}</span>${s.nsfw ? '<span class="pill rejected">nsfw</span>' : ''}
           <span style="display:flex; gap:.4rem;">
             ${s.stateKind === 'pending' ? `<button class="btn ghost" style="padding:.3rem .6rem" data-approve="${s.name}" title="approve — it can air">✓</button><button class="btn ghost" style="padding:.3rem .6rem" data-reject="${s.name}" title="reject — stays out of plays">✕</button>` : ''}
+            ${rejected ? `<button class="btn ghost" style="padding:.3rem .6rem" data-approve="${s.name}" title="re-approve — it can air again">✓</button>` : ''}
             <button class="btn ghost" style="padding:.3rem .6rem" data-play="${s.short}" title="play now">▶</button>
             <button class="btn ghost" style="padding:.3rem .6rem" data-gear="${s.name}" title="Preview + triggers">⚙</button>
             <button class="btn ghost" style="padding:.3rem .6rem" data-del="${s.name}" title="delete">🗑</button>
           </span></div></div>
+        ${glassed ? `<div class="glass" data-title="${s.name}"><span class="tag">✕ Rejected</span><em>click to reveal · re-approvable</em></div>` : ''}
         ${blurred ? `<div class="glass" data-title="${s.name}"><span class="tag">🔒 NSFW</span><em>click to reveal</em></div>` : ''}`;
       grid.appendChild(el);
     }
@@ -1023,6 +1037,8 @@
       glass._t = setTimeout(renderSlops, 3000);
       return;
     }
+    const pill = e.target.closest('[data-pill]');
+    if (pill) { openSlopSettings(pill.dataset.pill); return; }
     const approve = e.target.closest('[data-approve]');
     if (approve) {
       SLOP.api(`/slop/api/slop/pending/approve/${encodeURIComponent(approve.dataset.approve)}`, { method: 'POST' })
@@ -1032,8 +1048,8 @@
     }
     const reject = e.target.closest('[data-reject]');
     if (reject) {
-      SLOP.api(`/slop/api/slop/pending/reject/${encodeURIComponent(reject.dataset.reject)}`, { method: 'POST' })
-        .then(() => { SLOP.toast('Rejected — it stays out of plays.'); return loadSnapshot(); })
+      SLOP.api(`/slop/api/slop/pending/reject/${encodeURIComponent(reject.dataset.reject)}`, { method: 'POST', body: {} })
+        .then(() => { SLOP.toast('Rejected — glassed, re-approvable.'); return loadSnapshot(); })
         .catch((e) => SLOP.toast('Reject failed: ' + e.message, true));
       return;
     }
@@ -1054,7 +1070,7 @@
         window.slopSureReset(del);
         if (SNAPSHOT) {
           SLOP.api(`/slop/api/slop/delete/${encodeURIComponent(del.dataset.del)}`, { method: 'POST' })
-            .then(() => SLOP.toast('Deleted.'))
+            .then(() => SLOP.toast('Deleted — hidden, copy retained.'))
             .catch((e) => SLOP.toast('Delete failed: ' + e.message, true));
         } else {
           const i = PLACEHOLDER_SLOPS.findIndex((s) => s.name === del.dataset.del);
@@ -1237,6 +1253,7 @@
     // through the name-scoped pending routes.
     const queueItem = (SNAPSHOT?.queue ?? []).find((q) => q.slopName === name && q.status === 'complete');
     const pending = Boolean(slop.stateKind === 'pending' || slop.pending || queueItem);
+    const rejected = Boolean(slop.rejected || slop.stateKind === 'rejected');
 
     const backdrop = document.createElement('div');
     backdrop.className = 'confirm-backdrop';
@@ -1245,7 +1262,11 @@
         <div class="spt-head">
           <h4>${title} — preview &amp; triggers</h4>
           <span style="display:flex; gap:.5rem; align-items:center;">
-            ${pending ? `<button class="btn" style="padding:.3rem .9rem" data-modal-accept>Accept</button><button class="btn ghost" style="padding:.3rem .9rem" data-modal-decline>Reject</button>` : ''}
+            ${pending ? `<input class="set-input" data-reject-reason placeholder="reject reason (optional)" style="max-width:150px; padding:.25rem .5rem; font-size:.8rem" spellcheck="false">
+              <button class="btn" style="padding:.3rem .9rem" data-modal-accept>Accept</button>
+              <button class="btn ghost" style="padding:.3rem .9rem" data-modal-decline>Reject</button>
+              <button class="btn ghost" style="padding:.3rem .9rem; border-color:#ff5c7a; color:#ff5c7a" data-modal-reject-delete title="reject, then hide it — the copy is retained">Reject And Delete</button>` : ''}
+            ${(!pending && rejected) ? `<button class="btn" style="padding:.3rem .9rem" data-modal-reapprove title="a rejected slop can be re-approved later">Re-approve</button>` : ''}
             <button class="x" data-x="close" title="close">✕</button>
           </span>
         </div>
@@ -1429,9 +1450,15 @@
     modal.querySelector('.play')?.addEventListener('click', () => bootPreview());
     if (loaded) bootPreview(); // auto-start: the pane opens with the slop in motion
 
-    // The review buttons (pending slops only — the designer's ruling).
+    // The review buttons (pending slops only — the designer's ruling; the
+    // 2026-12-07 revision: Reject RETAINS the slop (glassed, re-approvable),
+    // Reject And Delete also hides it — the copy is retained server-side).
     const acceptBtn = modal.querySelector('[data-modal-accept]');
     const declineBtn = modal.querySelector('[data-modal-decline]');
+    const rejectDeleteBtn = modal.querySelector('[data-modal-reject-delete]');
+    const reapproveBtn = modal.querySelector('[data-modal-reapprove]');
+    const reasonInput = modal.querySelector('[data-reject-reason]');
+    const rejectBody = () => ({ reason: (reasonInput?.value || '').trim() || undefined });
     const reviewDone = () => { previewMount?.stop(); previewMount = null; backdrop.remove(); loadSnapshot(); };
     acceptBtn?.addEventListener('click', async () => {
       acceptBtn.disabled = true;
@@ -1446,10 +1473,27 @@
       declineBtn.disabled = true;
       try {
         if (queueItem) await SLOP.api(`/slop/api/slop/queue/${encodeURIComponent(queueItem.id)}/decline`, { method: 'POST' });
-        else await SLOP.api(`/slop/api/slop/pending/reject/${encodeURIComponent(name)}`, { method: 'POST' });
-        SLOP.toast('Rejected.');
+        await SLOP.api(`/slop/api/slop/pending/reject/${encodeURIComponent(name)}`, { method: 'POST', body: rejectBody() });
+        SLOP.toast('Rejected — glassed, re-approvable.');
         reviewDone();
       } catch (e) { SLOP.toast('Reject failed: ' + e.message, true); declineBtn.disabled = false; }
+    });
+    rejectDeleteBtn?.addEventListener('click', async () => {
+      rejectDeleteBtn.disabled = true;
+      try {
+        if (queueItem) await SLOP.api(`/slop/api/slop/queue/${encodeURIComponent(queueItem.id)}/decline`, { method: 'POST' });
+        await SLOP.api(`/slop/api/slop/pending/reject/${encodeURIComponent(name)}`, { method: 'POST', body: { ...rejectBody(), delete: true } });
+        SLOP.toast('Rejected and deleted — hidden, copy retained.');
+        reviewDone();
+      } catch (e) { SLOP.toast('Reject-and-delete failed: ' + e.message, true); rejectDeleteBtn.disabled = false; }
+    });
+    reapproveBtn?.addEventListener('click', async () => {
+      reapproveBtn.disabled = true;
+      try {
+        await SLOP.api(`/slop/api/slop/pending/approve/${encodeURIComponent(name)}`, { method: 'POST' });
+        SLOP.toast('Re-approved — it can air.');
+        reviewDone();
+      } catch (e) { SLOP.toast('Re-approve failed: ' + e.message, true); reapproveBtn.disabled = false; }
     });
 
     // The trigger test: each declared trigger row gains a ▶ that remounts

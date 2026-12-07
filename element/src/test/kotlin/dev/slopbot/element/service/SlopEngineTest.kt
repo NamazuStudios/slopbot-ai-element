@@ -14,6 +14,7 @@ import dev.slopbot.element.engine.TriggerEngine
 import dev.slopbot.element.engine.validSlopSource
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.util.concurrent.CopyOnWriteArrayList
@@ -317,14 +318,33 @@ class SlopEngineTest {
         val plays = h.engine.snapshotMap()["plays"] as Map<String, Any?>
         assertEquals(created, (plays["current"] as CurrentPlay).name)
 
-        // Rejection deletes the slop entirely.
+        // Rejection RETAINS the slop (the 2026-12-07 ruling): the moderation
+        // flips to REJECTED — glassed, out of plays, re-approvable — and the
+        // record stays in the store. Reject-and-delete additionally hides it
+        // (the soft delete — the copy is retained).
         val second = h.engine.createSlop(
             code = validSlopSource(title = "Doom Loop", author = "TestViewer"),
             creator = null,
             streamerLogin = "savorysailor",
         )
         assertTrue(h.engine.rejectPending(second))
-        assertEquals(null, h.dao.findByName(second))
+        val rejectedDoc = h.dao.findByName(second)!!
+        assertEquals(dev.slopbot.element.model.Slop.MODERATION_REJECTED, rejectedDoc.moderation)
+        assertFalse(rejectedDoc.hidden)
+        assertFalse(h.engine.play(second, "slop"))
+        assertTrue(h.engine.approvePending(second))
+        assertEquals(dev.slopbot.element.model.Slop.MODERATION_APPROVED, h.dao.findByName(second)!!.moderation)
+
+        val third = h.engine.createSlop(
+            code = validSlopSource(title = "Void Loop", author = "TestViewer"),
+            creator = null,
+            streamerLogin = "savorysailor",
+        )
+        assertTrue(h.engine.rejectAndDelete(third))
+        val hiddenDoc = h.dao.findByName(third)!!
+        assertTrue(hiddenDoc.hidden, "deleted slops are hidden, never erased")
+        assertEquals(dev.slopbot.element.model.Slop.MODERATION_REJECTED, hiddenDoc.moderation)
+        assertNull(h.engine.registryEntry(third))
     }
 
     @Test

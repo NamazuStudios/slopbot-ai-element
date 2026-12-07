@@ -62,6 +62,7 @@ class InMemorySlopDao : SlopDao {
         patch.contentRemarks?.let { slop.contentRemarks = it.toMutableList(); touched = true }
         patch.owner?.let { slop.streamer = it; touched = true }
         patch.creator?.let { slop.creator = it; touched = true }
+        patch.hidden?.let { slop.hidden = it; touched = true }
         return if (touched) slop else null
     }
 

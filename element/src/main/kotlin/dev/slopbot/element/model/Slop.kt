@@ -45,6 +45,11 @@ class Slop {
     /** The designer's NSFW flag — NSFW slops render glassed in the UI. */
     var nsfw: Boolean = false
 
+    /** The soft-delete flag (the designer's 2026-12-07 ruling): a deleted
+     *  slop is HIDDEN from users — never erased. The record and its source
+     *  are retained; the registry and every user-facing surface skip it. */
+    var hidden: Boolean = false
+
     var triggers: MutableList<Trigger> = mutableListOf()
 
     var cooldownSeconds: Int = 0

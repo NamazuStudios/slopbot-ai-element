@@ -28,6 +28,8 @@ data class SlopPatch(
     val creator: Participant? = null,
     /** The build's cost/metrics (admin-only — the driver's builds.metrics report). */
     val metrics: BuildMetrics? = null,
+    /** The soft-delete flag (the 2026-12-07 ruling): hidden, retained. */
+    val hidden: Boolean? = null,
 )
 
 /**
