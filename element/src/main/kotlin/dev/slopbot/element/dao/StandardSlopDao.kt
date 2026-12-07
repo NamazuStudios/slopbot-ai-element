@@ -98,6 +98,7 @@ class StandardSlopDao @Inject constructor(
         patch.owner?.let { slop.streamer = it; touched = true }
         patch.creator?.let { slop.creator = it; touched = true }
         patch.metrics?.let { slop.buildMetrics = it; touched = true }
+        patch.hidden?.let { slop.hidden = it; touched = true }
         if (!touched) return null
         datastore.save(slop)
         return slop

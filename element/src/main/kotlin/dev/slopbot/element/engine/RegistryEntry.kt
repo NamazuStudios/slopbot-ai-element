@@ -25,6 +25,9 @@ data class RegistryEntry(
     var cooldownUntil: Long = 0,
     var slopCommand: Boolean = true,
     var pending: Boolean = false,
+    /** The moderation state riding the entry (the 2026-12-07 ruling):
+     *  REJECTED slops stay in the registry — glassed, re-approvable. */
+    var moderation: String = "APPROVED",
     var creator: Participant? = null,
     var streamer: Participant? = null,
     var createdAt: Long? = null,

@@ -398,7 +398,7 @@ class SlopResource {
     fun jwksSlop(): Response = Response.ok(oidcIdentity.jwks()).build()
 
     @POST
-    @Path("/pending/{name}/approve")
+    @Path("/pending/approve/{name}")
     fun pendingApprove(@PathParam("name") name: String, @Context request: jakarta.servlet.http.HttpServletRequest): Response {
         auth.requireStreamerOrSuperuser(request)
         return Response.ok(mapOf("ok" to engine.approvePending(name))).build()
@@ -453,10 +453,21 @@ class SlopResource {
     }
 
     @POST
-    @Path("/pending/{name}/reject")
-    fun pendingReject(@PathParam("name") name: String, @Context request: jakarta.servlet.http.HttpServletRequest): Response {
+    @Path("/pending/reject/{name}")
+    @Consumes(MediaType.APPLICATION_JSON)
+    fun pendingReject(
+        @PathParam("name") name: String,
+        body: Map<String, Any?>?,
+        @Context request: jakarta.servlet.http.HttpServletRequest,
+    ): Response {
         auth.requireStreamerOrSuperuser(request)
-        return Response.ok(mapOf("ok" to engine.rejectPending(name))).build()
+        // The 2026-12-07 ruling: Reject RETAINS the slop (glassed, re-approvable),
+        // the optional reason is recorded in the slop's remarks; {"delete": true}
+        // rejects AND soft-deletes (hidden, copy retained).
+        val reason = body?.get("reason")?.toString()
+        val andDelete = body?.get("delete") == true
+        val ok = if (andDelete) engine.rejectAndDelete(name, reason) else engine.rejectPending(name, reason)
+        return Response.ok(mapOf("ok" to ok)).build()
     }
 
     @POST

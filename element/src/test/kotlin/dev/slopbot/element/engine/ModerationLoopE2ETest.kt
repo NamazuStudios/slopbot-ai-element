@@ -6,6 +6,7 @@ import dev.slopbot.element.dao.SlopHistoryDao
 import dev.slopbot.element.model.Participant
 import dev.slopbot.element.service.SlopEngine
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -79,11 +80,22 @@ class ModerationLoopE2ETest {
         val entry = engine.registryEntry(name)!!
         assertTrue(entry.pending)
 
-        // 5. the streamer's verdict: reject keeps it out of plays, approve frees it
-        assertTrue(engine.rejectPending(name))
+        // 5. the streamer's verdict: reject RETAINS the slop (the 2026-12-07
+        // ruling) — it stays in the registry glassed, out of plays, and is
+        // re-approvable later.
+        assertTrue(engine.rejectPending(name, "not my vibe"))
         val rejected = engine.registryEntry(name)
-        // rejected docs leave the registry entirely
-        assertNull(rejected)
+        assertNotNull(rejected)
+        assertEquals(dev.slopbot.element.model.Slop.MODERATION_REJECTED, rejected!!.moderation)
+        assertFalse(rejected.pending)
+        // the reason is recorded in the slop's content remarks
+        val doc = dao.findByName(name)!!
+        assertTrue(doc.contentRemarks.any { it.text.contains("not my vibe") })
+        // the rejected slop stays out of plays
+        assertFalse(engine.play(name, "slop"))
+        // ...and re-approval frees it again
+        assertTrue(engine.approvePending(name))
+        assertEquals(dev.slopbot.element.model.Slop.MODERATION_APPROVED, engine.registryEntry(name)!!.moderation)
     }
 
     @Test

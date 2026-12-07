@@ -257,6 +257,7 @@ class SlopEngine @Inject constructor(
             cooldownUntil = cooldowns.of(doc.name).until,
             slopCommand = doc.slopCommand,
             pending = doc.moderation == Slop.MODERATION_PENDING,
+            moderation = doc.moderation,
             creator = doc.creator,
             streamer = doc.streamer,
             createdAt = doc.timestamp,
@@ -269,11 +270,13 @@ class SlopEngine @Inject constructor(
         return entry
     }
 
-    /** Boot-time load — the store is the authority (`loadRegistry`). */
+    /** Boot-time load — the store is the authority (`loadRegistry`).
+     *  REJECTED slops stay in the registry (the 2026-12-07 ruling: glassed,
+     *  re-approvable); hidden (soft-deleted) slops stay out of every
+     *  user-facing surface — the record is retained, never erased. */
     fun loadRegistry() {
         for (doc in slopDao.list()) {
-            // Rejected / suspended moderation records stay out of the registry.
-            if (doc.moderation == Slop.MODERATION_REJECTED) continue
+            if (doc.hidden) continue
             register(doc)
         }
         events.broadcast("registry", mapOf("registered" to registered.values.toList()))
@@ -482,6 +485,17 @@ class SlopEngine @Inject constructor(
         slopDao.bumpPlay(name) // play statistics ride in the record (ticket 03)
         if (entry.suspended) {
             events.broadcast("note", mapOf("text" to "${entry.title} is suspended by the streamer"))
+            return false
+        }
+        // The moderation gates (the 2026-12-07 ruling): REJECTED slops stay
+        // out of plays (glassed in the library, re-approvable); PENDING
+        // slops haven't been cleared to air either.
+        if (entry.moderation == Slop.MODERATION_REJECTED) {
+            events.broadcast("note", mapOf("text" to "${entry.title} is rejected — re-approve it to air"))
+            return false
+        }
+        if (entry.pending) {
+            events.broadcast("note", mapOf("text" to "${entry.title} is awaiting approval"))
             return false
         }
         if (chained) {
@@ -710,36 +724,68 @@ class SlopEngine @Inject constructor(
         return true
     }
 
-    /** The operator's verdict: approve airs it (confetti + play). */
+    /** The operator's verdict: approve airs it (confetti + play). A REJECTED
+     *  slop can be re-approved later (the 2026-12-07 ruling: rejection is a
+     *  reversible state, not a deletion). */
     fun approvePending(name: String): Boolean {
         val entry = registered[name] ?: return false
-        if (!entry.pending) return false
+        if (!entry.pending && entry.moderation != Slop.MODERATION_REJECTED) return false
         entry.pending = false
-        slopDao.update(name, SlopPatch(pending = false))
+        entry.moderation = Slop.MODERATION_APPROVED
+        slopDao.update(name, SlopPatch(pending = false, moderation = Slop.MODERATION_APPROVED))
         events.broadcast("registry", mapOf("registered" to registered.values.toList()))
         events.broadcast("complete", mapOf("name" to name, "title" to entry.title, "author" to entry.author))
         play(name, "slop")
         return true
     }
 
-    /** Rejection deletes the slop entirely. */
-    fun rejectPending(name: String): Boolean {
+    /**
+     * Rejection RETAINS the slop (the 2026-12-07 ruling): the moderation
+     * becomes REJECTED — the queue entry vanishes, the slop stays in the
+     * registry glassed, re-approvable later. The optional reason is
+     * recorded in the slop's content remarks. NO deletion happens here.
+     */
+    fun rejectPending(name: String, reason: String? = null): Boolean {
         val entry = registered[name] ?: return false
-        if (!entry.pending) return false
-        deleteSlop(name)
-        events.broadcast("note", mapOf("text" to "${entry.title} rejected"))
+        if (!entry.pending && entry.moderation != Slop.MODERATION_REJECTED) return false
+        entry.pending = false
+        entry.moderation = Slop.MODERATION_REJECTED
+        val doc = slopDao.update(name, SlopPatch(pending = false, moderation = Slop.MODERATION_REJECTED))
+        if (!reason.isNullOrBlank() && doc != null) {
+            try {
+                doc.contentRemarks = (doc.contentRemarks ?: mutableListOf()).toMutableList().apply {
+                    add(Remark(text = "rejected: $reason", kind = Remark.KIND_CONTENT, timestamp = System.currentTimeMillis()))
+                }
+                slopDao.update(name, SlopPatch(contentRemarks = doc.contentRemarks))
+            } catch (_: Exception) { /* the reason is best-effort */ }
+        }
+        events.broadcast("registry", mapOf("registered" to registered.values.toList()))
+        events.broadcast("note", mapOf("text" to "${entry.title} rejected — glassed, re-approvable"))
         return true
     }
 
-    /** Delete a registered slop entirely — record, source, own assets, settings. */
+    /** Reject and delete: REJECTED **and** hidden (soft-deleted — the record
+     *  and source are retained per the ruling; the user never sees it again). */
+    fun rejectAndDelete(name: String, reason: String? = null): Boolean {
+        val rejected = rejectPending(name, reason)
+        if (rejected) deleteSlop(name)
+        return rejected
+    }
+
+    /**
+     * Delete a registered slop — the SOFT delete (the 2026-12-07 ruling):
+     * the slop is hidden from the users, but we retain the copy (record +
+     * source + assets stay in the store). It leaves the live registry; the
+     * boot load skips hidden records. Nothing is destroyed.
+     */
     fun deleteSlop(name: String): Boolean {
         val entry = registered[name] ?: return false
         registered.remove(name)
         sourceCache.remove(name)
         cooldowns.remove(name)
-        slopDao.delete(name)
+        slopDao.update(name, SlopPatch(hidden = true))
         events.broadcast("registry", mapOf("registered" to registered.values.toList()))
-        events.broadcast("note", mapOf("text" to "${entry.title} deleted"))
+        events.broadcast("note", mapOf("text" to "${entry.title} deleted — hidden, copy retained"))
         return true
     }
 
@@ -1176,10 +1222,7 @@ class SlopEngine @Inject constructor(
         // Deleting skips the agent entirely — the review was the point.
         if (item.target?.mode == "delete") {
             val name = item.target!!.name
-            registered.remove(name)
-            sourceCache.remove(name)
-            cooldowns.remove(name)
-            slopDao.delete(name)
+            deleteSlop(name) // the soft delete — hidden, copy retained
             item.status = QueueStatus.COMPLETE
             queue.remove(id)
             history.addFirst(item)
@@ -1549,8 +1592,9 @@ class SlopEngine @Inject constructor(
      * The completed build's review, given directly on the workshop (the
      * designer's ruling: the queue permits moderation; the entry vanishes
      * only now). Accept → the slop approves (and plays, per the deck's
-     * approval semantic); Decline → the slop rejects (deleted). Both move
-     * the queue item to history.
+     * approval semantic); Decline → the slop rejects (RETAINED — glassed,
+     * re-approvable, per the 2026-12-07 ruling). Both move the queue item
+     * to history.
      */
     fun acceptBuild(id: String): Boolean {
         val item = queue[id] ?: return false
