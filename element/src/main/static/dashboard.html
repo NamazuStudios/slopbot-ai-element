@@ -262,7 +262,6 @@
   .spt-verdicts .btn { padding: .35rem 1rem; }
   .spt-verdicts .btn:disabled { opacity: .4; cursor: default; }
   .spt-verdicts .btn.danger { border-color: #ff5c7a; color: #ff5c7a; }
-  .spt-verdicts .sure-ask b { color: #fff; cursor: pointer; }
   .spt-cols { display: grid; grid-template-columns: 2fr 1fr; gap: 1.1rem; align-items: start; }
   @media (max-width: 900px) { .spt-cols { grid-template-columns: 1fr; } }
   .spt-left, .spt-right { min-width: 0; }
@@ -1056,23 +1055,17 @@
     const glass = e.target.closest('.glass');
     if (glass) {
       // the quick inline "sure?" — no modal. First click asks (auto-reverts
-      // after a moment); yes reveals this card; no or re-click reverts.
-      const yes = e.target.closest('[data-yes]');
-      const no = e.target.closest('[data-no]');
-      if (yes) {
+      // after ~2s). The confirmation standard: first click asks "sure?", the
+      // second click reveals this card.
+      if (glass.classList.contains('asking')) {
         clearTimeout(glass._t);
         window.__nsfwRevealed.add(glass.dataset.title);
         renderSlops();
         return;
       }
-      if (no || glass.classList.contains('asking')) {
-        clearTimeout(glass._t);
-        renderSlops();
-        return;
-      }
       glass.classList.add('asking');
-      glass.innerHTML = '<span class="tag">sure?</span><span class="ask"><b data-yes>yes</b><b data-no>no</b></span>';
-      glass._t = setTimeout(renderSlops, 3000);
+      glass.innerHTML = '<span class="tag">sure?</span><em>click again to reveal</em>';
+      glass._t = setTimeout(renderSlops, 2000);
       return;
     }
     const pill = e.target.closest('[data-pill]');
@@ -1088,9 +1081,8 @@
     if (gear) { openSlopSettings(gear.dataset.gear); return; }
     const del = e.target.closest('[data-del]');
     if (del) {
-      const yes = e.target.closest('[data-yes]');
-      const no = e.target.closest('[data-no]');
-      if (yes) {
+      // the confirmation standard: first click → "sure?", second click → delete
+      if (del.dataset.asking === '1') {
         window.slopSureReset(del);
         if (SNAPSHOT) {
           SLOP.api(`/slop/api/slop/delete/${encodeURIComponent(del.dataset.del)}`, { method: 'POST' })
@@ -1103,7 +1095,6 @@
         }
         return;
       }
-      if (no || del.dataset.asking === '1') { window.slopSureReset(del); return; }
       window.slopSure(del);
     }
   });
@@ -1540,17 +1531,12 @@
            <div class="row-info"><span class="k">plays</span><span>${fresh.playCount ?? 0}</span></div>`;
       }
     };
-    const sureAct = (btn, fn) => btn.addEventListener('click', (e) => {
+    const sureAct = (btn, fn) => btn.addEventListener('click', () => {
       if (btn.disabled) return;
-      // a click inside the morphed state answers the question
-      const yes = e.target.closest?.('[data-yes]');
-      const no = e.target.closest?.('[data-no]');
-      if (btn.dataset.asking === '1') {
-        if (no) window.slopSureReset(btn);
-        else if (yes) { window.slopSureReset(btn); fn(); }
-        return;
-      }
-      window.slopSure(btn, 4000);
+      // The slopbot confirmation standard: first click → "sure?", second
+      // click → the action; reverts on its own after 2s of quiet.
+      if (btn.dataset.asking === '1') { window.slopSureReset(btn); fn(); return; }
+      window.slopSure(btn);
     });
     sureAct(acceptBtn, async () => {
       try {
