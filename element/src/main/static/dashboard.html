@@ -1060,9 +1060,17 @@
     const cpOn = Boolean(c.rewardId || (c.redeemTitle && c.redeemTitle !== 'Make It Slop'));
     document.getElementById('cp-toggle').classList.toggle('on', cpOn);
     if (c.redeemTitle) document.getElementById('cp-reward').value = c.redeemTitle;
-    if (c.streamerCam) {
-      cam.x = c.streamerCam.x; cam.y = c.streamerCam.y; cam.w = c.streamerCam.w; cam.h = c.streamerCam.h;
-      renderCam();
+    // The camera rect: NEVER reset it mid-drag (the 10s poll used to
+    // reassign cam while the pointer was down — the rect teleported), and
+    // skip the re-render when the stored rect matches the current one (the
+    // poll's pointless repaints read as jumping).
+    if (c.streamerCam && !drag) {
+      const same = cam.x === c.streamerCam.x && cam.y === c.streamerCam.y
+        && cam.w === c.streamerCam.w && cam.h === c.streamerCam.h;
+      if (!same) {
+        cam.x = c.streamerCam.x; cam.y = c.streamerCam.y; cam.w = c.streamerCam.w; cam.h = c.streamerCam.h;
+        renderCam();
+      }
     }
     syncCmdFields();
   }
@@ -2293,6 +2301,11 @@
   const saveCam = async () => {
     try {
       await SLOP.api('/slop/api/slop/config', { body: { streamerCam: { x: cam.x, y: cam.y, w: cam.w, h: cam.h } } });
+      // Reflect the saved rect in the LOCAL snapshot immediately: the next
+      // poll's fillSettings restores from SNAPSHOT, and a stale snapshot
+      // snapped the rect back to its old position while the save was
+      // still in flight (the async race behind "it doesn't save").
+      if (SNAPSHOT?.config) SNAPSHOT.config.streamerCam = { x: cam.x, y: cam.y, w: cam.w, h: cam.h };
       SLOP.toast('Camera frame saved.');
     } catch (e) { SLOP.toast('Camera frame save failed: ' + e.message, true); }
   };
