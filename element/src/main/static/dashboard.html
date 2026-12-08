@@ -478,7 +478,7 @@
             </div>
             <div class="nested">
               <label class="f">Additional moderation instructions</label>
-              <textarea id="custom-rules" placeholder="e.g. no alcohol references, keep rivalries friendly"></textarea>
+              <textarea id="build-rules" placeholder="e.g. no alcohol references, keep rivalries friendly"></textarea>
               <div class="hint">Passes directly into the moderation prompt — this build only.</div>
             </div>
           </div>
@@ -502,7 +502,7 @@
           </div>
           <div class="set-body">
             <label class="f">Agent notes</label>
-            <textarea id="agent-notes" placeholder="e.g. lean into late-night chat in-jokes; never use the rainbow palette"></textarea>
+            <textarea id="build-notes" placeholder="e.g. lean into late-night chat in-jokes; never use the rainbow palette"></textarea>
           </div>
         </div>
 
@@ -614,7 +614,7 @@
         </div>
         <div class="set-body" id="mod-advanced">
           <label class="f">Additional moderation instructions</label>
-          <textarea placeholder="e.g. no alcohol references, keep rivalries friendly"></textarea>
+          <textarea id="settings-custom-rules" placeholder="e.g. no alcohol references, keep rivalries friendly"></textarea>
           <div class="hint">These pass directly into the moderation prompt — the agent's instructions for how to judge builds.</div>
         </div>
       </div>
@@ -626,7 +626,7 @@
         </div>
         <div class="set-body" id="agent-instructions">
           <label class="f">Agent instructions</label>
-          <textarea placeholder="e.g. lean into late-night chat in-jokes; never use the rainbow palette"></textarea>
+          <textarea id="settings-agent-notes" placeholder="e.g. lean into late-night chat in-jokes; never use the rainbow palette"></textarea>
         </div>
       </div>
 
@@ -830,6 +830,7 @@
     renderSlops();
     renderBuildQueue();
     fillSettings();
+    syncWorkshopDefaults();
   }
 
   // The generator pod indicator (the designer's ruling): green Ready when
@@ -988,6 +989,44 @@
     const buildSel = document.getElementById('build-model');
     if (buildSel) { buildSel.innerHTML = opts; buildSel.value = sel.value; }
   }
+
+  // The workshop's per-build overrides MIRROR the user's saved settings (the
+  // 2026-12-08 ruling): the "when off" labels state what actually applies,
+  // and the override controls PRE-SELECT the settings' values — so enabling
+  // an override starts from the user's current configuration, not a stale
+  // hardcoded default.
+  const MOD_DISPLAY = { kid: 'Kid Friendly', teen: 'Teen', adult: 'Adult', anything: 'Anything Goes' };
+  function syncWorkshopDefaults() {
+    const c = SNAPSHOT?.config;
+    if (!c) return;
+    const cards = [...document.querySelectorAll('#pane-workshop .ov-card')];
+    if (cards.length < 4) return;
+    const setOff = (card, text) => {
+      const lab = card.querySelector('.ov-state');
+      if (!lab) return;
+      lab.dataset.off = text;
+      if (!card.classList.contains('expanded')) lab.textContent = text;
+    };
+    // 1. the moderation level: the settings' tier names the effective contract
+    const level = MOD_DISPLAY[c.moderationLevel] ? c.moderationLevel : 'teen';
+    setOff(cards[0], `Using "${MOD_DISPLAY[level]}" when off`);
+    const modSel = cards[0].querySelector('.set-body > select');
+    if (modSel) modSel.value = level;
+    // 2. the model: the settings' defaultModel (qualified label)
+    const model = (c.defaultModel || c.model || 'hyper/deepseek').toString();
+    const modelLabel = model.includes('/') ? model.replace('/', ' / ') : `hyper / ${model}`;
+    setOff(cards[1], `Using "${modelLabel}" when off`);
+    // 3. the agent notes: the saved agentInstructions ride every brief anyway
+    setOff(cards[2], c.agentInstructions ? 'Using your saved agent instructions when off' : 'Blank when off');
+    // 4. the max seconds: the settings' cap
+    const secs = c.maxSlopSeconds || 60;
+    setOff(cards[3], `Using ${secs}s when off`);
+    const secInput = cards[3].querySelector('.set-body input');
+    if (secInput) secInput.value = secs;
+    // the per-build moderation notes pre-select the settings' custom rules
+    const rulesBox = document.getElementById('build-rules');
+    if (rulesBox && rulesBox.value === '') rulesBox.value = c.customRules || '';
+  }
   function fillSettings() {
     const c = SNAPSHOT?.config;
     if (!c) return;
@@ -1000,8 +1039,8 @@
       document.getElementById('mod-level').value = c.moderationLevel;
       document.getElementById('mod-note').textContent = MOD_NOTES[c.moderationLevel] || '';
     }
-    if (c.customRules != null) document.getElementById('custom-rules').value = c.customRules;
-    if (c.agentInstructions != null) document.getElementById('agent-notes').value = c.agentInstructions;
+    if (c.customRules != null) document.getElementById('settings-custom-rules').value = c.customRules;
+    if (c.agentInstructions != null) document.getElementById('settings-agent-notes').value = c.agentInstructions;
     if (c.maxSlopSeconds) document.getElementById('max-seconds').value = c.maxSlopSeconds;
     if (c.maxQueueDepth) document.getElementById('queue-depth').value = c.maxQueueDepth;
     document.getElementById('announce-toggle').classList.toggle('on', c.announce !== false);
@@ -1023,9 +1062,11 @@
       genWho: document.getElementById('gen-who').value,
       playWho: document.getElementById('play-who').value,
       moderationLevel: document.getElementById('mod-level').value,
-      customRules: document.getElementById('custom-rules').value,
-      agentInstructions: document.getElementById('agent-notes').value,
-      model: document.getElementById('model-select').value,
+      customRules: document.getElementById('settings-custom-rules').value,
+      agentInstructions: document.getElementById('settings-agent-notes').value,
+      // The engine reads defaultModel (the fast-models ruling: the legacy
+      // `model` key is NOT consulted) — the save must write the live key.
+      defaultModel: document.getElementById('model-select').value,
       maxSlopSeconds: Number(document.getElementById('max-seconds').value) || 60,
       maxQueueDepth: Number(document.getElementById('queue-depth').value) || 10,
       announce: document.getElementById('announce-toggle').classList.contains('on'),
