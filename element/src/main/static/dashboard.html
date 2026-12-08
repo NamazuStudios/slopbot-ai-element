@@ -322,8 +322,9 @@
   .spt-row .spt-line2 .toggle.on::after { left: 19px; }
   .spt-row .rm { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: .95rem; padding: .15rem .45rem; border-radius: 6px; flex: none; }
   .spt-row .rm:hover { color: #ff5c7a; background: rgba(255, 59, 92, .12); }
-  .spt-add { display: flex; gap: .5rem; margin-bottom: .8rem; }
+  .spt-add { display: flex; gap: .5rem; margin-top: auto; padding-top: .6rem; }
   .spt-add select { flex: 1; }
+  .spt-add button[data-add] { flex: none; min-width: 2.2rem; font-size: 1.05rem; font-weight: 700; }
   .spt-test input { width: 100%; }
   .spt-test .lbl { color: var(--muted); font-size: .78rem; margin-bottom: .3rem; }
   .spt-test { margin: .8rem 0 .4rem; }
@@ -351,6 +352,18 @@
   .spt-enabled { margin: .8rem 0 .5rem; }
   .spt-row .spt-edit { display: none; }
   .spt-row.open .spt-edit { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; margin-top: .45rem; width: 100%; border-top: 1px solid var(--line); padding-top: .45rem; }
+  /* the http post key: full width, sensitive (password-masked) with the
+     reveal eyeball embedded at the field's right edge (the 2026-12-08
+     ruling); copy + rotate right-aligned below */
+  .spt-row .spt-edit .key-wrap { position: relative; width: 100%; }
+  .spt-row .spt-edit .key-wrap input { width: 100%; padding-right: 2.4rem; }
+  .spt-row .spt-edit .key-wrap .key-eye {
+    position: absolute; right: .45rem; top: 50%; transform: translateY(-50%);
+    border: 0; background: transparent; color: var(--muted); cursor: pointer;
+    font-size: .95rem; padding: .2rem .3rem; border-radius: 6px;
+  }
+  .spt-row .spt-edit .key-wrap .key-eye:hover { color: #fff; background: rgba(255,255,255,.08); }
+  .spt-row .spt-edit .key-actions { display: flex; justify-content: flex-end; gap: .4rem; width: 100%; }
   .spt-row .spt-edit select { width: auto; min-width: 118px; }
   .spt-row .spt-edit input[data-patterns] { flex: 1; min-width: 160px; }
   .spt-row .spt-edit .spt-kv { display: inline-flex; align-items: center; gap: .45rem; color: var(--muted); font-size: .8rem; }
@@ -1153,7 +1166,7 @@
     ['firstchat', 'first-time chatter'], ['follow', 'follow'], ['firstfollow', 'first-time follower'],
     ['sub', 'new sub'], ['resub', 'resub'], ['subgift', 'sub gift'],
     ['raid', 'raid'], ['redemption', 'redemption'],
-    ['http', 'HTTP — POST trigger (other bots)'],
+    ['http', 'http post'],
   ];
   const WHO_LABELS = { anyone: 'anyone', vips: 'VIPs', mods: 'mods+streamer', broadcaster: 'streamer only' };
   // `playslop` is the !{playback command} trigger — every slop carries one,
@@ -1197,7 +1210,7 @@
       return on && on.length ? tierText(t) : 'any tier';
     }
     if (t.type === 'redemption') return t.reward ? `reward: "${t.reward}"` : '⚠ reward name required';
-    if (t.type === 'http') return 'POST /slop/api/trigger with the slop\'s key — other bots, hotkeys, stream decks';
+    if (t.type === 'http') return '';
     return 'any time';
   };
   const tierText = (t) => {
@@ -1427,7 +1440,7 @@
               <select class="set-input" data-add-type>
                 ${TRIGGER_TYPES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}
               </select>
-              <button class="btn ghost" data-add>Add trigger</button>
+              <button class="btn ghost" data-add title="add a trigger">+</button>
             </div>
             <!-- The button row lives INSIDE the right column (it saves the
                  triggers) but pins to the BOTTOM of the row — level with the
@@ -1563,17 +1576,24 @@
               paintRowMeta(row, t);
             });
           } else if (t.type === 'http') {
-            // The HTTP trigger key ('HTTP Trigger Key' design): read-only
-            // display + copy + rotate. The key mints server-side when the
-            // triggers are SAVED — a freshly added http trigger shows the
-            // placeholder until then. This editor is the only pane surface
-            // the key ever rides (the triggers read is manage-gated).
-            edit.innerHTML = `<label class="spt-kv">key
-                <input class="set-input" data-http-key readonly value="${slopTriggerKey || ''}" placeholder="mints when the triggers are saved" spellcheck="false">
-              </label>
-              <button class="btn ghost" data-key-copy title="copy the key">copy</button>
-              <button class="btn ghost" data-key-rotate title="generate a fresh key — the old one stops working immediately">rotate</button>`;
+            // The http post trigger's key ('HTTP Trigger Key' design): a
+            // SENSITIVE field — password-masked with an explicit reveal (the
+            // embedded eyeball), full row width; copy + rotate right-aligned
+            // below. The key mints server-side when the triggers are SAVED.
+            edit.innerHTML = `<div class="key-wrap">
+                <input class="set-input" type="password" data-http-key readonly value="${slopTriggerKey || ''}" placeholder="mints when the triggers are saved" spellcheck="false" autocomplete="off">
+                <button type="button" class="key-eye" data-key-eye title="reveal the key">👁</button>
+              </div>
+              <div class="key-actions">
+                <button class="btn ghost" data-key-copy title="copy the key">copy</button>
+                <button class="btn ghost" data-key-rotate title="generate a fresh key — the old one stops working immediately">rotate</button>
+              </div>`;
             const keyInput = edit.querySelector('[data-http-key]');
+            edit.querySelector('[data-key-eye]')?.addEventListener('click', () => {
+              const revealed = keyInput.type === 'text';
+              keyInput.type = revealed ? 'password' : 'text';
+              edit.querySelector('[data-key-eye]').textContent = revealed ? '👁' : '🔒';
+            });
             edit.querySelector('[data-key-copy]')?.addEventListener('click', () => {
               if (!keyInput.value) { SLOP.toast('No key yet — save the triggers first.'); return; }
               navigator.clipboard?.writeText(keyInput.value)
