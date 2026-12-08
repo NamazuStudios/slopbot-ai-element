@@ -750,14 +750,22 @@ class SlopEngine @Inject constructor(
         )
     }
 
-    /** The original build prompt for a slop — the captured metadata value,
-     *  falling back to the persisted build history (older slops built before
-     *  the capture landed). */
+    /** The original build prompt for a slop, in order of preference: the
+     *  captured metadata value (builds since the capture landed), the
+     *  persisted build history (the queue item's input), or — for the older
+     *  slops that predate both — the brief embedded in the first
+     *  AGENT_BUILD remark ("(prompt: …; tier: …)"), which the MCP build flow
+     *  has recorded from the start. */
     fun promptFor(name: String): String? {
-        registered[name]?.let { entry ->
-            slopDao.findByName(name)?.metadata?.prompt?.let { return it }
-        }
-        return history.firstOrNull { it.slopName == name }?.input
+        registered[name] ?: return null
+        val doc = slopDao.findByName(name) ?: return null
+        doc.metadata.prompt?.let { return it }
+        history.firstOrNull { it.slopName == name }?.input?.let { return it }
+        val firstBuild = doc.agentRemarks.firstOrNull { it.kind == Remark.KIND_AGENT_BUILD } ?: return null
+        val briefRemark = Regex("\\(prompt: (.*?); tier").find(firstBuild.text)
+            ?: Regex("Build prompt: '(.*)'").find(firstBuild.text)
+            ?: return null
+        return briefRemark.groupValues.getOrNull(1)?.trim()?.ifEmpty { null }
     }
 
     /**
@@ -930,6 +938,9 @@ class SlopEngine @Inject constructor(
         // The ORIGINAL build prompt — captured from the live generation brief
         // (the streamer's authored input that produced this slop).
         doc.metadata.prompt = generation?.text
+        // The NSFW self-judgment (the 2026-12-08 ruling): the generating agent
+        // declares meta.nsfw — the engine sets the record's flag at creation.
+        doc.nsfw = meta.nsfw ?: false
         doc.agentRemarks = agentRemarks.toMutableList()
         doc.contentRemarks = contentRemarks.toMutableList()
         val saved = slopDao.put(doc, code, tags = emptyList(), streamerLogin = streamerLogin)
@@ -999,6 +1010,10 @@ class SlopEngine @Inject constructor(
         doc.metadata.author = meta.author
         doc.metadata.controls = meta.controls
         doc.metadata.moderationLevel = meta.moderationLevel ?: config.currentTier()
+        // The NSFW re-judgment (the 2026-12-08 ruling): a regenerated source's
+        // meta.nsfw updates the record's flag; an absent declaration leaves
+        // the streamer's existing setting untouched.
+        if (meta.nsfw != null) doc.nsfw = meta.nsfw
         if (agentRemarks.isNotEmpty()) doc.agentRemarks = agentRemarks.toMutableList()
         if (contentRemarks.isNotEmpty()) doc.contentRemarks = contentRemarks.toMutableList()
         doc.moderation = Slop.MODERATION_PENDING

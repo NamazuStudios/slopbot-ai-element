@@ -116,9 +116,10 @@ object TriggerEngine {
                 // JS: typeof event.text !== 'string' — an absent text fails.
                 val text = event.text
                 if (text == null) return false
-                // A firstchat trigger only fires on a user's first-ever message; its
-                // patterns are optional — empty means "any first line".
-                if (trigger.type == "firstchat" && !event.first) return false
+                // A firstchat trigger fires on a viewer's FIRST-EVER message,
+                // UNCONDITIONALLY (the 2026-12-08 ruling: no patterns, no
+                // who-gating — a first-time chatter is a first-time chatter).
+                if (trigger.type == "firstchat") return event.first
                 val who = trigger.who ?: "anyone"
                 if (who == "mods" && !event.mod) return false
                 if (who == "broadcaster" && !event.broadcaster) return false

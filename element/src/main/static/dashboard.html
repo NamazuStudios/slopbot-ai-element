@@ -251,13 +251,15 @@
     padding: 1.1rem 1.2rem;
     box-shadow: 0 24px 60px rgba(0, 0, 0, .5);
   }
-  .spt-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: .8rem; }
+  .spt-head { display: grid; grid-template-columns: 2fr 1fr auto; gap: 1.1rem; align-items: center; margin-bottom: .8rem; }
   .spt-head h4 { margin: 0; font-size: 1.02rem; display: flex; align-items: center; gap: .5rem; min-width: 0; }
   .spt-head h4 .ttl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .spt-head h4 .pencil { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: .85rem; padding: .15rem .4rem; border-radius: 6px; flex: none; }
   .spt-head h4 .pencil:hover { color: #fff; background: rgba(255,255,255,.08); }
   .spt-head h4 input.set-input { max-width: 420px; }
-  .spt-head .trig-label { margin-left: auto; font-size: .95rem; font-weight: 700; color: #fff; padding-right: .3rem; }
+  /* the same 2fr/1fr split as the columns below: the label's LEFT edge lands
+     exactly on the trigger column's left edge (the 2026-12-08 ruling) */
+  .spt-head .trig-label { font-size: .95rem; font-weight: 700; color: #fff; text-align: left; }
   .spt-head .x { border: 0; background: transparent; color: var(--muted); font-size: 1.1rem; cursor: pointer; padding: .2rem .5rem; border-radius: 8px; }
   .spt-head .x:hover { color: #fff; background: rgba(255,255,255,.08); }
   .slop-modal .btn:disabled { opacity: .4; cursor: default; }
@@ -1199,7 +1201,7 @@
     if (t.type === 'playslop') return `makes this slop eligible for the !${(SNAPSHOT?.config?.playCommand) || document.getElementById('play-prefix').value.trim() || 'slop'} command`;
     if (t.type === 'chat' || t.type === 'firstchat') {
       const pats = (t.patterns || []).map((p) => `"${p}"`).join(', ') || 'no patterns';
-      return `${t.mode} · ${pats} · ${WHO_LABELS[t.who] || 'anyone'}`;
+      return t.type === 'firstchat' ? 'the viewer’s first chat message — unconditional' : `${t.mode} · ${pats} · ${WHO_LABELS[t.who] || 'anyone'}`;
     }
     if (t.type === 'raid') return `min ${t.minViewers ?? 0} viewers`;
     if (t.type === 'cheer') return `min ${t.minBits ?? 0} bits`;
@@ -1223,12 +1225,16 @@
   };
   const newTrigger = (type) => {
     const base = { id: 't' + Math.random().toString(36).slice(2, 8), type, enabled: true };
-    if (type === 'chat' || type === 'firstchat') return { ...base, mode: 'contains', patterns: ['pog'], who: 'anyone' };
+    if (type === 'chat') return { ...base, mode: 'contains', patterns: ['pog'], who: 'anyone' };
+    // firstchat carries NO conditions (the 2026-12-08 ruling): a first-time
+    // chatter is a first-time chatter — no patterns, no who-gating.
+    if (type === 'firstchat') return { ...base };
     if (type === 'raid') return { ...base, minViewers: 0 };
     if (type === 'resub') return { ...base, minMonths: 0, tiers: { 1: true, 2: true, 3: true } };
     if (type === 'subgift') return { ...base, tiers: { 1: true, 2: true, 3: true } };
     if (type === 'sub') return { ...base, tiers: { 1: true, 2: true, 3: true } };
     if (type === 'redemption') return { ...base, reward: '' };
+    if (type === 'http') return { ...base };
     return base;
   };
   // does the chat line trip this chat trigger? (the monolith's matcher,
@@ -1385,7 +1391,7 @@
           <button class="btn" data-verdict-accept${accepted ? ' disabled' : ''} title="${rejected ? 're-approve — it can air again' : 'approve — it can air'}">Accept</button>
           <button class="btn ghost" data-verdict-reject${rejected ? ' disabled' : ''} title="reject — glassed, out of plays, re-approvable">Reject</button>
           <button class="btn ghost danger" data-verdict-delete title="hide this slop — the copy is retained">Delete</button>
-          <button class="btn ghost" data-verdict-regenerate title="re-run the build from this slop's original prompt">Regenerate</button>
+          <button class="btn ghost" data-verdict-regenerate${promptText ? '' : ' disabled'} title="${promptText ? "re-run the build from this slop's original prompt" : 'no recorded prompt — regeneration needs the original prompt'}">Regenerate</button>
         </div>
         <div class="spt-cols">
           <div class="spt-left">
@@ -1535,7 +1541,7 @@
           det.closest('.spt-row').querySelectorAll('.spt-edit').forEach((n) => n.remove());
           const edit = document.createElement('div');
           edit.className = 'spt-edit';
-          if (t.type === 'chat' || t.type === 'firstchat') {
+          if (t.type === 'chat') {
             edit.innerHTML = `
               <select class="set-input" data-mode>${CHAT_MODES.map(([v, l]) => `<option value="${v}"${t.mode === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
               <input class="set-input" data-patterns value="${(t.patterns || []).join(', ')}" placeholder='chat line — comma separated' spellcheck="false">
