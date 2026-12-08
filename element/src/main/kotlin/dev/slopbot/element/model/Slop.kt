@@ -76,6 +76,14 @@ class Slop {
      * user sees only [BuildMetrics.totalSeconds] via the registry entry. */
     var buildMetrics: BuildMetrics? = null
 
+    /** The HTTP trigger's secret key (the 'HTTP Trigger Key' design): a
+     *  server-minted token (24 random bytes, base64url) that both identifies
+     *  and plays this slop via POST /trigger. NEVER exposed on open surfaces
+     *  (the snapshot, the SSE registry broadcast, the bundle) — only the
+     *  manage-gated trigger routes return it. Null until an http trigger is
+     *  saved; retired when the last http trigger goes. */
+    var triggerKey: String? = null
+
     companion object {
         const val MODERATION_PENDING = "PENDING"
         const val MODERATION_APPROVED = "APPROVED"

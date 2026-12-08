@@ -14,4 +14,8 @@ class Metadata(
     var controls: String? = null,
     var moderationLevel: String? = null,
     var originalFilename: String? = null,
+    /** The ORIGINAL build prompt (the streamer's authored input that produced
+     *  this slop) — captured at creation from the live build brief. Displayed
+     *  in the pane's informational readout; never a secret. */
+    var prompt: String? = null,
 )

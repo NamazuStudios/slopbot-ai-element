@@ -113,6 +113,7 @@ class SlopApplication : Application() {
         AdminResource::class.java,
         SlopAssetAdminResource::class.java,
         McpResource::class.java,
+        TriggerResource::class.java,
 
         // Exposes the default security rules for the API (the builtin Elements
         // auth system via the attribute above).

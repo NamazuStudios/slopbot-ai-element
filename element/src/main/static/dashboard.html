@@ -258,6 +258,7 @@
   .spt-head .x { border: 0; background: transparent; color: var(--muted); font-size: 1.1rem; cursor: pointer; padding: .2rem .5rem; border-radius: 8px; }
   .spt-head .x:hover { color: #fff; background: rgba(255,255,255,.08); }
   .slop-modal .btn:disabled { opacity: .4; cursor: default; }
+  .slop-modal .btn.dirty-btn { background: rgba(255, 0, 153, .22); border-color: var(--pink); color: #fff; }
   /* the verdict row: TOP, above the canvas, LEFT-aligned (the 2026-12-08
      ruling) — Accept / Reject / Delete, each Sure?-confirmed */
   .spt-verdicts { display: flex; gap: .5rem; align-items: center; margin-bottom: .8rem; }
@@ -290,7 +291,10 @@
   .spt-stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
   .spt-row .tst { border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: .1rem .4rem; border-radius: 6px; font-size: .8rem; flex: none; }
   .spt-row .tst:hover { color: #fff; background: rgba(255,255,255,.08); }
-  .spt-list { display: flex; flex-direction: column; gap: .4rem; margin: .8rem 0 .5rem; }
+  .spt-list { display: flex; flex-direction: column; gap: .4rem; margin: .6rem 0 .5rem; max-height: 46vh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; padding-right: .2rem; }
+  .spt-list::-webkit-scrollbar { width: 8px; }
+  .spt-list::-webkit-scrollbar-track { background: transparent; }
+  .spt-list::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
   /* The 2026-12-08 ruling: each trigger row is TWO lines when collapsed —
      line 1 the type label, line 2 the essential controls (test, enable,
      remove) — expanding reveals the detail editors below. */
@@ -309,7 +313,9 @@
   .spt-row .spt-line2 .det { flex: 1; min-width: 0; }
   .spt-row .spt-line2 .det span { color: var(--muted); font-size: .76rem; }
   .spt-row .spt-line2 .det span.warn { color: var(--warn); }
-  .spt-row .spt-line2 label.en { display: inline-flex; align-items: center; gap: .35rem; color: var(--muted); font-size: .78rem; cursor: pointer; }
+  .spt-row .spt-line2 .toggle { width: 36px; height: 20px; flex: none; }
+  .spt-row .spt-line2 .toggle::after { width: 14px; height: 14px; top: 3px; left: 3px; }
+  .spt-row .spt-line2 .toggle.on::after { left: 19px; }
   .spt-row .rm { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: .95rem; padding: .15rem .45rem; border-radius: 6px; flex: none; }
   .spt-row .rm:hover { color: #ff5c7a; background: rgba(255, 59, 92, .12); }
   .spt-add { display: flex; gap: .5rem; margin-bottom: .8rem; }
@@ -325,10 +331,14 @@
   .spt-right-head label.spt-cd input:disabled { opacity: .4; }
   /* the left column's informational readout (below NSFW — the 2026-12-08
      ruling): moderation level + the remarks record, read-only */
-  .spt-info { margin-top: .6rem; color: var(--muted); font-size: .78rem; line-height: 1.5; }
+  .spt-info { margin-top: .6rem; color: var(--muted); font-size: .78rem; line-height: 1.5; display: grid; grid-template-columns: minmax(160px, auto) 1fr; gap: .6rem; }
   .spt-info b { color: #fff; font-size: .78rem; }
   .spt-info .row-info { display: flex; gap: .4rem; align-items: baseline; }
-  .spt-info .row-info .k { min-width: 96px; color: var(--muted); }
+  .spt-info .row-info .k { min-width: 78px; color: var(--muted); }
+  .spt-info-box { border: 1px solid var(--line); border-radius: 10px; padding: .55rem .75rem; background: rgba(10, 15, 44, .35); min-width: 0; }
+  .spt-info-box .prompt-text { color: #fff; white-space: pre-wrap; word-break: break-word; max-height: 108px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; margin-top: .25rem; }
+  .spt-info-box .mulligan-line { color: var(--pink-soft, #ff7ac2); margin-top: .4rem; font-weight: 600; }
+  @media (max-width: 720px) { .spt-info { grid-template-columns: 1fr; } }
   .slop-modal .btns { display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1rem; }
 
   /* slop-enabled checkbox + the editable trigger rows */
@@ -1124,6 +1134,7 @@
     ['firstchat', 'first-time chatter'], ['follow', 'follow'], ['firstfollow', 'first-time follower'],
     ['sub', 'new sub'], ['resub', 'resub'], ['subgift', 'sub gift'],
     ['raid', 'raid'], ['redemption', 'redemption'],
+    ['http', 'HTTP — POST trigger (other bots)'],
   ];
   const WHO_LABELS = { anyone: 'anyone', vips: 'VIPs', mods: 'mods+streamer', broadcaster: 'streamer only' };
   // `playslop` is the !{playback command} trigger — every slop carries one,
@@ -1167,6 +1178,7 @@
       return on && on.length ? tierText(t) : 'any tier';
     }
     if (t.type === 'redemption') return t.reward ? `reward: "${t.reward}"` : '⚠ reward name required';
+    if (t.type === 'http') return 'POST /slop/api/trigger with the slop\'s key — other bots, hotkeys, stream decks';
     return 'any time';
   };
   const tierText = (t) => {
@@ -1270,7 +1282,10 @@
 
   // A one-shot slop ended: the final frame stays; a ↻ affordance returns so
   // the reviewer replays it (with the same trigger context they last used —
-  // the pane's testTrigger passes it through window.__lastPreviewTrigger).
+  // the modal registers its own bootPreview here: this function is
+  // top-level, so reaching the modal's closure directly was a ReferenceError
+  // — the reported 'replay has no effect').
+  let previewReplayFn = null;
   function showPreviewReplay(stage) {
     if (!stage?.isConnected || stage.querySelector('.play')) return;
     const b = document.createElement('button');
@@ -1279,8 +1294,7 @@
     b.innerHTML = '<span>↻</span>';
     b.addEventListener('click', (e) => {
       e.stopPropagation();
-      const t = window.__lastPreviewTrigger;
-      bootPreview(t === undefined ? undefined : t);
+      previewReplayFn?.(window.__lastPreviewTrigger ?? undefined);
     });
     stage.appendChild(b);
   }
@@ -1292,12 +1306,18 @@
     let cooldownSeconds = null;
     let slopCommand = true;
     let loaded = false;
+    let promptText = null;
+    let mulligan = null;
+    let slopTriggerKey = null;
     if (SNAPSHOT) {
       try {
         const api = await SLOP.api(`/slop/api/slop/triggers/${encodeURIComponent(name)}`);
         list = (api.triggers || []).map((t) => ({ ...t, tiers: t.tiers ? { ...t.tiers } : undefined }));
         cooldownSeconds = api.cooldownSeconds;
         slopCommand = api.slopCommand !== false;
+        promptText = api.prompt || null;
+        mulligan = api.mulligan || null;
+        slopTriggerKey = api.triggerKey || null;
         loaded = true;
       } catch (e) { SLOP.toast('Could not load triggers: ' + e.message, true); }
     } else {
@@ -1333,6 +1353,7 @@
           <button class="btn" data-verdict-accept${accepted ? ' disabled' : ''} title="${rejected ? 're-approve — it can air again' : 'approve — it can air'}">Accept</button>
           <button class="btn ghost" data-verdict-reject${rejected ? ' disabled' : ''} title="reject — glassed, out of plays, re-approvable">Reject</button>
           <button class="btn ghost danger" data-verdict-delete title="hide this slop — the copy is retained">Delete</button>
+          <button class="btn ghost" data-verdict-regenerate title="re-run the build from this slop's original prompt">Regenerate</button>
         </div>
         <div class="spt-cols">
           <div class="spt-left">
@@ -1356,11 +1377,22 @@
         </div>
             <!-- the informational readout (the 2026-12-08 ruling): below NSFW,
                  read-only -->
+            <!-- the informational readout (the 2026-12-08 rulings): two framed
+                 boxes — the stats on the left, the ORIGINAL PROMPT in full on
+                 the right, with the mulligan countdown when the free window
+                 is open (displayed at 2/3 of the real grace) -->
             <div class="spt-info">
-              <div class="row-info"><span class="k">moderation</span><span>${moderation.toLowerCase()}</span></div>
-              <div class="row-info"><span class="k">level</span><span>${regEntry.moderationLevel || '—'}</span></div>
-              <div class="row-info"><span class="k">built in</span><span>${regEntry.buildSeconds ? regEntry.buildSeconds + 's' : '—'}</span></div>
-              <div class="row-info"><span class="k">plays</span><span>${regEntry.playCount ?? 0}</span></div>
+              <div class="spt-info-box" data-stats>
+                <div class="row-info"><span class="k">moderation</span><span>${moderation.toLowerCase()}</span></div>
+                <div class="row-info"><span class="k">level</span><span>${regEntry.moderationLevel || '—'}</span></div>
+                <div class="row-info"><span class="k">build time</span><span>${regEntry.buildSeconds ? regEntry.buildSeconds + 's' : '—'}</span></div>
+                <div class="row-info"><span class="k">plays</span><span>${regEntry.playCount ?? 0}</span></div>
+              </div>
+              <div class="spt-info-box">
+                <b>prompt</b>
+                <div class="prompt-text">${promptText || '—'}</div>
+                ${mulligan?.free ? `<div class="mulligan-line" data-mulligan-countdown data-grace-remaining="${mulligan.graceRemainingMs ?? 0}">free regeneration available for ${Math.max(0, Math.floor((mulligan.graceRemainingMs ?? 0) * 2 / 3 / 1000))}s</div>` : ''}
+              </div>
             </div>
           </div>
           <div class="spt-right">
@@ -1382,7 +1414,7 @@
         </div>
         <div class="btns">
           <button class="btn ghost" data-x="cancel">Cancel</button>
-          <button class="btn" data-x="save" disabled title="enabled once something changes">Save</button>
+          <button class="btn" data-x="save">Close</button>
         </div>
       </div>`;
     document.body.appendChild(backdrop);
@@ -1401,13 +1433,19 @@
     cooldownBox?.addEventListener('input', () => { if (cooldownOn) cooldownSeconds = Math.max(0, Number(cooldownBox.value) || 0); });
     syncCd();
 
-    // Dirty tracking (the 2026-12-08 ruling): Save enables only after a
-    // change; Cancel goes through the Sure? standard when there are unsaved
-    // changes. The immediately-saving controls (the title pencil, the
-    // enabled/NSFW toggles, the test-chat box) never mark the pane dirty.
+    // Dirty tracking (the 2026-12-08 rulings): the primary button is
+    // state-aware — "Close" when everything is saved, flipping to "Save"
+    // the moment something changes (trigger edits, adds/removes, toggles,
+    // tiers, the cooldown). Cancel applies the Sure? standard when there are
+    // unsaved changes. The immediately-saving controls (the title pencil,
+    // the enabled/NSFW toggles, the test-chat box) never dirty the pane.
     let dirty = false;
     const saveBtn = modal.querySelector('[data-x="save"]');
-    const markDirty = () => { dirty = true; if (saveBtn) saveBtn.disabled = false; };
+    const markDirty = () => {
+      if (dirty) return;
+      dirty = true;
+      if (saveBtn) { saveBtn.textContent = 'Save'; saveBtn.classList.add('dirty-btn'); }
+    };
     const IMMEDIATE_SAVE = '[data-slop-enabled], [data-nsfw], [data-test], .spt-head input, [data-reject-reason]';
     modal.addEventListener('input', (e) => { if (!e.target.closest?.(IMMEDIATE_SAVE)) markDirty(); });
     modal.addEventListener('change', (e) => { if (!e.target.closest?.(IMMEDIATE_SAVE)) markDirty(); });
@@ -1432,7 +1470,7 @@
           </div>
           <div class="spt-line2">
             ${t.type !== 'playslop' ? '<button class="tst" title="test this trigger in the preview loop">▶</button>' : ''}
-            <label class="en"><input type="checkbox" class="spt-check chk-en" ${t.enabled ? 'checked' : ''}> on</label>
+            <button type="button" class="toggle${t.enabled ? ' on' : ''}" data-row-toggle title="enable/disable this trigger"></button>
             <div class="det"><span data-det></span></div>
             ${removable ? '<button class="rm" title="Remove this trigger">✕</button>' : ''}
           </div>`;
@@ -1443,16 +1481,21 @@
         });
         if (t.__open) row.classList.add('open');
         row.querySelector('.tst')?.addEventListener('click', () => testTrigger(t));
-        row.querySelector('.chk-en')?.addEventListener('change', (e) => {
-          t.enabled = e.target.checked;
+        row.querySelector('[data-row-toggle]')?.addEventListener('click', () => {
+          t.enabled = !t.enabled;
+          row.querySelector('[data-row-toggle]').classList.toggle('on', t.enabled);
           row.classList.toggle('off', !t.enabled);
           if (t.__onPlayslop) t.__onPlayslop();
+          markDirty();
         });
         const det = row.querySelector('[data-det]');
         function paintDetail() {
           det.textContent = trigDetail(t);
-          // type-specific editors under the detail line
-          det.parentElement.querySelectorAll('.spt-edit').forEach((n) => n.remove());
+          // type-specific editors under the detail line — the previous block
+          // is removed at the ROW scope (the append target): a stale
+          // parentElement-scoped query never found them, so the editors
+          // DOUBLED on every repaint (the reported bug).
+          det.closest('.spt-row').querySelectorAll('.spt-edit').forEach((n) => n.remove());
           const edit = document.createElement('div');
           edit.className = 'spt-edit';
           if (t.type === 'chat' || t.type === 'firstchat') {
@@ -1469,7 +1512,7 @@
             });
             edit.querySelector('[data-who]').addEventListener('change', (e) => { t.who = e.target.value; paintRowMeta(row, t); });
           } else if (t.type === 'raid') {
-            edit.innerHTML = `<label class="spt-kv">min viewers <input class="set-input num" data-raid-min type="number" min="0" value="${t.minViewers ?? 0}"></label>`;
+            edit.innerHTML = `<label class="spt-kv">min viewers <input class="set-input num" data-raid-min type="text" inputmode="numeric" pattern="[0-9]*" value="${t.minViewers ?? 0}"></label>`;
             edit.querySelector('[data-raid-min]').addEventListener('input', (e) => { t.minViewers = Math.max(0, Number(e.target.value) || 0); paintRowMeta(row, t); });
           } else if (t.type === 'subgift' || t.type === 'resub' || t.type === 'sub') {
             edit.innerHTML = [1, 2, 3].map((n) => `
@@ -1484,7 +1527,7 @@
             if (t.type === 'resub') {
               const months = document.createElement('label');
               months.className = 'spt-kv';
-              months.innerHTML = `min months <input class="set-input num" data-months type="number" min="0" value="${t.minMonths ?? 0}">`;
+              months.innerHTML = `min months <input class="set-input num" data-months type="text" inputmode="numeric" pattern="[0-9]*" value="${t.minMonths ?? 0}">`;
               months.querySelector('[data-months]').addEventListener('input', (e) => { t.minMonths = Math.max(0, Number(e.target.value) || 0); paintRowMeta(row, t); });
               edit.appendChild(months);
             }
@@ -1494,6 +1537,33 @@
               t.reward = e.target.value.trim();
               e.target.classList.toggle('err', !t.reward);
               paintRowMeta(row, t);
+            });
+          } else if (t.type === 'http') {
+            // The HTTP trigger key ('HTTP Trigger Key' design): read-only
+            // display + copy + rotate. The key mints server-side when the
+            // triggers are SAVED — a freshly added http trigger shows the
+            // placeholder until then. This editor is the only pane surface
+            // the key ever rides (the triggers read is manage-gated).
+            edit.innerHTML = `<label class="spt-kv">key
+                <input class="set-input" data-http-key readonly value="${slopTriggerKey || ''}" placeholder="mints when the triggers are saved" spellcheck="false">
+              </label>
+              <button class="btn ghost" data-key-copy title="copy the key">copy</button>
+              <button class="btn ghost" data-key-rotate title="generate a fresh key — the old one stops working immediately">rotate</button>`;
+            const keyInput = edit.querySelector('[data-http-key]');
+            edit.querySelector('[data-key-copy]')?.addEventListener('click', () => {
+              if (!keyInput.value) { SLOP.toast('No key yet — save the triggers first.'); return; }
+              navigator.clipboard?.writeText(keyInput.value)
+                .then(() => SLOP.toast('Key copied.'))
+                .catch(() => SLOP.toast('Copy failed — select the field manually.', true));
+            });
+            edit.querySelector('[data-key-rotate]')?.addEventListener('click', async () => {
+              if (!slopTriggerKey) { SLOP.toast('No key to rotate — save the triggers first.'); return; }
+              try {
+                const res = await SLOP.api(`/slop/api/slop/triggers/${encodeURIComponent(name)}/rotate-key`, { method: 'POST' });
+                slopTriggerKey = res.triggerKey;
+                keyInput.value = res.triggerKey;
+                SLOP.toast('Key rotated — the old one is dead.');
+              } catch (e) { SLOP.toast('Rotate failed: ' + e.message, true); }
             });
           }
           if (edit.childNodes.length) det.closest('.spt-row').appendChild(edit);
@@ -1590,6 +1660,7 @@
         await startPreviewMount(stageEl, triggerOverride);
       } catch (err) { SLOP.toast('Preview failed: ' + err.message, true); }
     };
+    previewReplayFn = bootPreview; // the ↻ affordance reaches this modal's boot
     modal.querySelector('.play')?.addEventListener('click', () => bootPreview());
     if (loaded) bootPreview(); // auto-start: the pane opens with the slop in motion
 
@@ -1612,13 +1683,14 @@
       SLOP.toast(msg);
       await loadSnapshot();
       refreshVerdictState();
-      // refresh the informational readout in place
+      // refresh the stats box in place (the prompt box is static)
       const fresh = (SNAPSHOT?.registered ?? []).find((r) => r.name === name);
-      if (fresh) {
-        modal.querySelector('.spt-info').innerHTML =
+      const stats = modal.querySelector('[data-stats]');
+      if (fresh && stats) {
+        stats.innerHTML =
           `<div class="row-info"><span class="k">moderation</span><span>${(fresh.moderation || 'APPROVED').toLowerCase()}</span></div>
            <div class="row-info"><span class="k">level</span><span>${fresh.moderationLevel || '—'}</span></div>
-           <div class="row-info"><span class="k">built in</span><span>${fresh.buildSeconds ? fresh.buildSeconds + 's' : '—'}</span></div>
+           <div class="row-info"><span class="k">build time</span><span>${fresh.buildSeconds ? fresh.buildSeconds + 's' : '—'}</span></div>
            <div class="row-info"><span class="k">plays</span><span>${fresh.playCount ?? 0}</span></div>`;
       }
     };
@@ -1654,6 +1726,43 @@
         SLOP.toast('Deleted — hidden, copy retained.');
       } catch (e) { SLOP.toast('Delete failed: ' + e.message, true); }
     });
+
+    // Regenerate (the 2026-12-08 ruling): re-run the build from the slop's
+    // ORIGINAL prompt — free within the mulligan grace window (up to 5),
+    // billed to the streamer's slop account beyond it. Sure?-confirmed.
+    const regenBtn = modal.querySelector('[data-verdict-regenerate]');
+    sureAct(regenBtn, async () => {
+      regenBtn.disabled = true;
+      try {
+        const res = await SLOP.api(`/slop/api/slop/regenerate/${encodeURIComponent(name)}`, { method: 'POST', body: {} });
+        if (res.ok) {
+          if (previewRestartTimer) { clearTimeout(previewRestartTimer); previewRestartTimer = null; }
+          previewMount?.stop(); previewMount = null;
+          previewReplayFn = null;
+          backdrop.remove();
+          await loadSnapshot();
+          SLOP.toast(res.billed
+            ? 'Regenerating — billed to the slop account.'
+            : `Regenerating — free mulligan (${res.mulligans ?? 1} of ${res.max ?? 5}).`);
+        } else {
+          SLOP.toast('Regenerate failed: ' + (res.error || 'unknown'), true);
+          regenBtn.disabled = false;
+        }
+      } catch (e) { SLOP.toast('Regenerate failed: ' + e.message, true); regenBtn.disabled = false; }
+    });
+
+    // The mulligan countdown: displayed at 2/3 of the REAL grace window
+    // (the ruling) — the advertised deadline deliberately under-promises.
+    const cdEl = modal.querySelector('[data-mulligan-countdown]');
+    if (cdEl) {
+      let remaining = Math.floor((Number(cdEl.dataset.graceRemaining) || 0) * 2 / 3 / 1000);
+      const tick = setInterval(() => {
+        remaining -= 1;
+        if (remaining <= 0 || !cdEl.isConnected) { clearInterval(tick); cdEl.remove(); return; }
+        cdEl.textContent = `free regeneration available for ${remaining}s`;
+      }, 1000);
+      cdEl.textContent = `free regeneration available for ${remaining}s`;
+    }
 
     // The title's pencil edit (the 2026-12-08 ruling): inline rename, saved
     // through the title patch route.
@@ -1732,6 +1841,7 @@
       }
       backdrop.remove();
       if (previewRestartTimer) { clearTimeout(previewRestartTimer); previewRestartTimer = null; }
+      previewReplayFn = null; // this modal's ↻ is gone with it
       previewMount?.stop(); // the preview loop dies with the modal
       previewMount = null;
       loadSnapshot();
@@ -1741,8 +1851,8 @@
       const b = e.target.closest('[data-x]');
       if (!b) return;
       if (b.dataset.x === 'save') {
-        if (!dirty) return; // nothing changed — nothing to save
-        done(true);
+        if (dirty) { done(true); return; }   // "Save" — persists and closes
+        done(false);                          // "Close" — everything is saved
         return;
       }
       if (b.dataset.x === 'cancel') {

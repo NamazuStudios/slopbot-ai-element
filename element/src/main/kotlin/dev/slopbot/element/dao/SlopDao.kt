@@ -68,6 +68,10 @@ interface SlopDao {
     /** The partial write-through (`store.updateSlop`). */
     fun update(name: String, patch: SlopPatch): Slop?
 
+    /** Sets or retires the HTTP trigger's secret key (null retires). The key
+     *  lives on the record but never rides a patch — dedicated writes only. */
+    fun setTriggerKey(name: String, key: String?): Boolean
+
     /** `$inc` play statistics (`store.bumpPlay`). */
     fun bumpPlay(name: String): Boolean
 

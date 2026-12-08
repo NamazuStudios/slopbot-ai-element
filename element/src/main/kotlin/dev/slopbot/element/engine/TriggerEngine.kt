@@ -23,7 +23,7 @@ object TriggerEngine {
 
     val TRIGGER_TYPES = listOf(
         "chat", "firstchat", "follow", "firstfollow", "sub", "resub",
-        "subgift", "raid", "cheer", "redemption",
+        "subgift", "raid", "cheer", "redemption", "http",
     )
     val CHAT_MODES = listOf("exact", "contains", "starts", "ends", "word", "wildcard", "regex")
     val CHAT_WHO = listOf("anyone", "mods", "broadcaster")
@@ -183,6 +183,10 @@ object TriggerEngine {
         if (raw !is Map<*, *>) return null
         val type = raw["type"] as? String
         if (type == null || !TRIGGER_TYPES.contains(type)) return null
+        // The HTTP trigger key design: type `http` is STREAMER-ONLY — a
+        // creator (agent) proposal is rejected outright (never held): the
+        // agent must never be able to mint a bearer URL for a slop.
+        if (type == "http" && source == "creator") return null
 
         val trigger = Trigger(
             id = (raw["id"] ?: "t$index-${nowMs.toString(36)}").toString(),
