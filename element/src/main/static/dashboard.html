@@ -87,6 +87,9 @@
   }
   .slop-card .glass .ask b:hover { color: #fff; }
   .slop-card .glass .ask [data-yes] { color: #fff; border-color: var(--pink); background: rgba(255, 0, 153, .3); }
+  .slop-card .glass .ask b.del { color: #ff5c7a; border-color: rgba(255, 92, 122, .4); }
+  .slop-card .glass .ask b.del:hover { color: #fff; border-color: #ff5c7a; background: rgba(255, 59, 92, .18); }
+  .slop-card .glass .ask b.del .sure-ask { color: #fff; }
   .slop-card h4 { margin: 0 0 .3rem; font-size: 1rem; }
   .slop-card .by { color: var(--muted); font-size: .8rem; margin-bottom: .6rem; }
   .slop-card .row { display: flex; align-items: center; justify-content: space-between; }
@@ -265,10 +268,11 @@
   .spt-verdicts .btn { padding: .35rem 1rem; }
   .spt-verdicts .btn:disabled { opacity: .4; cursor: default; }
   .spt-verdicts .btn.danger { border-color: #ff5c7a; color: #ff5c7a; }
-  .spt-cols { display: grid; grid-template-columns: 2fr 1fr; gap: 1.1rem; align-items: start; }
+  .spt-cols { display: grid; grid-template-columns: 2fr 1fr; gap: 1.1rem; align-items: stretch; }
   @media (max-width: 900px) { .spt-cols { grid-template-columns: 1fr; } }
   .spt-left, .spt-right { min-width: 0; }
-  .spt-right { border: 1px solid var(--line); border-radius: 12px; padding: .8rem .9rem; background: rgba(10, 15, 44, .35); }
+  .spt-right { border: 1px solid var(--line); border-radius: 12px; padding: .8rem .9rem; background: rgba(10, 15, 44, .35); display: flex; flex-direction: column; min-height: 0; }
+  .spt-right .spt-list { flex: 1 1 auto; min-height: 0; }
   .spt-stage {
     position: relative; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden;
     border: 1px solid var(--line); display: grid; place-items: center;
@@ -340,6 +344,7 @@
   .spt-info-box .mulligan-line { color: var(--pink-soft, #ff7ac2); margin-top: .4rem; font-weight: 600; }
   @media (max-width: 720px) { .spt-info { grid-template-columns: 1fr; } }
   .slop-modal .btns { display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1rem; }
+  .spt-btnrow { display: flex; justify-content: flex-end; gap: .6rem; margin-top: .9rem; }
 
   /* slop-enabled checkbox + the editable trigger rows */
   .spt-check { width: 18px; height: 18px; accent-color: var(--pink); cursor: pointer; }
@@ -793,7 +798,7 @@
             <button class="btn ghost" style="padding:.3rem .6rem" data-gear="${s.name}" title="Preview + triggers">⚙</button>
             <button class="btn ghost" style="padding:.3rem .6rem" data-del="${s.name}" title="delete">🗑</button>
           </span></div></div>
-        ${glassed ? `<div class="glass" data-title="${s.name}"><span class="tag">✕ Rejected</span><em>click to reveal · re-approvable</em></div>` : ''}
+        ${glassed ? `<div class="glass" data-title="${s.name}"><span class="tag">✕ Rejected</span><span class="ask"><b data-glass-del="${s.name}" class="del" title="delete this slop — the copy is retained">🗑 delete</b></span><em>click to reveal · re-approvable</em></div>` : ''}
         ${blurred ? `<div class="glass" data-title="${s.name}"><span class="tag">🔒 NSFW</span><em>click to reveal</em></div>` : ''}`;
       grid.appendChild(el);
     }
@@ -1067,6 +1072,20 @@
   grid.addEventListener('click', (e) => {
     const glass = e.target.closest('.glass');
     if (glass) {
+      // the rejected glass's delete chip (the 2026-12-08 ruling): its own
+      // two-click Sure? — first click asks, the second soft-deletes
+      const glassDel = e.target.closest('[data-glass-del]');
+      if (glassDel) {
+        if (glassDel.dataset.asking === '1') {
+          window.slopSureReset(glassDel);
+          SLOP.api(`/slop/api/slop/delete/${encodeURIComponent(glassDel.dataset.glassDel)}`, { method: 'POST' })
+            .then(() => SLOP.toast('Deleted — hidden, copy retained.'))
+            .catch((err) => SLOP.toast('Delete failed: ' + err.message, true));
+          return;
+        }
+        window.slopSure(glassDel);
+        return;
+      }
       // the quick inline "sure?" — no modal. First click asks (auto-reverts
       // after ~2s). The confirmation standard: first click asks "sure?", the
       // second click reveals this card.
@@ -1410,11 +1429,16 @@
               </select>
               <button class="btn ghost" data-add>Add trigger</button>
             </div>
+            <!-- The button row lives INSIDE the right column (it saves the
+                 triggers) but pins to the BOTTOM of the row — level with the
+                 left column's last content, adding no space below the grid
+                 (the 2026-12-08 ruling: the stretched right column's list
+                 flexes to absorb the difference). -->
+            <div class="spt-btnrow">
+              <button class="btn ghost" data-x="cancel">Cancel</button>
+              <button class="btn" data-x="save">Close</button>
+            </div>
           </div>
-        </div>
-        <div class="btns">
-          <button class="btn ghost" data-x="cancel">Cancel</button>
-          <button class="btn" data-x="save">Close</button>
         </div>
       </div>`;
     document.body.appendChild(backdrop);
@@ -1812,33 +1836,44 @@
     const saveHint = document.createElement('div');
     saveHint.className = 'spt-save-hint';
     saveHint.textContent = 'Redemption triggers need a reward name — fill it in or remove them.';
-    modal.querySelector('.btns').before(saveHint);
+    modal.querySelector('.spt-btnrow').before(saveHint);
     const hint = modal.querySelector('.spt-save-hint');
 
-    const done = async (save) => {
-      if (save) {
-        // a redemption trigger without a reward name can't fire — block the save
-        const unnamed = list.filter((t) => t.type === 'redemption' && t.enabled && !t.reward);
-        if (unnamed.length) {
-          hint.classList.add('show');
-          for (const row of listBox.querySelectorAll('.spt-row[data-id]')) {
-            const t = list.find((x) => x.id === row.dataset.id);
-            const input = row.querySelector('[data-reward]');
-            if (t && input) input.classList.toggle('err', !t.reward);
-          }
-          return; // stay open
+    // persist(): the triggers/cooldown write-through WITHOUT closing. The
+    // 2026-12-08 ruling: Save saves and STAYS (the button then flips to
+    // Close, in sync with the database); Close only ever closes.
+    const persist = async () => {
+      // a redemption trigger without a reward name can't fire — block the save
+      const unnamed = list.filter((t) => t.type === 'redemption' && t.enabled && !t.reward);
+      if (unnamed.length) {
+        hint.classList.add('show');
+        for (const row of listBox.querySelectorAll('.spt-row[data-id]')) {
+          const t = list.find((x) => x.id === row.dataset.id);
+          const input = row.querySelector('[data-reward]');
+          if (t && input) input.classList.toggle('err', !t.reward);
         }
-        if (loaded) {
-          try {
-            const payload = { triggers: list.filter((t) => t.type !== 'playslop'), slopCommand: playslopOn, cooldownSeconds: cooldownOn ? Math.max(0, cooldownSeconds ?? 60) : 0 };
-            await SLOP.api(`/slop/api/slop/triggers/${encodeURIComponent(name)}`, { body: payload });
-            SLOP.toast('Triggers saved.');
-          } catch (e) {
-            SLOP.toast('Save failed: ' + e.message, true);
-            return; // stay open
+        return false; // stay open, stay dirty
+      }
+      if (loaded) {
+        try {
+          const payload = { triggers: list.filter((t) => t.type !== 'playslop'), slopCommand: playslopOn, cooldownSeconds: cooldownOn ? Math.max(0, cooldownSeconds ?? 60) : 0 };
+          const res = await SLOP.api(`/slop/api/slop/triggers/${encodeURIComponent(name)}`, { body: payload });
+          // a freshly minted (or retired) http key rides the response —
+          // refresh the pane's key editor in place
+          if (res && res.triggerKey !== undefined) {
+            slopTriggerKey = res.triggerKey || null;
+            const keyInput = modal.querySelector('[data-http-key]');
+            if (keyInput) keyInput.value = slopTriggerKey || '';
           }
+        } catch (e) {
+          SLOP.toast('Save failed: ' + e.message, true);
+          return false; // stay open, stay dirty
         }
       }
+      return true;
+    };
+
+    const closePane = async () => {
       backdrop.remove();
       if (previewRestartTimer) { clearTimeout(previewRestartTimer); previewRestartTimer = null; }
       previewReplayFn = null; // this modal's ↻ is gone with it
@@ -1846,24 +1881,38 @@
       previewMount = null;
       loadSnapshot();
     };
+
     backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) return done(false);
+      if (e.target === backdrop) return closePane();
       const b = e.target.closest('[data-x]');
       if (!b) return;
       if (b.dataset.x === 'save') {
-        if (dirty) { done(true); return; }   // "Save" — persists and closes
-        done(false);                          // "Close" — everything is saved
+        // the state-aware primary (the ruling): Save when dirty — it
+        // persists and STAYS OPEN, flipping the button back to Close;
+        // Close when clean — it just closes.
+        if (dirty) {
+          (async () => {
+            if (await persist()) {
+              dirty = false;
+              saveBtn.textContent = 'Close';
+              saveBtn.classList.remove('dirty-btn');
+              SLOP.toast('Saved.');
+            }
+          })();
+          return;
+        }
+        closePane();
         return;
       }
       if (b.dataset.x === 'cancel') {
         // unsaved changes: the confirmation standard — the first click asks
         // "sure?", the second discards; a clean pane cancels immediately
-        if (b.dataset.asking === '1') { window.slopSureReset(b); done(false); return; }
+        if (b.dataset.asking === '1') { window.slopSureReset(b); closePane(); return; }
         if (dirty) { window.slopSure(b, 2000); return; }
-        done(false);
+        closePane();
         return;
       }
-      done(false); // the close ✕
+      closePane(); // the close ✕
     });
   }
 
