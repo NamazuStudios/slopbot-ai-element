@@ -2170,6 +2170,12 @@
   };
   const statusLabel = (st) => BUILD_STATUS_LABEL[st || 'buildqueued'] || st;
 
+  // The queue's render signature: re-render ONLY when the queue content or
+  // the expansion actually changed (the 2026-12-08 fix). The 10s poll rebuilt
+  // the list's innerHTML every cycle — same content, full repaint — so a
+  // queued card visibly rewrote itself ("jumping around") between status
+  // transitions.
+  let lastQueueSig = null;
   function renderBuildQueue() {
     const body = document.getElementById('build-queue-body');
     if (!body || !SNAPSHOT) return;
@@ -2178,9 +2184,12 @@
     // the model, the status, the prompt, the agent notes, the controls).
     const items = (SNAPSHOT.queue || []).slice();
     if (!items.length) {
-      body.innerHTML = 'Nothing building. Slops you send land here with live progress.';
+      if (lastQueueSig !== 'empty') { body.innerHTML = 'Nothing building. Slops you send land here with live progress.'; lastQueueSig = 'empty'; }
       return;
     }
+    const sig = items.map((q) => `${q.id}:${q.status}:${q.slopName || ''}:${q.metrics?.totalMs || ''}`).join('|') + '#' + expandedBuildId;
+    if (sig === lastQueueSig) return; // nothing changed — no repaint, no flicker
+    lastQueueSig = sig;
     body.innerHTML = items.map((q) => {
       const st = q.status || 'buildqueued';
       const who = q.user?.displayName || q.user?.login || 'the deck';
@@ -2277,9 +2286,20 @@
     }
     renderCam();
   });
-  stage.addEventListener('pointerup', () => { drag = null; });
+  // The camera frame SAVES on release (the 2026-12-08 fix): the drag/resize
+  // was display-only — the placement never persisted, so every reload reset
+  // it. The rect rides the config's streamerCam key the moment the pointer
+  // comes up (the config guard accepts only a sane rect, engine-side).
+  const saveCam = async () => {
+    try {
+      await SLOP.api('/slop/api/slop/config', { body: { streamerCam: { x: cam.x, y: cam.y, w: cam.w, h: cam.h } } });
+      SLOP.toast('Camera frame saved.');
+    } catch (e) { SLOP.toast('Camera frame save failed: ' + e.message, true); }
+  };
+  stage.addEventListener('pointerup', () => { if (drag) { drag = null; saveCam(); } else drag = null; });
   document.getElementById('cam-reset').addEventListener('click', () => {
     cam.x = .72; cam.y = .55; cam.w = .22; cam.h = .40; renderCam();
+    saveCam();
   });
   renderCam();
 </script>
