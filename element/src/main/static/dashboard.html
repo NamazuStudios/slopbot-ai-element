@@ -18,9 +18,16 @@
     transition: width .18s ease, min-width .18s ease;
     min-height: 100vh;
   }
-  aside.collapsed { width: 64px; min-width: 64px; }
+  aside.collapsed { width: 64px; min-width: 64px; overflow: hidden; }
   aside .logo { padding: .4rem .6rem 1.2rem; font-size: 1.05rem; white-space: nowrap; }
-  aside.collapsed .logo span, aside.collapsed .navlabel, aside.collapsed .drawer-head, aside.collapsed .copy-link, aside.collapsed .out-arrow { display: none; }
+  /* The collapsed logo (the 2026-12-08 ruling): the full wordmark swaps for
+     "sb" — the s white, the b pink (the em). The old spill: "slopbot.gg"
+     couldn't fit the 64px rail and bled into the main dashboard. */
+  aside .logo .sb-mark { display: none; }
+  aside.collapsed .logo .full-mark, aside.collapsed .logo .dash-mark,
+  aside.collapsed .navlabel, aside.collapsed .drawer-head, aside.collapsed .copy-link, aside.collapsed .out-arrow { display: none; }
+  aside.collapsed .logo .sb-mark { display: inline; }
+  aside.collapsed .logo { text-align: center; padding-left: 0; padding-right: 0; }
   /* collapsed: icon-only rows, centered — no overlap */
   aside.collapsed nav a, aside.collapsed nav button { justify-content: center; padding: .6rem 0; gap: 0; }
   nav { display: flex; flex-direction: column; gap: .25rem; }
@@ -434,7 +441,7 @@
 </head>
 <body>
 <aside id="drawer">
-  <div class="logo">slopbot<em>.gg</em><span> · dashboard</span></div>
+  <div class="logo"><span class="full-mark">slopbot<em>.gg</em></span><span class="dash-mark"> · dashboard</span><span class="sb-mark" title="slopbot.gg">s<em>b</em></span></div>
   <div class="drawer-head">Creator tools</div>
   <nav>
     <button data-pane="slops" class="active"><span class="ic">🎴</span><span class="navlabel">Slops</span></button>
