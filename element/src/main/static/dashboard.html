@@ -1505,9 +1505,11 @@
       }
       // Live-forward to the preview loop when a matching chat trigger fires —
       // the reviewer sees the slop REACT, not just the row light up.
-      if (line && previewMount?.handle?.sendChat) {
+      // (mountSlop returns the handle itself — .handle.handle was always
+      // undefined, so this forward silently never ran; fixed.)
+      if (line && previewMount?.sendChat) {
         const hit = list.some((t) => t.enabled && lineMatches(t, line));
-        if (hit) previewMount.handle.sendChat({ user: 'you', text: line });
+        if (hit) previewMount.sendChat({ user: 'you', text: line });
       }
     });
     // ---------- the playback: mount the slop on a loop ----------
@@ -1625,7 +1627,19 @@
     // The trigger test: each declared trigger row gains a ▶ that remounts
     // the preview with a synthetic event of that type (the design's
     // trigger simulator — the reviewer watches each reaction).
-    function testTrigger(t) { bootPreview(syntheticEventFor(t)); }
+    function testTrigger(t) {
+      // The 2026-12-08 ruling: the trigger test DELIVERS the event to the
+      // running slop (onTrigger fires live, mid-run) — the reviewer watches
+      // what the slop does AT that event, and a slop can respond to a raid
+      // differently than a follow. No remount, no flash. When nothing is
+      // live (ended, restarting, or never started) the test boots the
+      // preview with the event instead.
+      const ev = syntheticEventFor(t);
+      const live = previewMount && previewMountStage?.isConnected
+        && previewMountStage._slopMount?.handle === previewMount;
+      if (live) { previewMount.sendTrigger(ev); return; }
+      bootPreview(ev);
+    }
 
     const saveHint = document.createElement('div');
     saveHint.className = 'spt-save-hint';
