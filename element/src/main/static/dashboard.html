@@ -37,10 +37,16 @@
   .divider { border-top: 1px solid var(--line); margin: .6rem .3rem; }
   .drawer-head { font-size: .7rem; letter-spacing: .12em; text-transform: uppercase; color: #6d76a8; padding: .8rem .7rem .3rem; }
   .collapse-btn { margin-top: auto; }
-  .out-arrow { margin-left: auto; }
+  .out-arrow { margin-left: 0; }
+  /* The copy chip (the 2026-12-08 ruling): SQUARE, pinned right — sitting
+     immediately left of the new-tab arrow. The label flexes to push the
+     chip and the arrow to the row's right edge. */
+  nav .navlabel { flex: 1; min-width: 0; }
   .copy-link {
+    width: 1.55rem; height: 1.55rem; padding: 0;
+    display: inline-flex; align-items: center; justify-content: center;
     border: 1px solid var(--line); background: transparent; color: var(--muted);
-    border-radius: 6px; cursor: pointer; font-size: .78rem; padding: .1rem .3rem; margin-right: .3rem;
+    border-radius: 4px; cursor: pointer; font-size: .8rem; flex: none; margin-right: .35rem;
   }
   .copy-link:hover { color: #fff; border-color: var(--pink); }
   .copy-link.copied { color: var(--ok); border-color: var(--ok); }
@@ -748,10 +754,11 @@
           <div><h2 style="margin:0; font-size:1.2rem;">Placeholder Streamer</h2><div style="color:var(--muted); font-size:.88rem;">twitch.tv/savorysailor · connected with Twitch</div></div>
         </div>
         <div class="kv" style="display:grid; grid-template-columns:1fr 1fr; gap:.8rem;">
-          <div class="card"><h3>Channel</h3>savorysailor</div>
           <div class="card"><h3>Plan</h3>slopbot.gg — evaluation</div>
           <div class="card"><h3>Slops owned</h3>4</div>
-          <div class="card"><h3>Member since</h3>Nov 2026</div>
+        </div>
+        <div style="display:flex; justify-content:flex-end; margin-top:.8rem;">
+          <a class="btn" href="/" style="text-decoration:none; padding:.45rem 1rem;">Log in with Twitch</a>
         </div>
       </div>
     </div>
@@ -2446,28 +2453,39 @@
       SESSION = me;
       const t = me.twitch || {};
       const pic = t.picture || '';
+      // The identity is ALWAYS the Twitch name (the 2026-12-08 ruling): the
+      // Twitch login is the user's profile — the Elements-internal username
+      // never surfaces.
+      const twitchName = t.preferred_username || me.displayName || me.name || 'streamer';
       const avatar = pic
         ? `<img src="${pic}" alt="" style="width:32px;height:32px;border-radius:50%;object-fit:cover">`
         : '<div class="avatar"></div>';
       const who = document.querySelector('.page-head .who');
       who.querySelector('.avatar').outerHTML = avatar;
-      who.querySelector('span').textContent = me.displayName || me.name || 'streamer';
+      who.querySelector('span').textContent = twitchName;
       document.getElementById('pane-account').innerHTML = `
         <div class="account" style="max-width:560px;">
           <div class="card">
             <div class="profile-head" style="display:flex; align-items:center; gap:1rem; margin-bottom:1rem;">
               ${pic ? `<img src="${pic}" alt="" style="width:64px;height:64px;border-radius:50%;object-fit:cover">` : '<div class="avatar" style="width:64px; height:64px;"></div>'}
-              <div><h2 style="margin:0; font-size:1.2rem;">${me.displayName || me.name}</h2>
-                <div style="color:var(--muted); font-size:.88rem;">twitch.tv/${t.preferred_username || me.name} · connected with Twitch</div></div>
+              <div><h2 style="margin:0; font-size:1.2rem;">${twitchName}</h2>
+                <div style="color:var(--muted); font-size:.88rem;">twitch.tv/${twitchName} · connected with Twitch</div></div>
             </div>
             <div class="kv" style="display:grid; grid-template-columns:1fr 1fr; gap:.8rem;">
-              <div class="card"><h3>Channel</h3>${t.preferred_username || me.name}</div>
               <div class="card"><h3>Plan</h3>${me.superuser ? 'SUPERUSER' : 'slopbot.gg'}</div>
-              <div class="card"><h3>Logged in as</h3>${me.name}</div>
               <div class="card"><h3>Slops owned</h3>${document.querySelectorAll('.slop-card').length}</div>
+            </div>
+            <div style="display:flex; justify-content:flex-end; margin-top:.8rem;">
+              <button class="btn ghost danger" id="logout-btn" title="end this session and return to the login">Log out</button>
             </div>
           </div>
         </div>`;
+      // Log out (the 2026-12-08 addition): end the session, return to the
+      // landing's Login with Twitch — the re-login captures the picture claim.
+      document.getElementById('logout-btn')?.addEventListener('click', async () => {
+        try { await fetch('/slop/api/session/logout', { method: 'POST', credentials: 'same-origin' }); } catch (_) {}
+        location.href = '/';
+      });
     } catch (_) { /* offline — placeholders stand */ }
   }
 
