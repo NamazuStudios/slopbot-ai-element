@@ -1313,7 +1313,7 @@
               <button class="play" title="preview this slop"><span>▶</span></button>
             </div>
             <div class="spt-test">
-              <div class="lbl">Test a chat line — matching triggers light up</div>
+              <div class="lbl">Test a chat line — Enter sends it to the running slop; a matching trigger plays it</div>
               <input class="set-input" data-test placeholder="e.g. I love raccoons" spellcheck="false" autocomplete="off">
             </div>
             <div class="spt-enabled card set-card">
@@ -1498,19 +1498,30 @@
       paint();
     });
     modal.querySelector('.spt-test input').addEventListener('input', (e) => {
+      // as-you-type: the matching rows light up (which chat trigger would fire)
       const line = e.target.value;
       for (const row of listBox.querySelectorAll('.spt-row[data-id]')) {
         const t = list.find((x) => x.id === row.dataset.id);
         row.classList.toggle('matched', Boolean(t && line && lineMatches(t, line)));
       }
-      // Live-forward to the preview loop when a matching chat trigger fires —
-      // the reviewer sees the slop REACT, not just the row light up.
-      // (mountSlop returns the handle itself — .handle.handle was always
-      // undefined, so this forward silently never ran; fixed.)
-      if (line && previewMount?.sendChat) {
-        const hit = list.some((t) => t.enabled && lineMatches(t, line));
-        if (hit) previewMount.sendChat({ user: 'you', text: line });
-      }
+    });
+    // The chat simulator (the 2026-12-08 ruling): Enter SENDS the line as a
+    // chat event — delivered live to the running slop's onChat (the same
+    // relay the overlay performs). A line matching an enabled chat trigger
+    // PLAYS the slop from the beginning with that trigger's event (the
+    // ruling: triggers always play).
+    modal.querySelector('.spt-test input').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const input = e.target;
+      const line = input.value.trim();
+      if (!line) return;
+      input.value = '';
+      const hit = list.find((t) => t.enabled && lineMatches(t, line));
+      if (hit) { bootPreview({ type: 'chat', user: 'you', text: line }); return; }
+      const live = previewMount && previewMountStage?.isConnected
+        && previewMountStage._slopMount?.handle === previewMount;
+      if (live) previewMount.sendChat({ user: 'you', text: line });
+      else bootPreview(); // nothing running — start the loop so chat has a target
     });
     // ---------- the playback: mount the slop on a loop ----------
     const stageEl = modal.querySelector('[data-stage]');
@@ -1628,17 +1639,15 @@
     // the preview with a synthetic event of that type (the design's
     // trigger simulator — the reviewer watches each reaction).
     function testTrigger(t) {
-      // The 2026-12-08 ruling: the trigger test DELIVERS the event to the
-      // running slop (onTrigger fires live, mid-run) — the reviewer watches
-      // what the slop does AT that event, and a slop can respond to a raid
-      // differently than a follow. No remount, no flash. When nothing is
-      // live (ended, restarting, or never started) the test boots the
-      // preview with the event instead.
-      const ev = syntheticEventFor(t);
-      const live = previewMount && previewMountStage?.isConnected
-        && previewMountStage._slopMount?.handle === previewMount;
-      if (live) { previewMount.sendTrigger(ev); return; }
-      bootPreview(ev);
+      // The trigger test PLAYS THE SLOP FROM THE BEGINNING with this
+      // trigger's event — exactly what a live dispatch does (the event
+      // STARTS the play: onTrigger fires at boot with the event's inputs).
+      // The reviewer verifies "what happens at this event" end-to-end.
+      // (The earlier flash was the synchronous restart recursion — fixed;
+      // the remount itself is safe. The sandbox's live sendTrigger stays
+      // part of the runtime contract for interactive slops, and the chat
+      // test line forwards live.)
+      bootPreview(syntheticEventFor(t));
     }
 
     const saveHint = document.createElement('div');
