@@ -146,22 +146,37 @@ addEventListener('resize', () => { fit(); ctx.width = canvas.width; ctx.height =
 // Interactive slops: the host forwards viewer chat here (rate limited
 // server-side). The slop's optional onChat(ctx, msg) gets a plain object:
 // { user, text, cmd, args, at } — at matches frame's t. Only the parent may
-// talk to this frame, and only 'slop-chat' messages are accepted.
+// talk to this frame, and only 'slop-chat' / 'slop-trigger' messages are
+// accepted.
 let elapsedSec = 0;
 window.addEventListener('message', (event) => {
   if (event.source !== parent) return;
   const d = event.data;
-  if (!d || d.type !== 'slop-chat') return;
-  const text = String(d.text ?? '').slice(0, 120);
-  const words = text.trim().split(/\s+/).filter(Boolean);
-  const msg = {
-    user: String(d.user ?? '').slice(0, 30),
-    text,
-    cmd: (words[0] ?? '').toLowerCase().slice(0, 30),
-    args: words.slice(1).join(' '),
-    at: elapsedSec,
-  };
-  try { slop.onChat?.(ctx, msg); } catch (err) { console.error('slop onChat failed', err); }
+  if (!d) return;
+  if (d.type === 'slop-chat') {
+    const text = String(d.text ?? '').slice(0, 120);
+    const words = text.trim().split(/\s+/).filter(Boolean);
+    const msg = {
+      user: String(d.user ?? '').slice(0, 30),
+      text,
+      cmd: (words[0] ?? '').toLowerCase().slice(0, 30),
+      args: words.slice(1).join(' '),
+      at: elapsedSec,
+    };
+    try { slop.onChat?.(ctx, msg); } catch (err) { console.error('slop onChat failed', err); }
+    return;
+  }
+  // LIVE trigger events (the 2026-12-08 ruling): the host may deliver a
+  // trigger event to a RUNNING slop — the same onTrigger(ctx, event) the
+  // boot trigger rides, but mid-run, so a slop can react to a raid
+  // differently than a follow without restarting. The event is a plain
+  // whitelisted-shaped object (type / user / tier / months / viewers /
+  // reward / first) exactly like the boot trigger.
+  if (d.type === 'slop-trigger') {
+    if (d.event && typeof d.event === 'object') {
+      try { slop.onTrigger?.(ctx, JSON.parse(JSON.stringify(d.event))); } catch (err) { console.error('slop onTrigger failed', err); }
+    }
+  }
 });
 
 const code = atob(${JSON.stringify(bundle.codeBase64)});
@@ -251,35 +266,49 @@ requestAnimationFrame(loop);
         text: String(msg?.text ?? ''),
       }, '*');
     },
+    // Deliver a trigger event to the RUNNING slop — onTrigger fires live,
+    // mid-run (the 2026-12-08 ruling: the preview's trigger test verifies
+    // what the slop does AT that event, and a slop may respond to a raid
+    // differently than a follow without a remount).
+    sendTrigger(event) {
+      iframe.contentWindow?.postMessage({
+        type: 'slop-trigger',
+        event: JSON.parse(JSON.stringify(event ?? null)),
+      }, '*');
+    },
     stop() {
       if (stage._slopMount?.handle !== handle) return;
       teardown();
       if (config.reportEnded) reportEndedFor(handle);
-      config.onEnded?.();
+      config.onEnded?.('stop');
     },
   };
 
   // The fuse belongs to the parent: when it burns, the slop goes away.
+  // The end REASON rides onEnded: 'fuse' (ran to its max-seconds cap — an
+  // ambient, continuously-animating slop), 'done' (the slop ended itself
+  // via ctx.done() — a one-shot routine), or 'stop' (the host tore it
+  // down). The preview loops only fuses; one-shots hold their final frame.
   const fuse = setTimeout(() => {
     if (stage._slopMount?.handle !== handle) return;
     teardown();
     if (config.reportEnded) reportEndedFor(handle);
-    config.onEnded?.();
+    config.onEnded?.('fuse');
   }, (bundle.maxSeconds + 3) * 1000);
 
   // Early end: ctx.done() from inside the sandbox — same teardown and
   // end-report as the fuse, just sooner. Only this mount's frame counts.
   const mountIsCurrent = () => stage._slopMount?.handle === handle;
-  const endMount = () => {
+  const endMount = (reason) => {
     teardown();
     if (config.reportEnded) reportEndedFor(handle);
-    config.onEnded?.();
+    config.onEnded?.(reason);
   };
   const onDoneMessage = (event) => {
     if (event.source !== iframe.contentWindow) return;
     if (event.data?.type !== 'slop-done') return;
     if (!mountIsCurrent()) return;
-    endMount();
+    endMount('done');
   };
   window.addEventListener('message', onDoneMessage);
 

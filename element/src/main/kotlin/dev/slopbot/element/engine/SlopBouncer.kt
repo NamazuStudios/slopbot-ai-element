@@ -51,6 +51,30 @@ object SlopBouncer {
     private val INIT_OR_FRAME_EXPORT = Regex("""export\s+function\s+(init|frame)\b""")
 
     /**
+     * The secret-echo guard (the 2026-12-08 ruling on the prompt-instruction
+     * channel): slop sources are served OPEN via the bundle route, and the
+     * build pod carries env credentials (inference keys, Twitch tokens, the
+     * http trigger key). A hostile or careless build could echo one into
+     * canvas text where anyone can read it — the bouncer rejects
+     * secret-SHAPED strings outright, engine-side, never trusting the
+     * prompt. Patterns: provider key prefixes, AWS/Twitch/Slack/GitHub
+     * token shapes, 32+ hex runs, 32+ base64url runs, env-var lookups, and
+     * the pod's own env names.
+     */
+    private val SECRET_SHAPED: List<Pair<Regex, String>> = listOf(
+        Regex("""\bsk-[A-Za-z0-9_-]{16,}""") to "api key shape (sk-…)",
+        Regex("""\bgh[pousr]_[A-Za-z0-9]{20,}""") to "github token shape",
+        Regex("""\bAKIA[0-9A-Z]{16}\b""") to "aws key shape",
+        Regex("""\bxox[baprs]-[A-Za-z0-9-]{10,}""") to "slack token shape",
+        Regex("""\bAIza[0-9A-Za-z_-]{30,}""") to "google api key shape",
+        Regex("""\b[0-9a-fA-F]{32,}\b""") to "hex token run (32+)",
+        Regex("""\b[A-Za-z0-9_-]{32,}\b""") to "base64url token run (32+)",
+        Regex("""\bBearer\s+[A-Za-z0-9._-]{16,}""") to "bearer token",
+        Regex("""process\s*\.\s*env\b""") to "process.env",
+        Regex("""\b(SLOP_TWITCH_OAUTH_TOKEN|SLOP_TWITCH_CLIENT_ID|INFERENCE_API_KEY|POD_WS_TOKEN|SLOP_TWITCH_USERNAME)\b""") to "pod credential env name",
+    )
+
+    /**
      * Gates the given source. Returns silently when the code passes; throws
      * [SlopRejectedException] with the original error message when it does not.
      */
@@ -65,6 +89,11 @@ object SlopBouncer {
         if (!INIT_OR_FRAME_EXPORT.containsMatchIn(code)) throw SlopRejectedException("no init/frame exports")
         for ((pattern, label) in DENYLIST) {
             if (pattern.containsMatchIn(code)) throw SlopRejectedException("the bouncer says no: $label")
+        }
+        for ((pattern, label) in SECRET_SHAPED) {
+            if (pattern.containsMatchIn(code)) {
+                throw SlopRejectedException("the bouncer says no: $label — slop sources are public; never embed secrets")
+            }
         }
     }
 }

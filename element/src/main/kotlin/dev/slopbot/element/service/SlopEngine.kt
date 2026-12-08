@@ -52,6 +52,12 @@ object QueueStatus {
     const val REMOVED = "removed"
 }
 
+/** The regenerate ruling (2026-12-08): within the mulligan grace window of a
+ *  build, up to MAX_MULLIGANS regenerations are free; beyond either bound,
+ *  each regeneration bills the streamer's slop account like a fresh build. */
+const val MULLIGAN_GRACE_MS = 10 * 60 * 1000L
+const val MAX_MULLIGANS = 5
+
 data class QueueItem(
     var id: String = "",
     var at: Long = 0,
@@ -724,6 +730,94 @@ class SlopEngine @Inject constructor(
         return true
     }
 
+    /** The pane's mulligan readout: the grace window, the used count, and
+     *  whether regeneration is currently free. The UI's countdown advertises
+     *  2/3 of the real window (the 2026-12-08 ruling) — the displayed
+     *  deadline deliberately under-promises the engine's. */
+    fun mulliganInfo(name: String): Map<String, Any?> {
+        val entry = registered[name] ?: return mapOf("free" to false, "used" to 0, "max" to MAX_MULLIGANS, "graceMs" to MULLIGAN_GRACE_MS)
+        val builtAt = entry.createdAt ?: 0L
+        val inGrace = now() - builtAt < MULLIGAN_GRACE_MS
+        val used = mulligansUsed(name)
+        val free = inGrace && used < MAX_MULLIGANS
+        return mapOf(
+            "free" to free,
+            "used" to used,
+            "max" to MAX_MULLIGANS,
+            "graceMs" to MULLIGAN_GRACE_MS,
+            "graceRemainingMs" to maxOf(0L, MULLIGAN_GRACE_MS - (now() - builtAt)),
+            "builtAt" to builtAt,
+        )
+    }
+
+    /** The original build prompt for a slop, in order of preference: the
+     *  captured metadata value (builds since the capture landed), the
+     *  persisted build history (the queue item's input), or — for the older
+     *  slops that predate both — the brief embedded in the first
+     *  AGENT_BUILD remark ("(prompt: …; tier: …)"), which the MCP build flow
+     *  has recorded from the start. */
+    fun promptFor(name: String): String? {
+        registered[name] ?: return null
+        val doc = slopDao.findByName(name) ?: return null
+        doc.metadata.prompt?.let { return it }
+        history.firstOrNull { it.slopName == name }?.input?.let { return it }
+        val firstBuild = doc.agentRemarks.firstOrNull { it.kind == Remark.KIND_AGENT_BUILD } ?: return null
+        val briefRemark = Regex("\\(prompt: (.*?); tier").find(firstBuild.text)
+            ?: Regex("Build prompt: '(.*)'").find(firstBuild.text)
+            ?: return null
+        return briefRemark.groupValues.getOrNull(1)?.trim()?.ifEmpty { null }
+    }
+
+    /**
+     * Regenerate (the 2026-12-08 ruling): re-run the build that produced
+     * this slop, from its ORIGINAL prompt. Within the MULLIGAN GRACE PERIOD
+     * (10 minutes of the build) up to 5 regenerations are free; beyond the
+     * window or the count, each regeneration bills the streamer's slop
+     * account (the standard build burn — fail-closed when the balance is
+     * empty, exactly like a fresh generate).
+     */
+    fun regenerateSlop(name: String, user: Participant?): Map<String, Any?> {
+        val entry = registered[name]
+            ?: return mapOf("ok" to false, "error" to "no such slop")
+        val prompt = promptFor(name)
+        if (prompt.isNullOrBlank()) {
+            return mapOf("ok" to false, "error" to "no recorded prompt to regenerate from")
+        }
+        val channel = config.snapshot()["channel"]?.toString()?.ifEmpty { null } ?: user?.login ?: entry.streamer?.login
+        val builtAt = entry.createdAt ?: 0L
+        val inGrace = now() - builtAt < MULLIGAN_GRACE_MS
+        val used = mulligansUsed(name)
+        val free = inGrace && used < MAX_MULLIGANS
+        if (channel != null && !free) {
+            if (!commerce { it.burnForBuild(channel) }) {
+                return mapOf(
+                    "ok" to false,
+                    "error" to "out of Slop Tokens — the streamer needs credits",
+                )
+            }
+        }
+        if (free) recordMulligan(name)
+        val queued = generate(text = prompt, user = user, overrides = null)
+        if (!queued) return mapOf("ok" to false, "error" to "the build could not be queued")
+        return mapOf(
+            "ok" to true,
+            "billed" to !free,
+            "mulligans" to used + (if (free) 1 else 0),
+            "mulligansRemaining" to if (free) (MAX_MULLIGANS - used - 1) else 0,
+        )
+    }
+
+    private fun mulligansUsed(name: String): Int {
+        val m = (config.rawState("mulligans") as? Map<String, Any?>) ?: return 0
+        return (m[name] as? Number)?.toInt() ?: 0
+    }
+
+    private fun recordMulligan(name: String) {
+        val m = ((config.rawState("mulligans") as? Map<String, Any?>)?.toMutableMap() ?: mutableMapOf<String, Any?>())
+        m[name] = mulligansUsed(name) + 1
+        try { config.setRawState("mulligans", m) } catch (e: Exception) { log.warn("the mulligan record failed: {}", e.toString()) }
+    }
+
     /** The operator's verdict: approve airs it (confetti + play). A REJECTED
      *  slop can be re-approved later (the 2026-12-07 ruling: rejection is a
      *  reversible state, not a deletion). A no-op when already APPROVED. */
@@ -841,6 +935,12 @@ class SlopEngine @Inject constructor(
         doc.metadata.author = meta.author
         doc.metadata.controls = meta.controls
         doc.metadata.moderationLevel = meta.moderationLevel ?: config.currentTier()
+        // The ORIGINAL build prompt — captured from the live generation brief
+        // (the streamer's authored input that produced this slop).
+        doc.metadata.prompt = generation?.text
+        // The NSFW self-judgment (the 2026-12-08 ruling): the generating agent
+        // declares meta.nsfw — the engine sets the record's flag at creation.
+        doc.nsfw = meta.nsfw ?: false
         doc.agentRemarks = agentRemarks.toMutableList()
         doc.contentRemarks = contentRemarks.toMutableList()
         val saved = slopDao.put(doc, code, tags = emptyList(), streamerLogin = streamerLogin)
@@ -910,6 +1010,10 @@ class SlopEngine @Inject constructor(
         doc.metadata.author = meta.author
         doc.metadata.controls = meta.controls
         doc.metadata.moderationLevel = meta.moderationLevel ?: config.currentTier()
+        // The NSFW re-judgment (the 2026-12-08 ruling): a regenerated source's
+        // meta.nsfw updates the record's flag; an absent declaration leaves
+        // the streamer's existing setting untouched.
+        if (meta.nsfw != null) doc.nsfw = meta.nsfw
         if (agentRemarks.isNotEmpty()) doc.agentRemarks = agentRemarks.toMutableList()
         if (contentRemarks.isNotEmpty()) doc.contentRemarks = contentRemarks.toMutableList()
         doc.moderation = Slop.MODERATION_PENDING
@@ -1848,6 +1952,22 @@ class SlopEngine @Inject constructor(
         val code = sourceCache[name] ?: slopDao.readSource(name) ?: ""
         val merged = clean + mergedCreatorOnly(doc, code, clean)
         doc.triggers = merged.toMutableList()
+        // The HTTP trigger key lifecycle ('HTTP Trigger Key' design): the key
+        // mints when the first http trigger is saved, retires when the last
+        // one goes. It rides the response (this route is manage-gated).
+        val hasHttp = merged.any { it.type == "http" }
+        val keyAfter: String?
+        if (hasHttp && doc.triggerKey == null) {
+            keyAfter = newTriggerKey()
+            slopDao.setTriggerKey(name, keyAfter)
+            doc.triggerKey = keyAfter
+        } else if (!hasHttp && doc.triggerKey != null) {
+            slopDao.setTriggerKey(name, null)
+            doc.triggerKey = null
+            keyAfter = null
+        } else {
+            keyAfter = doc.triggerKey
+        }
         val saved = slopDao.update(
             name,
             SlopPatch(
@@ -1863,8 +1983,77 @@ class SlopEngine @Inject constructor(
             "triggers" to merged,
             "cooldownSeconds" to cooldowns.of(name).duration,
             "slopCommand" to (slopCommandValue ?: doc.slopCommand),
+            // the pane's http-trigger editor (manage-gated surface only)
+            "triggerKey" to keyAfter,
         )
     }
+
+    /** Mints a fresh HTTP trigger key: 24 random bytes, base64url — 32
+     *  URL-safe chars, unique per slop (the collision odds are cosmic). */
+    private fun newTriggerKey(): String {
+        val bytes = ByteArray(24)
+        java.security.SecureRandom().nextBytes(bytes)
+        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    }
+
+    /** Rotates the HTTP trigger key (the pane's rotate button): the previous
+     *  key stops working immediately. */
+    fun rotateTriggerKey(name: String): String? {
+        registered[name] ?: return null
+        val fresh = newTriggerKey()
+        if (!slopDao.setTriggerKey(name, fresh)) return null
+        return fresh
+    }
+
+    /** The current HTTP trigger key for the manage-gated reads. */
+    fun triggerKeyFor(name: String): String? = slopDao.findByName(name)?.triggerKey
+
+    /**
+     * POST /trigger ('HTTP Trigger Key' design): the key both identifies and
+     * plays the slop. Constant-time over sha-256 digests — the full scan has
+     * no early exit, so a wrong key answers no faster than a right one. The
+     * play rides the normal trigger rules: the http trigger's enabled state,
+     * suspension/moderation, the per-slop cooldown (and its bypass), the
+     * flood cap, and the trigger's dispatch mode. Returns the status plus
+     * the cooldown retry-after seconds on a cooldown refusal.
+     */
+    fun playByTriggerKey(key: String): Pair<String, Long?> {
+        val presented = sha256(key.trim())
+        var matched: Slop? = null
+        for (doc in slopDao.list()) {
+            val k = doc.triggerKey ?: continue
+            if (java.security.MessageDigest.isEqual(presented, sha256(k))) matched = doc
+        }
+        if (matched == null) return "not_found" to null
+        val name = matched.name
+        val entry = registered[name] ?: return "not_found" to null
+        val httpTrigger = entry.triggers.firstOrNull { it.type == "http" && it.enabled }
+            ?: return "refused" to null
+        if (entry.suspended || entry.pending || entry.moderation == Slop.MODERATION_REJECTED) {
+            return "refused" to null
+        }
+        val cooled = cooldowns.onCooldown(name)
+        if (cooled && !httpTrigger.bypassCooldown) {
+            val remainingMs = maxOf(0L, (cooldowns.of(name).until) - now())
+            return "refused" to maxOf(1L, remainingMs / 1000)
+        }
+        if (!floodCap.take(config.triggerDispatchesPerMinute(), this::noteBroadcast)) return "capped" to null
+        val event = SlopTriggerEvent(type = "http", synthetic = true)
+        val via = "trigger: http"
+        val played = if (httpTrigger.dispatch == "immediate") {
+            playImmediate(name, via, event)
+        } else {
+            play(name, via, chained = false, redeem = null, triggerEvent = event)
+        }
+        if (played && !httpTrigger.bypassCooldown) {
+            cooldowns.arm(name)
+            broadcastCooldowns()
+        }
+        return (if (played) "played" else "refused") to null
+    }
+
+    private fun sha256(s: String): ByteArray =
+        java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8))
 
     /** The creator proposals for a doc, minus the ones the streamer has adopted. */
     private fun mergedCreatorOnly(doc: Slop, code: String, streamerList: List<Trigger>): List<Trigger> {

@@ -87,6 +87,9 @@
   }
   .slop-card .glass .ask b:hover { color: #fff; }
   .slop-card .glass .ask [data-yes] { color: #fff; border-color: var(--pink); background: rgba(255, 0, 153, .3); }
+  .slop-card .glass .ask b.del { color: #ff5c7a; border-color: rgba(255, 92, 122, .4); }
+  .slop-card .glass .ask b.del:hover { color: #fff; border-color: #ff5c7a; background: rgba(255, 59, 92, .18); }
+  .slop-card .glass .ask b.del .sure-ask { color: #fff; }
   .slop-card h4 { margin: 0 0 .3rem; font-size: 1rem; }
   .slop-card .by { color: var(--muted); font-size: .8rem; margin-bottom: .6rem; }
   .slop-card .row { display: flex; align-items: center; justify-content: space-between; }
@@ -248,24 +251,30 @@
     padding: 1.1rem 1.2rem;
     box-shadow: 0 24px 60px rgba(0, 0, 0, .5);
   }
-  .spt-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: .8rem; }
+  .spt-head { display: grid; grid-template-columns: 2fr 1fr auto; gap: 1.1rem; align-items: center; margin-bottom: .8rem; }
   .spt-head h4 { margin: 0; font-size: 1.02rem; display: flex; align-items: center; gap: .5rem; min-width: 0; }
   .spt-head h4 .ttl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .spt-head h4 .pencil { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: .85rem; padding: .15rem .4rem; border-radius: 6px; flex: none; }
   .spt-head h4 .pencil:hover { color: #fff; background: rgba(255,255,255,.08); }
   .spt-head h4 input.set-input { max-width: 420px; }
+  /* the same 2fr/1fr split as the columns below: the label's LEFT edge lands
+     exactly on the trigger column's left edge (the 2026-12-08 ruling) */
+  .spt-head .trig-label { font-size: .95rem; font-weight: 700; color: #fff; text-align: left; }
   .spt-head .x { border: 0; background: transparent; color: var(--muted); font-size: 1.1rem; cursor: pointer; padding: .2rem .5rem; border-radius: 8px; }
   .spt-head .x:hover { color: #fff; background: rgba(255,255,255,.08); }
+  .slop-modal .btn:disabled { opacity: .4; cursor: default; }
+  .slop-modal .btn.dirty-btn { background: rgba(255, 0, 153, .22); border-color: var(--pink); color: #fff; }
   /* the verdict row: TOP, above the canvas, LEFT-aligned (the 2026-12-08
      ruling) — Accept / Reject / Delete, each Sure?-confirmed */
   .spt-verdicts { display: flex; gap: .5rem; align-items: center; margin-bottom: .8rem; }
   .spt-verdicts .btn { padding: .35rem 1rem; }
   .spt-verdicts .btn:disabled { opacity: .4; cursor: default; }
   .spt-verdicts .btn.danger { border-color: #ff5c7a; color: #ff5c7a; }
-  .spt-cols { display: grid; grid-template-columns: 2fr 1fr; gap: 1.1rem; align-items: start; }
+  .spt-cols { display: grid; grid-template-columns: 2fr 1fr; gap: 1.1rem; align-items: stretch; }
   @media (max-width: 900px) { .spt-cols { grid-template-columns: 1fr; } }
   .spt-left, .spt-right { min-width: 0; }
-  .spt-right { border: 1px solid var(--line); border-radius: 12px; padding: .8rem .9rem; background: rgba(10, 15, 44, .35); }
+  .spt-right { border: 1px solid var(--line); border-radius: 12px; padding: .8rem .9rem; background: rgba(10, 15, 44, .35); display: flex; flex-direction: column; min-height: 0; }
+  .spt-right .spt-list { flex: 1 1 auto; min-height: 0; }
   .spt-stage {
     position: relative; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden;
     border: 1px solid var(--line); display: grid; place-items: center;
@@ -288,7 +297,10 @@
   .spt-stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
   .spt-row .tst { border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: .1rem .4rem; border-radius: 6px; font-size: .8rem; flex: none; }
   .spt-row .tst:hover { color: #fff; background: rgba(255,255,255,.08); }
-  .spt-list { display: flex; flex-direction: column; gap: .4rem; margin: .8rem 0 .5rem; }
+  .spt-list { display: flex; flex-direction: column; gap: .4rem; margin: .6rem 0 .5rem; max-height: 46vh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; padding-right: .2rem; }
+  .spt-list::-webkit-scrollbar { width: 8px; }
+  .spt-list::-webkit-scrollbar-track { background: transparent; }
+  .spt-list::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
   /* The 2026-12-08 ruling: each trigger row is TWO lines when collapsed —
      line 1 the type label, line 2 the essential controls (test, enable,
      remove) — expanding reveals the detail editors below. */
@@ -307,34 +319,53 @@
   .spt-row .spt-line2 .det { flex: 1; min-width: 0; }
   .spt-row .spt-line2 .det span { color: var(--muted); font-size: .76rem; }
   .spt-row .spt-line2 .det span.warn { color: var(--warn); }
-  .spt-row .spt-line2 label.en { display: inline-flex; align-items: center; gap: .35rem; color: var(--muted); font-size: .78rem; cursor: pointer; }
+  .spt-row .spt-line2 .toggle { width: 36px; height: 20px; flex: none; }
+  .spt-row .spt-line2 .toggle::after { width: 14px; height: 14px; top: 3px; left: 3px; }
+  .spt-row .spt-line2 .toggle.on::after { left: 19px; }
   .spt-row .rm { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: .95rem; padding: .15rem .45rem; border-radius: 6px; flex: none; }
   .spt-row .rm:hover { color: #ff5c7a; background: rgba(255, 59, 92, .12); }
-  .spt-add { display: flex; gap: .5rem; margin-bottom: .8rem; }
+  .spt-add { display: flex; gap: .5rem; margin-top: auto; padding-top: .6rem; }
   .spt-add select { flex: 1; }
+  .spt-add button[data-add] { flex: none; min-width: 2.2rem; font-size: 1.05rem; font-weight: 700; }
   .spt-test input { width: 100%; }
   .spt-test .lbl { color: var(--muted); font-size: .78rem; margin-bottom: .3rem; }
   .spt-test { margin: .8rem 0 .4rem; }
   /* the right pane's head: the 'Triggers' title + the cooldown control
      (an enabled/disabled toggle — off means no cooldown at all) */
-  .spt-right-head { display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin-top: .2rem; }
-  .spt-right-head b { font-size: .95rem; }
+  .spt-right-head { display: flex; align-items: center; justify-content: flex-end; gap: .6rem; margin-top: .2rem; }
   .spt-right-head label.spt-cd { display: inline-flex; align-items: center; gap: .5rem; color: var(--muted); font-size: .76rem; }
   .spt-right-head label.spt-cd input { width: 64px; }
   .spt-right-head label.spt-cd input:disabled { opacity: .4; }
   /* the left column's informational readout (below NSFW — the 2026-12-08
      ruling): moderation level + the remarks record, read-only */
-  .spt-info { margin-top: .6rem; color: var(--muted); font-size: .78rem; line-height: 1.5; }
+  .spt-info { margin-top: .6rem; color: var(--muted); font-size: .78rem; line-height: 1.5; display: grid; grid-template-columns: minmax(160px, auto) 1fr; gap: .6rem; }
   .spt-info b { color: #fff; font-size: .78rem; }
   .spt-info .row-info { display: flex; gap: .4rem; align-items: baseline; }
-  .spt-info .row-info .k { min-width: 96px; color: var(--muted); }
+  .spt-info .row-info .k { min-width: 78px; color: var(--muted); }
+  .spt-info-box { border: 1px solid var(--line); border-radius: 10px; padding: .55rem .75rem; background: rgba(10, 15, 44, .35); min-width: 0; }
+  .spt-info-box .prompt-text { color: #fff; white-space: pre-wrap; word-break: break-word; max-height: 108px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; margin-top: .25rem; }
+  .spt-info-box .mulligan-line { color: var(--pink-soft, #ff7ac2); margin-top: .4rem; font-weight: 600; }
+  @media (max-width: 720px) { .spt-info { grid-template-columns: 1fr; } }
   .slop-modal .btns { display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1rem; }
+  .spt-btnrow { display: flex; justify-content: flex-end; gap: .6rem; margin-top: .9rem; }
 
   /* slop-enabled checkbox + the editable trigger rows */
   .spt-check { width: 18px; height: 18px; accent-color: var(--pink); cursor: pointer; }
   .spt-enabled { margin: .8rem 0 .5rem; }
   .spt-row .spt-edit { display: none; }
   .spt-row.open .spt-edit { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; margin-top: .45rem; width: 100%; border-top: 1px solid var(--line); padding-top: .45rem; }
+  /* the http post key: full width, sensitive (password-masked) with the
+     reveal eyeball embedded at the field's right edge (the 2026-12-08
+     ruling); copy + rotate right-aligned below */
+  .spt-row .spt-edit .key-wrap { position: relative; width: 100%; }
+  .spt-row .spt-edit .key-wrap input { width: 100%; padding-right: 2.4rem; }
+  .spt-row .spt-edit .key-wrap .key-eye {
+    position: absolute; right: .45rem; top: 50%; transform: translateY(-50%);
+    border: 0; background: transparent; color: var(--muted); cursor: pointer;
+    font-size: .95rem; padding: .2rem .3rem; border-radius: 6px;
+  }
+  .spt-row .spt-edit .key-wrap .key-eye:hover { color: #fff; background: rgba(255,255,255,.08); }
+  .spt-row .spt-edit .key-actions { display: flex; justify-content: flex-end; gap: .4rem; width: 100%; }
   .spt-row .spt-edit select { width: auto; min-width: 118px; }
   .spt-row .spt-edit input[data-patterns] { flex: 1; min-width: 160px; }
   .spt-row .spt-edit .spt-kv { display: inline-flex; align-items: center; gap: .45rem; color: var(--muted); font-size: .8rem; }
@@ -782,7 +813,7 @@
             <button class="btn ghost" style="padding:.3rem .6rem" data-gear="${s.name}" title="Preview + triggers">⚙</button>
             <button class="btn ghost" style="padding:.3rem .6rem" data-del="${s.name}" title="delete">🗑</button>
           </span></div></div>
-        ${glassed ? `<div class="glass" data-title="${s.name}"><span class="tag">✕ Rejected</span><em>click to reveal · re-approvable</em></div>` : ''}
+        ${glassed ? `<div class="glass" data-title="${s.name}"><span class="tag">✕ Rejected</span><span class="ask"><b data-glass-del="${s.name}" class="del" title="delete this slop — the copy is retained">🗑 delete</b></span><em>click to reveal · re-approvable</em></div>` : ''}
         ${blurred ? `<div class="glass" data-title="${s.name}"><span class="tag">🔒 NSFW</span><em>click to reveal</em></div>` : ''}`;
       grid.appendChild(el);
     }
@@ -1056,6 +1087,20 @@
   grid.addEventListener('click', (e) => {
     const glass = e.target.closest('.glass');
     if (glass) {
+      // the rejected glass's delete chip (the 2026-12-08 ruling): its own
+      // two-click Sure? — first click asks, the second soft-deletes
+      const glassDel = e.target.closest('[data-glass-del]');
+      if (glassDel) {
+        if (glassDel.dataset.asking === '1') {
+          window.slopSureReset(glassDel);
+          SLOP.api(`/slop/api/slop/delete/${encodeURIComponent(glassDel.dataset.glassDel)}`, { method: 'POST' })
+            .then(() => SLOP.toast('Deleted — hidden, copy retained.'))
+            .catch((err) => SLOP.toast('Delete failed: ' + err.message, true));
+          return;
+        }
+        window.slopSure(glassDel);
+        return;
+      }
       // the quick inline "sure?" — no modal. First click asks (auto-reverts
       // after ~2s). The confirmation standard: first click asks "sure?", the
       // second click reveals this card.
@@ -1123,6 +1168,7 @@
     ['firstchat', 'first-time chatter'], ['follow', 'follow'], ['firstfollow', 'first-time follower'],
     ['sub', 'new sub'], ['resub', 'resub'], ['subgift', 'sub gift'],
     ['raid', 'raid'], ['redemption', 'redemption'],
+    ['http', 'http post'],
   ];
   const WHO_LABELS = { anyone: 'anyone', vips: 'VIPs', mods: 'mods+streamer', broadcaster: 'streamer only' };
   // `playslop` is the !{playback command} trigger — every slop carries one,
@@ -1155,7 +1201,7 @@
     if (t.type === 'playslop') return `makes this slop eligible for the !${(SNAPSHOT?.config?.playCommand) || document.getElementById('play-prefix').value.trim() || 'slop'} command`;
     if (t.type === 'chat' || t.type === 'firstchat') {
       const pats = (t.patterns || []).map((p) => `"${p}"`).join(', ') || 'no patterns';
-      return `${t.mode} · ${pats} · ${WHO_LABELS[t.who] || 'anyone'}`;
+      return t.type === 'firstchat' ? 'the viewer’s first chat message — unconditional' : `${t.mode} · ${pats} · ${WHO_LABELS[t.who] || 'anyone'}`;
     }
     if (t.type === 'raid') return `min ${t.minViewers ?? 0} viewers`;
     if (t.type === 'cheer') return `min ${t.minBits ?? 0} bits`;
@@ -1166,6 +1212,7 @@
       return on && on.length ? tierText(t) : 'any tier';
     }
     if (t.type === 'redemption') return t.reward ? `reward: "${t.reward}"` : '⚠ reward name required';
+    if (t.type === 'http') return '';
     return 'any time';
   };
   const tierText = (t) => {
@@ -1178,12 +1225,16 @@
   };
   const newTrigger = (type) => {
     const base = { id: 't' + Math.random().toString(36).slice(2, 8), type, enabled: true };
-    if (type === 'chat' || type === 'firstchat') return { ...base, mode: 'contains', patterns: ['pog'], who: 'anyone' };
+    if (type === 'chat') return { ...base, mode: 'contains', patterns: ['pog'], who: 'anyone' };
+    // firstchat carries NO conditions (the 2026-12-08 ruling): a first-time
+    // chatter is a first-time chatter — no patterns, no who-gating.
+    if (type === 'firstchat') return { ...base };
     if (type === 'raid') return { ...base, minViewers: 0 };
     if (type === 'resub') return { ...base, minMonths: 0, tiers: { 1: true, 2: true, 3: true } };
     if (type === 'subgift') return { ...base, tiers: { 1: true, 2: true, 3: true } };
     if (type === 'sub') return { ...base, tiers: { 1: true, 2: true, 3: true } };
     if (type === 'redemption') return { ...base, reward: '' };
+    if (type === 'http') return { ...base };
     return base;
   };
   // does the chat line trip this chat trigger? (the monolith's matcher,
@@ -1241,36 +1292,70 @@
         reportEnded: false, // a local preview — never touches the play queue
         muted: true,
         stageBg: '#0d1335',
-        onEnded: () => {
-          // THE LOOP: replay instead of closing — but ASYNCHRONOUSLY: a slop
-          // that ends instantly would otherwise recurse mount→end→mount
-          // synchronously, freezing the tab (seen live: click play → the
-          // animation stops → the browser crashes). The restart is queued
-          // with breathing room, de-duplicated, and dropped when the stage
-          // has left the DOM.
-          if (previewRestartTimer) return;
-          previewRestartTimer = setTimeout(() => {
-            previewRestartTimer = null;
-            if (stage.isConnected) startPreviewMount(stage);
-          }, 400);
+        onEnded: (reason) => {
+          // The end policy (the 2026-12-08 ruling): HOW the run ended
+          // decides what happens next.
+          //  - 'done' — the slop ended ITSELF (ctx.done()): a one-shot
+          //    routine. HOLD the final frame and offer a replay. Auto-
+          //    restarting one-shots was the ~1s flash.
+          //  - 'fuse' — the max-seconds cap burned on an ambient slop that
+          //    never ends itself: loop it (asynchronously — the sync
+          //    recursion used to freeze the tab), de-duplicated, dropped
+          //    when the stage has left the DOM.
+          //  - 'stop' — the host tore it down (close, remount): nothing.
+          if (reason === 'fuse') {
+            if (previewRestartTimer) return;
+            previewRestartTimer = setTimeout(() => {
+              previewRestartTimer = null;
+              if (stage.isConnected) startPreviewMount(stage);
+            }, 400);
+            return;
+          }
+          if (reason === 'done') showPreviewReplay(stage);
         },
       });
       previewMountStage = stage;
     } catch (err) { SLOP.toast('Preview failed: ' + err.message, true); }
   }
 
+  // A one-shot slop ended: the final frame stays; a ↻ affordance returns so
+  // the reviewer replays it (with the same trigger context they last used —
+  // the modal registers its own bootPreview here: this function is
+  // top-level, so reaching the modal's closure directly was a ReferenceError
+  // — the reported 'replay has no effect').
+  let previewReplayFn = null;
+  function showPreviewReplay(stage) {
+    if (!stage?.isConnected || stage.querySelector('.play')) return;
+    const b = document.createElement('button');
+    b.className = 'play';
+    b.title = 'replay this slop';
+    b.innerHTML = '<span>↻</span>';
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      previewReplayFn?.(window.__lastPreviewTrigger ?? undefined);
+    });
+    stage.appendChild(b);
+  }
+
   async function openSlopSettings(name) {
+    window.__lastPreviewTrigger = undefined; // a fresh pane starts at base state
     const slop = currentSlops().find((s) => s.name === name) || { name, title: name, enabled: true, nsfw: false };
     let list = [];
     let cooldownSeconds = null;
     let slopCommand = true;
     let loaded = false;
+    let promptText = null;
+    let mulligan = null;
+    let slopTriggerKey = null;
     if (SNAPSHOT) {
       try {
         const api = await SLOP.api(`/slop/api/slop/triggers/${encodeURIComponent(name)}`);
         list = (api.triggers || []).map((t) => ({ ...t, tiers: t.tiers ? { ...t.tiers } : undefined }));
         cooldownSeconds = api.cooldownSeconds;
         slopCommand = api.slopCommand !== false;
+        promptText = api.prompt || null;
+        mulligan = api.mulligan || null;
+        slopTriggerKey = api.triggerKey || null;
         loaded = true;
       } catch (e) { SLOP.toast('Could not load triggers: ' + e.message, true); }
     } else {
@@ -1296,6 +1381,7 @@
       <div class="slop-modal">
         <div class="spt-head">
           <h4><span class="ttl" data-title>${title}</span><button class="pencil" data-pencil title="rename this slop">✎</button></h4>
+          <span class="trig-label">Triggers</span>
           <button class="x" data-x="close" title="close">✕</button>
         </div>
         <!-- The verdict row (the 2026-12-08 ruling): TOP, above the canvas,
@@ -1305,6 +1391,7 @@
           <button class="btn" data-verdict-accept${accepted ? ' disabled' : ''} title="${rejected ? 're-approve — it can air again' : 'approve — it can air'}">Accept</button>
           <button class="btn ghost" data-verdict-reject${rejected ? ' disabled' : ''} title="reject — glassed, out of plays, re-approvable">Reject</button>
           <button class="btn ghost danger" data-verdict-delete title="hide this slop — the copy is retained">Delete</button>
+          <button class="btn ghost" data-verdict-regenerate${promptText ? '' : ' disabled'} title="${promptText ? "re-run the build from this slop's original prompt" : 'no recorded prompt — regeneration needs the original prompt'}">Regenerate</button>
         </div>
         <div class="spt-cols">
           <div class="spt-left">
@@ -1313,7 +1400,7 @@
               <button class="play" title="preview this slop"><span>▶</span></button>
             </div>
             <div class="spt-test">
-              <div class="lbl">Test a chat line — matching triggers light up</div>
+              <div class="lbl">Test a chat line — Enter sends it to the running slop; a matching trigger plays it</div>
               <input class="set-input" data-test placeholder="e.g. I love raccoons" spellcheck="false" autocomplete="off">
             </div>
             <div class="spt-enabled card set-card">
@@ -1328,16 +1415,26 @@
         </div>
             <!-- the informational readout (the 2026-12-08 ruling): below NSFW,
                  read-only -->
+            <!-- the informational readout (the 2026-12-08 rulings): two framed
+                 boxes — the stats on the left, the ORIGINAL PROMPT in full on
+                 the right, with the mulligan countdown when the free window
+                 is open (displayed at 2/3 of the real grace) -->
             <div class="spt-info">
-              <div class="row-info"><span class="k">moderation</span><span>${moderation.toLowerCase()}</span></div>
-              <div class="row-info"><span class="k">level</span><span>${regEntry.moderationLevel || '—'}</span></div>
-              <div class="row-info"><span class="k">built in</span><span>${regEntry.buildSeconds ? regEntry.buildSeconds + 's' : '—'}</span></div>
-              <div class="row-info"><span class="k">plays</span><span>${regEntry.playCount ?? 0}</span></div>
+              <div class="spt-info-box" data-stats>
+                <div class="row-info"><span class="k">moderation</span><span>${moderation.toLowerCase()}</span></div>
+                <div class="row-info"><span class="k">level</span><span>${regEntry.moderationLevel || '—'}</span></div>
+                <div class="row-info"><span class="k">build time</span><span>${regEntry.buildSeconds ? regEntry.buildSeconds + 's' : '—'}</span></div>
+                <div class="row-info"><span class="k">plays</span><span>${regEntry.playCount ?? 0}</span></div>
+              </div>
+              <div class="spt-info-box">
+                <b>prompt</b>
+                <div class="prompt-text">${promptText || '—'}</div>
+                ${mulligan?.free ? `<div class="mulligan-line" data-mulligan-countdown data-grace-remaining="${mulligan.graceRemainingMs ?? 0}">free regeneration available for ${Math.max(0, Math.floor((mulligan.graceRemainingMs ?? 0) * 2 / 3 / 1000))}s</div>` : ''}
+              </div>
             </div>
           </div>
           <div class="spt-right">
             <div class="spt-right-head">
-              <b>Triggers</b>
               <label class="spt-cd" title="the per-slop cooldown between plays">
                 <button type="button" class="toggle${(cooldownSeconds ?? 60) > 0 ? ' on' : ''}" data-cooldown-toggle title="cooldown enabled/disabled"></button>
                 <span>cooldown</span>
@@ -1349,13 +1446,18 @@
               <select class="set-input" data-add-type>
                 ${TRIGGER_TYPES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}
               </select>
-              <button class="btn ghost" data-add>Add trigger</button>
+              <button class="btn ghost" data-add title="add a trigger">+</button>
+            </div>
+            <!-- The button row lives INSIDE the right column (it saves the
+                 triggers) but pins to the BOTTOM of the row — level with the
+                 left column's last content, adding no space below the grid
+                 (the 2026-12-08 ruling: the stretched right column's list
+                 flexes to absorb the difference). -->
+            <div class="spt-btnrow">
+              <button class="btn ghost" data-x="cancel">Cancel</button>
+              <button class="btn" data-x="save">Close</button>
             </div>
           </div>
-        </div>
-        <div class="btns">
-          <button class="btn ghost" data-x="cancel">Cancel</button>
-          <button class="btn" data-x="save">Save triggers</button>
         </div>
       </div>`;
     document.body.appendChild(backdrop);
@@ -1370,9 +1472,26 @@
       cdToggle?.classList.toggle('on', cooldownOn);
       if (cooldownBox) cooldownBox.disabled = !cooldownOn;
     };
-    cdToggle?.addEventListener('click', () => { cooldownOn = !cooldownOn; syncCd(); });
+    cdToggle?.addEventListener('click', () => { cooldownOn = !cooldownOn; syncCd(); markDirty(); });
     cooldownBox?.addEventListener('input', () => { if (cooldownOn) cooldownSeconds = Math.max(0, Number(cooldownBox.value) || 0); });
     syncCd();
+
+    // Dirty tracking (the 2026-12-08 rulings): the primary button is
+    // state-aware — "Close" when everything is saved, flipping to "Save"
+    // the moment something changes (trigger edits, adds/removes, toggles,
+    // tiers, the cooldown). Cancel applies the Sure? standard when there are
+    // unsaved changes. The immediately-saving controls (the title pencil,
+    // the enabled/NSFW toggles, the test-chat box) never dirty the pane.
+    let dirty = false;
+    const saveBtn = modal.querySelector('[data-x="save"]');
+    const markDirty = () => {
+      if (dirty) return;
+      dirty = true;
+      if (saveBtn) { saveBtn.textContent = 'Save'; saveBtn.classList.add('dirty-btn'); }
+    };
+    const IMMEDIATE_SAVE = '[data-slop-enabled], [data-nsfw], [data-test], .spt-head input, [data-reject-reason]';
+    modal.addEventListener('input', (e) => { if (!e.target.closest?.(IMMEDIATE_SAVE)) markDirty(); });
+    modal.addEventListener('change', (e) => { if (!e.target.closest?.(IMMEDIATE_SAVE)) markDirty(); });
 
     function paint() {
       listBox.innerHTML = '';
@@ -1390,11 +1509,11 @@
         // — always visible; expanding reveals the detail editors.
         row.innerHTML = `
           <div class="spt-line1" title="expand to edit the details">
-            <span class="chev">▶</span><b>${trigLabel(t)}</b>
+            <span class="chev">›</span><b>${trigLabel(t)}</b>
           </div>
           <div class="spt-line2">
             ${t.type !== 'playslop' ? '<button class="tst" title="test this trigger in the preview loop">▶</button>' : ''}
-            <label class="en"><input type="checkbox" class="spt-check chk-en" ${t.enabled ? 'checked' : ''}> on</label>
+            <button type="button" class="toggle${t.enabled ? ' on' : ''}" data-row-toggle title="enable/disable this trigger"></button>
             <div class="det"><span data-det></span></div>
             ${removable ? '<button class="rm" title="Remove this trigger">✕</button>' : ''}
           </div>`;
@@ -1405,19 +1524,24 @@
         });
         if (t.__open) row.classList.add('open');
         row.querySelector('.tst')?.addEventListener('click', () => testTrigger(t));
-        row.querySelector('.chk-en')?.addEventListener('change', (e) => {
-          t.enabled = e.target.checked;
+        row.querySelector('[data-row-toggle]')?.addEventListener('click', () => {
+          t.enabled = !t.enabled;
+          row.querySelector('[data-row-toggle]').classList.toggle('on', t.enabled);
           row.classList.toggle('off', !t.enabled);
           if (t.__onPlayslop) t.__onPlayslop();
+          markDirty();
         });
         const det = row.querySelector('[data-det]');
         function paintDetail() {
           det.textContent = trigDetail(t);
-          // type-specific editors under the detail line
-          det.parentElement.querySelectorAll('.spt-edit').forEach((n) => n.remove());
+          // type-specific editors under the detail line — the previous block
+          // is removed at the ROW scope (the append target): a stale
+          // parentElement-scoped query never found them, so the editors
+          // DOUBLED on every repaint (the reported bug).
+          det.closest('.spt-row').querySelectorAll('.spt-edit').forEach((n) => n.remove());
           const edit = document.createElement('div');
           edit.className = 'spt-edit';
-          if (t.type === 'chat' || t.type === 'firstchat') {
+          if (t.type === 'chat') {
             edit.innerHTML = `
               <select class="set-input" data-mode>${CHAT_MODES.map(([v, l]) => `<option value="${v}"${t.mode === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
               <input class="set-input" data-patterns value="${(t.patterns || []).join(', ')}" placeholder='chat line — comma separated' spellcheck="false">
@@ -1431,7 +1555,7 @@
             });
             edit.querySelector('[data-who]').addEventListener('change', (e) => { t.who = e.target.value; paintRowMeta(row, t); });
           } else if (t.type === 'raid') {
-            edit.innerHTML = `<label class="spt-kv">min viewers <input class="set-input num" data-raid-min type="number" min="0" value="${t.minViewers ?? 0}"></label>`;
+            edit.innerHTML = `<label class="spt-kv">min viewers <input class="set-input num" data-raid-min type="text" inputmode="numeric" pattern="[0-9]*" value="${t.minViewers ?? 0}"></label>`;
             edit.querySelector('[data-raid-min]').addEventListener('input', (e) => { t.minViewers = Math.max(0, Number(e.target.value) || 0); paintRowMeta(row, t); });
           } else if (t.type === 'subgift' || t.type === 'resub' || t.type === 'sub') {
             edit.innerHTML = [1, 2, 3].map((n) => `
@@ -1441,11 +1565,12 @@
               t.tiers[c.dataset.tier] = !t.tiers[c.dataset.tier];
               c.classList.toggle('on', t.tiers[c.dataset.tier]);
               paintRowMeta(row, t);
+              markDirty();
             }));
             if (t.type === 'resub') {
               const months = document.createElement('label');
               months.className = 'spt-kv';
-              months.innerHTML = `min months <input class="set-input num" data-months type="number" min="0" value="${t.minMonths ?? 0}">`;
+              months.innerHTML = `min months <input class="set-input num" data-months type="text" inputmode="numeric" pattern="[0-9]*" value="${t.minMonths ?? 0}">`;
               months.querySelector('[data-months]').addEventListener('input', (e) => { t.minMonths = Math.max(0, Number(e.target.value) || 0); paintRowMeta(row, t); });
               edit.appendChild(months);
             }
@@ -1455,6 +1580,40 @@
               t.reward = e.target.value.trim();
               e.target.classList.toggle('err', !t.reward);
               paintRowMeta(row, t);
+            });
+          } else if (t.type === 'http') {
+            // The http post trigger's key ('HTTP Trigger Key' design): a
+            // SENSITIVE field — password-masked with an explicit reveal (the
+            // embedded eyeball), full row width; copy + rotate right-aligned
+            // below. The key mints server-side when the triggers are SAVED.
+            edit.innerHTML = `<div class="key-wrap">
+                <input class="set-input" type="password" data-http-key readonly value="${slopTriggerKey || ''}" placeholder="mints when the triggers are saved" spellcheck="false" autocomplete="off">
+                <button type="button" class="key-eye" data-key-eye title="reveal the key">👁</button>
+              </div>
+              <div class="key-actions">
+                <button class="btn ghost" data-key-copy title="copy the key">copy</button>
+                <button class="btn ghost" data-key-rotate title="generate a fresh key — the old one stops working immediately">rotate</button>
+              </div>`;
+            const keyInput = edit.querySelector('[data-http-key]');
+            edit.querySelector('[data-key-eye]')?.addEventListener('click', () => {
+              const revealed = keyInput.type === 'text';
+              keyInput.type = revealed ? 'password' : 'text';
+              edit.querySelector('[data-key-eye]').textContent = revealed ? '👁' : '🔒';
+            });
+            edit.querySelector('[data-key-copy]')?.addEventListener('click', () => {
+              if (!keyInput.value) { SLOP.toast('No key yet — save the triggers first.'); return; }
+              navigator.clipboard?.writeText(keyInput.value)
+                .then(() => SLOP.toast('Key copied.'))
+                .catch(() => SLOP.toast('Copy failed — select the field manually.', true));
+            });
+            edit.querySelector('[data-key-rotate]')?.addEventListener('click', async () => {
+              if (!slopTriggerKey) { SLOP.toast('No key to rotate — save the triggers first.'); return; }
+              try {
+                const res = await SLOP.api(`/slop/api/slop/triggers/${encodeURIComponent(name)}/rotate-key`, { method: 'POST' });
+                slopTriggerKey = res.triggerKey;
+                keyInput.value = res.triggerKey;
+                SLOP.toast('Key rotated — the old one is dead.');
+              } catch (e) { SLOP.toast('Rotate failed: ' + e.message, true); }
             });
           }
           if (edit.childNodes.length) det.closest('.spt-row').appendChild(edit);
@@ -1467,8 +1626,15 @@
         paintDetail();
         const rm = row.querySelector('.rm');
         if (rm) rm.addEventListener('click', () => {
-          list.splice(list.indexOf(t), 1);
-          paint();
+          // the confirmation standard: first click asks "sure?", the second removes
+          if (rm.dataset.asking === '1') {
+            window.slopSureReset(rm);
+            list.splice(list.indexOf(t), 1);
+            markDirty();
+            paint();
+            return;
+          }
+          window.slopSure(rm);
         });
         listBox.appendChild(row);
       }
@@ -1495,20 +1661,34 @@
     });
     modal.querySelector('[data-add]').addEventListener('click', () => {
       list.push(newTrigger(modal.querySelector('[data-add-type]').value));
+      markDirty();
       paint();
     });
     modal.querySelector('.spt-test input').addEventListener('input', (e) => {
+      // as-you-type: the matching rows light up (which chat trigger would fire)
       const line = e.target.value;
       for (const row of listBox.querySelectorAll('.spt-row[data-id]')) {
         const t = list.find((x) => x.id === row.dataset.id);
         row.classList.toggle('matched', Boolean(t && line && lineMatches(t, line)));
       }
-      // Live-forward to the preview loop when a matching chat trigger fires —
-      // the reviewer sees the slop REACT, not just the row light up.
-      if (line && previewMount?.handle?.sendChat) {
-        const hit = list.some((t) => t.enabled && lineMatches(t, line));
-        if (hit) previewMount.handle.sendChat({ user: 'you', text: line });
-      }
+    });
+    // The chat simulator (the 2026-12-08 ruling): Enter SENDS the line as a
+    // chat event — delivered live to the running slop's onChat (the same
+    // relay the overlay performs). A line matching an enabled chat trigger
+    // PLAYS the slop from the beginning with that trigger's event (the
+    // ruling: triggers always play).
+    modal.querySelector('.spt-test input').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const input = e.target;
+      const line = input.value.trim();
+      if (!line) return;
+      input.value = '';
+      const hit = list.find((t) => t.enabled && lineMatches(t, line));
+      if (hit) { bootPreview({ type: 'chat', user: 'you', text: line }); return; }
+      const live = previewMount && previewMountStage?.isConnected
+        && previewMountStage._slopMount?.handle === previewMount;
+      if (live) previewMount.sendChat({ user: 'you', text: line });
+      else bootPreview(); // nothing running — start the loop so chat has a target
     });
     // ---------- the playback: mount the slop on a loop ----------
     const stageEl = modal.querySelector('[data-stage]');
@@ -1522,11 +1702,15 @@
           if (!res.ok) throw new Error('bundle failed (' + res.status + ')');
           previewBundle = await res.json();
         }
+        // the replay affordance replays the same context (base or the last
+        // trigger event) the reviewer last watched
+        window.__lastPreviewTrigger = triggerOverride ?? null;
         modal.querySelector('.scene-title')?.remove();
         modal.querySelector('.play')?.remove();
         await startPreviewMount(stageEl, triggerOverride);
       } catch (err) { SLOP.toast('Preview failed: ' + err.message, true); }
     };
+    previewReplayFn = bootPreview; // the ↻ affordance reaches this modal's boot
     modal.querySelector('.play')?.addEventListener('click', () => bootPreview());
     if (loaded) bootPreview(); // auto-start: the pane opens with the slop in motion
 
@@ -1549,13 +1733,14 @@
       SLOP.toast(msg);
       await loadSnapshot();
       refreshVerdictState();
-      // refresh the informational readout in place
+      // refresh the stats box in place (the prompt box is static)
       const fresh = (SNAPSHOT?.registered ?? []).find((r) => r.name === name);
-      if (fresh) {
-        modal.querySelector('.spt-info').innerHTML =
+      const stats = modal.querySelector('[data-stats]');
+      if (fresh && stats) {
+        stats.innerHTML =
           `<div class="row-info"><span class="k">moderation</span><span>${(fresh.moderation || 'APPROVED').toLowerCase()}</span></div>
            <div class="row-info"><span class="k">level</span><span>${fresh.moderationLevel || '—'}</span></div>
-           <div class="row-info"><span class="k">built in</span><span>${fresh.buildSeconds ? fresh.buildSeconds + 's' : '—'}</span></div>
+           <div class="row-info"><span class="k">build time</span><span>${fresh.buildSeconds ? fresh.buildSeconds + 's' : '—'}</span></div>
            <div class="row-info"><span class="k">plays</span><span>${fresh.playCount ?? 0}</span></div>`;
       }
     };
@@ -1592,6 +1777,43 @@
       } catch (e) { SLOP.toast('Delete failed: ' + e.message, true); }
     });
 
+    // Regenerate (the 2026-12-08 ruling): re-run the build from the slop's
+    // ORIGINAL prompt — free within the mulligan grace window (up to 5),
+    // billed to the streamer's slop account beyond it. Sure?-confirmed.
+    const regenBtn = modal.querySelector('[data-verdict-regenerate]');
+    sureAct(regenBtn, async () => {
+      regenBtn.disabled = true;
+      try {
+        const res = await SLOP.api(`/slop/api/slop/regenerate/${encodeURIComponent(name)}`, { method: 'POST', body: {} });
+        if (res.ok) {
+          if (previewRestartTimer) { clearTimeout(previewRestartTimer); previewRestartTimer = null; }
+          previewMount?.stop(); previewMount = null;
+          previewReplayFn = null;
+          backdrop.remove();
+          await loadSnapshot();
+          SLOP.toast(res.billed
+            ? 'Regenerating — billed to the slop account.'
+            : `Regenerating — free mulligan (${res.mulligans ?? 1} of ${res.max ?? 5}).`);
+        } else {
+          SLOP.toast('Regenerate failed: ' + (res.error || 'unknown'), true);
+          regenBtn.disabled = false;
+        }
+      } catch (e) { SLOP.toast('Regenerate failed: ' + e.message, true); regenBtn.disabled = false; }
+    });
+
+    // The mulligan countdown: displayed at 2/3 of the REAL grace window
+    // (the ruling) — the advertised deadline deliberately under-promises.
+    const cdEl = modal.querySelector('[data-mulligan-countdown]');
+    if (cdEl) {
+      let remaining = Math.floor((Number(cdEl.dataset.graceRemaining) || 0) * 2 / 3 / 1000);
+      const tick = setInterval(() => {
+        remaining -= 1;
+        if (remaining <= 0 || !cdEl.isConnected) { clearInterval(tick); cdEl.remove(); return; }
+        cdEl.textContent = `free regeneration available for ${remaining}s`;
+      }, 1000);
+      cdEl.textContent = `free regeneration available for ${remaining}s`;
+    }
+
     // The title's pencil edit (the 2026-12-08 ruling): inline rename, saved
     // through the title patch route.
     const titleSpan = modal.querySelector('[data-title]');
@@ -1625,48 +1847,98 @@
     // The trigger test: each declared trigger row gains a ▶ that remounts
     // the preview with a synthetic event of that type (the design's
     // trigger simulator — the reviewer watches each reaction).
-    function testTrigger(t) { bootPreview(syntheticEventFor(t)); }
+    function testTrigger(t) {
+      // The trigger test PLAYS THE SLOP FROM THE BEGINNING with this
+      // trigger's event — exactly what a live dispatch does (the event
+      // STARTS the play: onTrigger fires at boot with the event's inputs).
+      // The reviewer verifies "what happens at this event" end-to-end.
+      // (The earlier flash was the synchronous restart recursion — fixed;
+      // the remount itself is safe. The sandbox's live sendTrigger stays
+      // part of the runtime contract for interactive slops, and the chat
+      // test line forwards live.)
+      bootPreview(syntheticEventFor(t));
+    }
 
     const saveHint = document.createElement('div');
     saveHint.className = 'spt-save-hint';
     saveHint.textContent = 'Redemption triggers need a reward name — fill it in or remove them.';
-    modal.querySelector('.btns').before(saveHint);
+    modal.querySelector('.spt-btnrow').before(saveHint);
     const hint = modal.querySelector('.spt-save-hint');
 
-    const done = async (save) => {
-      if (save) {
-        // a redemption trigger without a reward name can't fire — block the save
-        const unnamed = list.filter((t) => t.type === 'redemption' && t.enabled && !t.reward);
-        if (unnamed.length) {
-          hint.classList.add('show');
-          for (const row of listBox.querySelectorAll('.spt-row[data-id]')) {
-            const t = list.find((x) => x.id === row.dataset.id);
-            const input = row.querySelector('[data-reward]');
-            if (t && input) input.classList.toggle('err', !t.reward);
-          }
-          return; // stay open
+    // persist(): the triggers/cooldown write-through WITHOUT closing. The
+    // 2026-12-08 ruling: Save saves and STAYS (the button then flips to
+    // Close, in sync with the database); Close only ever closes.
+    const persist = async () => {
+      // a redemption trigger without a reward name can't fire — block the save
+      const unnamed = list.filter((t) => t.type === 'redemption' && t.enabled && !t.reward);
+      if (unnamed.length) {
+        hint.classList.add('show');
+        for (const row of listBox.querySelectorAll('.spt-row[data-id]')) {
+          const t = list.find((x) => x.id === row.dataset.id);
+          const input = row.querySelector('[data-reward]');
+          if (t && input) input.classList.toggle('err', !t.reward);
         }
-        if (loaded) {
-          try {
-            const payload = { triggers: list.filter((t) => t.type !== 'playslop'), slopCommand: playslopOn, cooldownSeconds: cooldownOn ? Math.max(0, cooldownSeconds ?? 60) : 0 };
-            await SLOP.api(`/slop/api/slop/triggers/${encodeURIComponent(name)}`, { body: payload });
-            SLOP.toast('Triggers saved.');
-          } catch (e) {
-            SLOP.toast('Save failed: ' + e.message, true);
-            return; // stay open
+        return false; // stay open, stay dirty
+      }
+      if (loaded) {
+        try {
+          const payload = { triggers: list.filter((t) => t.type !== 'playslop'), slopCommand: playslopOn, cooldownSeconds: cooldownOn ? Math.max(0, cooldownSeconds ?? 60) : 0 };
+          const res = await SLOP.api(`/slop/api/slop/triggers/${encodeURIComponent(name)}`, { body: payload });
+          // a freshly minted (or retired) http key rides the response —
+          // refresh the pane's key editor in place
+          if (res && res.triggerKey !== undefined) {
+            slopTriggerKey = res.triggerKey || null;
+            const keyInput = modal.querySelector('[data-http-key]');
+            if (keyInput) keyInput.value = slopTriggerKey || '';
           }
+        } catch (e) {
+          SLOP.toast('Save failed: ' + e.message, true);
+          return false; // stay open, stay dirty
         }
       }
+      return true;
+    };
+
+    const closePane = async () => {
       backdrop.remove();
       if (previewRestartTimer) { clearTimeout(previewRestartTimer); previewRestartTimer = null; }
+      previewReplayFn = null; // this modal's ↻ is gone with it
       previewMount?.stop(); // the preview loop dies with the modal
       previewMount = null;
       loadSnapshot();
     };
+
     backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) return done(false);
+      if (e.target === backdrop) return closePane();
       const b = e.target.closest('[data-x]');
-      if (b) done(b.dataset.x === 'save');
+      if (!b) return;
+      if (b.dataset.x === 'save') {
+        // the state-aware primary (the ruling): Save when dirty — it
+        // persists and STAYS OPEN, flipping the button back to Close;
+        // Close when clean — it just closes.
+        if (dirty) {
+          (async () => {
+            if (await persist()) {
+              dirty = false;
+              saveBtn.textContent = 'Close';
+              saveBtn.classList.remove('dirty-btn');
+              SLOP.toast('Saved.');
+            }
+          })();
+          return;
+        }
+        closePane();
+        return;
+      }
+      if (b.dataset.x === 'cancel') {
+        // unsaved changes: the confirmation standard — the first click asks
+        // "sure?", the second discards; a clean pane cancels immediately
+        if (b.dataset.asking === '1') { window.slopSureReset(b); closePane(); return; }
+        if (dirty) { window.slopSure(b, 2000); return; }
+        closePane();
+        return;
+      }
+      closePane(); // the close ✕
     });
   }
 

@@ -23,7 +23,7 @@ object TriggerEngine {
 
     val TRIGGER_TYPES = listOf(
         "chat", "firstchat", "follow", "firstfollow", "sub", "resub",
-        "subgift", "raid", "cheer", "redemption",
+        "subgift", "raid", "cheer", "redemption", "http",
     )
     val CHAT_MODES = listOf("exact", "contains", "starts", "ends", "word", "wildcard", "regex")
     val CHAT_WHO = listOf("anyone", "mods", "broadcaster")
@@ -116,9 +116,10 @@ object TriggerEngine {
                 // JS: typeof event.text !== 'string' — an absent text fails.
                 val text = event.text
                 if (text == null) return false
-                // A firstchat trigger only fires on a user's first-ever message; its
-                // patterns are optional — empty means "any first line".
-                if (trigger.type == "firstchat" && !event.first) return false
+                // A firstchat trigger fires on a viewer's FIRST-EVER message,
+                // UNCONDITIONALLY (the 2026-12-08 ruling: no patterns, no
+                // who-gating — a first-time chatter is a first-time chatter).
+                if (trigger.type == "firstchat") return event.first
                 val who = trigger.who ?: "anyone"
                 if (who == "mods" && !event.mod) return false
                 if (who == "broadcaster" && !event.broadcaster) return false
@@ -183,6 +184,10 @@ object TriggerEngine {
         if (raw !is Map<*, *>) return null
         val type = raw["type"] as? String
         if (type == null || !TRIGGER_TYPES.contains(type)) return null
+        // The HTTP trigger key design: type `http` is STREAMER-ONLY — a
+        // creator (agent) proposal is rejected outright (never held): the
+        // agent must never be able to mint a bearer URL for a slop.
+        if (type == "http" && source == "creator") return null
 
         val trigger = Trigger(
             id = (raw["id"] ?: "t$index-${nowMs.toString(36)}").toString(),

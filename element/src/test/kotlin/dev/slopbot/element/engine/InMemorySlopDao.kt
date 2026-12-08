@@ -73,6 +73,12 @@ class InMemorySlopDao : SlopDao {
         return true
     }
 
+    override fun setTriggerKey(name: String, key: String?): Boolean {
+        val slop = slops[name] ?: return false
+        slop.triggerKey = key
+        return true
+    }
+
     override fun delete(name: String): Boolean = slops.remove(name) != null
 
     override fun readSource(name: String): String? {

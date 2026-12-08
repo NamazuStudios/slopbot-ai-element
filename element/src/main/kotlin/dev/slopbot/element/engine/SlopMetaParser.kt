@@ -14,6 +14,8 @@ data class SlopMeta(
     val moderationLevel: String?,
     val controls: String?,
     val triggers: Any?,
+    /** The generating agent's NSFW self-judgment (meta.nsfw) — null when absent. */
+    val nsfw: Boolean?,
 )
 
 /**
@@ -109,6 +111,10 @@ object SlopMetaParser {
             moderationLevel = pick(code, "moderationLevel"),
             controls = controls,
             triggers = triggers,
+            // The NSFW self-judgment (the 2026-12-08 ruling): the generating
+            // agent judges its own content and declares `nsfw: true|false` in
+            // the source's meta — the engine honors it at creation.
+            nsfw = pick(code, "nsfw")?.lowercase()?.let { it == "true" || it == "1" || it == "yes" },
         )
     }
 }

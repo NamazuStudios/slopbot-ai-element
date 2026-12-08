@@ -285,7 +285,17 @@ class SlopResource {
         auth.requireStreamerOrSuperuser(request)
         val entry = engine.registryEntry(name)
             ?: throw WebApplicationException(Response.status(404).entity(mapOf("error" to "no such slop")).build())
-        return Response.ok(mapOf("triggers" to entry.triggers, "cooldownSeconds" to entry.cooldownSeconds, "slopCommand" to entry.slopCommand)).build()
+        return Response.ok(mapOf(
+            "triggers" to entry.triggers,
+            "cooldownSeconds" to entry.cooldownSeconds,
+            "slopCommand" to entry.slopCommand,
+            // the pane's informational readout (the 2026-12-08 rulings): the
+            // original prompt, the mulligan state, and the HTTP trigger key —
+            // this read is manage-gated, the ONLY surface the key ever rides
+            "prompt" to engine.promptFor(name),
+            "mulligan" to engine.mulliganInfo(name),
+            "triggerKey" to engine.triggerKeyFor(name),
+        )).build()
     }
 
     @POST
@@ -295,6 +305,17 @@ class SlopResource {
         auth.requireStreamerOrSuperuser(request)
         val rawList = body?.get("triggers") as? List<*>
         return Response.ok(engine.setTriggers(name, rawList, body?.get("cooldownSeconds"), body?.get("slopCommand"))).build()
+    }
+
+    @POST
+    @Path("/triggers/{name}/rotate-key")
+    fun rotateTriggerKey(@PathParam("name") name: String, @Context request: jakarta.servlet.http.HttpServletRequest): Response {
+        // The HTTP trigger key design: rotation from the pane — the previous
+        // key stops working immediately.
+        auth.requireStreamerOrSuperuser(request)
+        val fresh = engine.rotateTriggerKey(name)
+            ?: return Response.status(404).entity(mapOf("error" to "no such slop (or no key to rotate)")).build()
+        return Response.ok(mapOf("ok" to true, "triggerKey" to fresh)).build()
     }
 
     @POST
@@ -450,6 +471,17 @@ class SlopResource {
     fun deleteTemplate(@PathParam("name") name: String, @Context request: jakarta.servlet.http.HttpServletRequest): Response {
         val user = auth.requireStreamerOrSuperuser(request)
         return Response.ok(engine.deleteTemplate(user.name ?: "", name)).build()
+    }
+
+    @POST
+    @Path("/regenerate/{name}")
+    @Consumes(MediaType.APPLICATION_JSON)
+    fun regenerateSlop(@PathParam("name") name: String, @Context request: jakarta.servlet.http.HttpServletRequest): Response {
+        // The regenerate ruling (2026-12-08): re-run the build from the slop's
+        // ORIGINAL prompt. Within the mulligan grace window up to 5 are free;
+        // beyond it, each bills the streamer's slop account (fail-closed).
+        val user = auth.requireStreamerOrSuperuser(request)
+        return Response.ok(engine.regenerateSlop(name, Participant(login = user.name, displayName = user.displayName))).build()
     }
 
     @POST

@@ -112,6 +112,13 @@ class StandardSlopDao @Inject constructor(
         return true
     }
 
+    override fun setTriggerKey(name: String, key: String?): Boolean {
+        val slop = findByName(name) ?: return false
+        slop.triggerKey = key
+        datastore.save(slop)
+        return true
+    }
+
     override fun delete(name: String): Boolean {
         val doc = findByName(name) ?: return false
         sourceStore.delete(doc.source)

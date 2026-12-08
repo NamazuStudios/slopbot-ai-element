@@ -133,4 +133,54 @@ class SlopBouncerTest {
         // \blocalStorage\b — "my local storage" (with spaces) does not match.
         assertDoesNotThrow { SlopBouncer.inspect(slop("// my local storage convention")) }
     }
+
+    // --- the secret-echo guard (the 2026-12-08 ruling): slop sources are
+    // served OPEN, so secret-SHAPED strings are rejected outright ---
+
+    @Test
+    fun `an sk-style api key is rejected`() {
+        val ex = assertThrows(SlopRejectedException::class.java) {
+            SlopBouncer.inspect(slop("ctx.say('key: sk-abc123def456ghi789jkl012');"))
+        }
+        assertTrue(ex.message!!.contains("api key shape"))
+    }
+
+    @Test
+    fun `a 32+ hex run is rejected`() {
+        val ex = assertThrows(SlopRejectedException::class.java) {
+            SlopBouncer.inspect(slop("ctx.say('${"0123456789abcdef".repeat(3)}');"))
+        }
+        assertTrue(ex.message!!.contains("hex token run"))
+    }
+
+    @Test
+    fun `a 32+ base64url run is rejected`() {
+        val ex = assertThrows(SlopRejectedException::class.java) {
+            SlopBouncer.inspect(slop("ctx.say('${"abcdefghij".repeat(4)}Klmn-Op_qr');"))
+        }
+        assertTrue(ex.message!!.contains("base64url token run"))
+    }
+
+    @Test
+    fun `process dot env is rejected`() {
+        val ex = assertThrows(SlopRejectedException::class.java) {
+            SlopBouncer.inspect(slop("const t = process.env.SLOP_TWITCH_OAUTH_TOKEN;"))
+        }
+        assertTrue(ex.message!!.contains("process.env"))
+    }
+
+    @Test
+    fun `the pod credential env names are rejected`() {
+        // the bare credential name alone (no process.env phrase — that has
+        // its own rule) trips the env-name guard
+        val ex = assertThrows(SlopRejectedException::class.java) {
+            SlopBouncer.inspect(slop("ctx.say('leaked: SLOP_TWITCH_OAUTH_TOKEN here');"))
+        }
+        assertTrue(ex.message!!.contains("pod credential env name"))
+    }
+
+    @Test
+    fun `ordinary canvas prose does not fire the secret guard`() {
+        assertDoesNotThrow { SlopBouncer.inspect(slop("ctx.say('the raccoon drops a sick beat for everyone!'))")) }
+    }
 }
