@@ -1241,25 +1241,51 @@
         reportEnded: false, // a local preview — never touches the play queue
         muted: true,
         stageBg: '#0d1335',
-        onEnded: () => {
-          // THE LOOP: replay instead of closing — but ASYNCHRONOUSLY: a slop
-          // that ends instantly would otherwise recurse mount→end→mount
-          // synchronously, freezing the tab (seen live: click play → the
-          // animation stops → the browser crashes). The restart is queued
-          // with breathing room, de-duplicated, and dropped when the stage
-          // has left the DOM.
-          if (previewRestartTimer) return;
-          previewRestartTimer = setTimeout(() => {
-            previewRestartTimer = null;
-            if (stage.isConnected) startPreviewMount(stage);
-          }, 400);
+        onEnded: (reason) => {
+          // The end policy (the 2026-12-08 ruling): HOW the run ended
+          // decides what happens next.
+          //  - 'done' — the slop ended ITSELF (ctx.done()): a one-shot
+          //    routine. HOLD the final frame and offer a replay. Auto-
+          //    restarting one-shots was the ~1s flash.
+          //  - 'fuse' — the max-seconds cap burned on an ambient slop that
+          //    never ends itself: loop it (asynchronously — the sync
+          //    recursion used to freeze the tab), de-duplicated, dropped
+          //    when the stage has left the DOM.
+          //  - 'stop' — the host tore it down (close, remount): nothing.
+          if (reason === 'fuse') {
+            if (previewRestartTimer) return;
+            previewRestartTimer = setTimeout(() => {
+              previewRestartTimer = null;
+              if (stage.isConnected) startPreviewMount(stage);
+            }, 400);
+            return;
+          }
+          if (reason === 'done') showPreviewReplay(stage);
         },
       });
       previewMountStage = stage;
     } catch (err) { SLOP.toast('Preview failed: ' + err.message, true); }
   }
 
+  // A one-shot slop ended: the final frame stays; a ↻ affordance returns so
+  // the reviewer replays it (with the same trigger context they last used —
+  // the pane's testTrigger passes it through window.__lastPreviewTrigger).
+  function showPreviewReplay(stage) {
+    if (!stage?.isConnected || stage.querySelector('.play')) return;
+    const b = document.createElement('button');
+    b.className = 'play';
+    b.title = 'replay this slop';
+    b.innerHTML = '<span>↻</span>';
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const t = window.__lastPreviewTrigger;
+      bootPreview(t === undefined ? undefined : t);
+    });
+    stage.appendChild(b);
+  }
+
   async function openSlopSettings(name) {
+    window.__lastPreviewTrigger = undefined; // a fresh pane starts at base state
     const slop = currentSlops().find((s) => s.name === name) || { name, title: name, enabled: true, nsfw: false };
     let list = [];
     let cooldownSeconds = null;
@@ -1535,6 +1561,9 @@
           if (!res.ok) throw new Error('bundle failed (' + res.status + ')');
           previewBundle = await res.json();
         }
+        // the replay affordance replays the same context (base or the last
+        // trigger event) the reviewer last watched
+        window.__lastPreviewTrigger = triggerOverride ?? null;
         modal.querySelector('.scene-title')?.remove();
         modal.querySelector('.play')?.remove();
         await startPreviewMount(stageEl, triggerOverride);

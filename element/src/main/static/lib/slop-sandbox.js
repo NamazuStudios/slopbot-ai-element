@@ -280,31 +280,35 @@ requestAnimationFrame(loop);
       if (stage._slopMount?.handle !== handle) return;
       teardown();
       if (config.reportEnded) reportEndedFor(handle);
-      config.onEnded?.();
+      config.onEnded?.('stop');
     },
   };
 
   // The fuse belongs to the parent: when it burns, the slop goes away.
+  // The end REASON rides onEnded: 'fuse' (ran to its max-seconds cap — an
+  // ambient, continuously-animating slop), 'done' (the slop ended itself
+  // via ctx.done() — a one-shot routine), or 'stop' (the host tore it
+  // down). The preview loops only fuses; one-shots hold their final frame.
   const fuse = setTimeout(() => {
     if (stage._slopMount?.handle !== handle) return;
     teardown();
     if (config.reportEnded) reportEndedFor(handle);
-    config.onEnded?.();
+    config.onEnded?.('fuse');
   }, (bundle.maxSeconds + 3) * 1000);
 
   // Early end: ctx.done() from inside the sandbox — same teardown and
   // end-report as the fuse, just sooner. Only this mount's frame counts.
   const mountIsCurrent = () => stage._slopMount?.handle === handle;
-  const endMount = () => {
+  const endMount = (reason) => {
     teardown();
     if (config.reportEnded) reportEndedFor(handle);
-    config.onEnded?.();
+    config.onEnded?.(reason);
   };
   const onDoneMessage = (event) => {
     if (event.source !== iframe.contentWindow) return;
     if (event.data?.type !== 'slop-done') return;
     if (!mountIsCurrent()) return;
-    endMount();
+    endMount('done');
   };
   window.addEventListener('message', onDoneMessage);
 
