@@ -20,7 +20,9 @@
   }
   aside.collapsed { width: 64px; min-width: 64px; }
   aside .logo { padding: .4rem .6rem 1.2rem; font-size: 1.05rem; white-space: nowrap; }
-  aside.collapsed .logo span, aside.collapsed .navlabel, aside.collapsed .drawer-head, aside.collapsed .copy-link { display: none; }
+  aside.collapsed .logo span, aside.collapsed .navlabel, aside.collapsed .drawer-head, aside.collapsed .copy-link, aside.collapsed .out-arrow { display: none; }
+  /* collapsed: icon-only rows, centered — no overlap */
+  aside.collapsed nav a, aside.collapsed nav button { justify-content: center; padding: .6rem 0; gap: 0; }
   nav { display: flex; flex-direction: column; gap: .25rem; }
   nav a, nav button {
     display: flex; align-items: center; gap: .7rem;
@@ -358,6 +360,30 @@
     font-size: .95rem; padding: .2rem .3rem; border-radius: 6px;
   }
   #overlay-card .ovl-wrap .key-eye:hover { color: #fff; background: rgba(255,255,255,.08); }
+  /* The queues under the overlay (the old deck-queue look): .item rows with
+     the status dot, the title, the byline; both lists scrollable */
+  #overlay-card .ovq-head { color: var(--muted); font-size: .7rem; letter-spacing: .12em; text-transform: uppercase; margin-bottom: .3rem; }
+  #overlay-card .ovq-list {
+    display: flex; flex-direction: column; gap: .3rem;
+    max-height: 22vh; overflow-y: auto;
+    scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+    padding-right: .2rem;
+  }
+  #overlay-card .ovq-list::-webkit-scrollbar { width: 8px; }
+  #overlay-card .ovq-list::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
+  #overlay-card .ovq-list .item {
+    display: flex; align-items: center; gap: .6rem;
+    border: 1px solid var(--line); border-radius: 10px;
+    padding: .5rem .7rem; background: rgba(10, 15, 44, .5);
+  }
+  #overlay-card .ovq-list .item .st { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted); }
+  #overlay-card .ovq-list .item.complete .st { background: var(--pink); }
+  #overlay-card .ovq-list .item.generating .st { background: #ffd166; }
+  #overlay-card .ovq-list .item.failed .st { background: #ff5c7a; }
+  #overlay-card .ovq-list .item .t { flex: 1; min-width: 0; }
+  #overlay-card .ovq-list .item .t b { display: block; font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #overlay-card .ovq-list .item .t span { color: var(--muted); font-size: .76rem; }
+  #overlay-card .ovq-list .empty { color: var(--muted); font-size: .8rem; padding: .3rem 0; }
 
   /* slop-enabled checkbox + the editable trigger rows */
   .spt-check { width: 18px; height: 18px; accent-color: var(--pink); cursor: pointer; }
@@ -411,19 +437,16 @@
     <button data-pane="account"><span class="ic">👤</span><span class="navlabel">Account</span></button>
     <div class="divider"></div>
     <a href="/deck.html" target="_blank" rel="opener">
-      <button class="copy-link" data-copy="/deck.html" title="copy link to this screen">⧉</button>
-      <span class="ic">🎛️</span><span class="navlabel">Deck</span><span class="out-arrow">↗</span>
+      <span class="ic">🎛️</span><span class="navlabel">Deck</span><button class="copy-link" data-copy="/deck.html" title="copy link to this screen">⧉</button><span class="out-arrow">↗</span>
     </a>
     <a href="/slop-play.html" target="_blank" rel="opener">
-      <button class="copy-link" data-copy="/slop-play.html" title="copy link to this screen">⧉</button>
-      <span class="ic">📺</span><span class="navlabel">Slop</span><span class="out-arrow">↗</span>
+      <span class="ic">📺</span><span class="navlabel">Slop</span><button class="copy-link" data-copy="/slop-play.html" title="copy link to this screen">⧉</button><span class="out-arrow">↗</span>
     </a>
     <a href="/slop.html" id="overlay-link" target="_blank" rel="opener">
-      <button class="copy-link" id="overlay-copy" data-copy="" title="copy the OBS browser-source URL">⧉</button>
-      <span class="ic">🖼️</span><span class="navlabel">Overlay</span><span class="out-arrow">↗</span>
+      <span class="ic">🖼️</span><span class="navlabel">Overlay</span><button class="copy-link" id="overlay-copy" data-copy="" title="copy the OBS browser-source URL">⧉</button><span class="out-arrow">↗</span>
     </a>
   </nav>
-  <button class="ghost btn collapse-btn" id="collapse">⟨⟩</button>
+  <button class="ghost btn collapse-btn" id="collapse" title="collapse / expand the drawer">‹</button>
 </aside>
 
 <main>
@@ -675,6 +698,15 @@
             <button type="button" class="key-eye" id="overlay-eye" title="reveal the URL">👁</button>
           </div>
         </div>
+        <!-- The queues under the overlay (the 2026-12-08 ruling): a
+             scrollable monitor of the MODERATION queue (the build cards)
+             and the PLAYBACK queue (the plays) — the old deck-queue look. -->
+        <div class="set-body" style="display:block; margin-top:.6rem;">
+          <div class="ovq-head">moderation queue</div>
+          <div class="ovq-list" id="ovq-moderation"></div>
+          <div class="ovq-head" style="margin-top:.7rem">playback queue</div>
+          <div class="ovq-list" id="ovq-playback"></div>
+        </div>
       </div>
 
       <div class="card set-card">
@@ -844,6 +876,7 @@
     renderBuildQueue();
     fillSettings();
     syncWorkshopDefaults();
+    renderOverlayQueues();
   }
 
   // The generator pod indicator (the designer's ruling): green Ready when
@@ -919,7 +952,11 @@
     });
   });
   document.getElementById('collapse').addEventListener('click', () => {
-    document.getElementById('drawer').classList.toggle('collapsed');
+    const aside = document.getElementById('drawer');
+    const collapsed = aside.classList.toggle('collapsed');
+    // the simple chevron (the 2026-12-08 ruling): ‹ when expanded (collapse),
+    // › when collapsed (expand)
+    document.getElementById('collapse').textContent = collapsed ? '›' : '‹';
   });
 
   // the Deck/Slop copy-link chips: copy that screen's URL, never navigate
@@ -1101,6 +1138,37 @@
       SLOP.toast('Save failed: ' + e.message, true);
     }
   });
+
+  // The queues under the overlay (the 2026-12-08 ruling): a scrollable
+  // monitor of the moderation queue (the build cards) and the playback
+  // queue (the plays) — the old deck-queue look. Signature-guarded like
+  // the build queue: no repaint unless the content changed.
+  let lastOvqSig = null;
+  function renderOverlayQueues() {
+    const modBox = document.getElementById('ovq-moderation');
+    const playBox = document.getElementById('ovq-playback');
+    if (!modBox || !playBox) return;
+    const queue = (SNAPSHOT.queue || []).slice();
+    const plays = SNAPSHOT.plays || {};
+    const upcoming = (plays.upcoming || []).slice();
+    const current = plays.current;
+    const sig = queue.map((q) => `${q.id}:${q.status}`).join('|') + '#'
+      + (current ? current.name : '') + '#' + upcoming.map((u) => u.name).join('|');
+    if (sig === lastOvqSig) return;
+    lastOvqSig = sig;
+    modBox.innerHTML = queue.length ? queue.map((q) => {
+      const who = q.user?.displayName || q.user?.login || 'the deck';
+      const what = (q.input || q.text || q.prompt || '').trim();
+      return `<div class="item ${q.status || ''}">
+        <span class="st"></span>
+        <div class="t"><b>${escapeHtml(what.slice(0, 60) || 'untitled')}${what.length > 60 ? '…' : ''}</b><span>${statusLabel(q.status || 'buildqueued')} · ${escapeHtml(who)}</span></div>
+      </div>`;
+    }).join('') : '<div class="empty">Nothing awaiting moderation.</div>';
+    playBox.innerHTML = (current || upcoming.length) ? [
+      current ? `<div class="item complete"><span class="st"></span><div class="t"><b>${escapeHtml(current.title || current.name)}</b><span>now playing</span></div></div>` : '',
+      ...upcoming.map((u) => `<div class="item"><span class="st"></span><div class="t"><b>${escapeHtml(u.title || u.name)}</b><span>up next</span></div></div>`),
+    ].join('') : '<div class="empty">Nothing queued to play.</div>';
+  }
 
   const MOD_NOTES = {
     kid: 'Child-safe themes only. Very conservative in judgment.',
@@ -2006,8 +2074,13 @@
 
   // ---------- workshop: send to build + the live build queue ----------
   document.getElementById('send-build').addEventListener('click', async () => {
+    const sendBtn = document.getElementById('send-build');
     const prompt = document.getElementById('build-prompt').value.trim();
     if (!prompt) { SLOP.toast('Write a prompt first.', true); return; }
+    // grayed until the slop is successfully IN the queue (the 2026-12-08
+    // ruling): the button stays disabled for the whole request — no
+    // double-submits, and the user can't mistake a slow response for a miss
+    sendBtn.disabled = true;
     const body = { text: prompt };
     // the per-build overrides ride along when their toggles are on
     const ovs = [...document.querySelectorAll('#pane-workshop .ov-card')];
@@ -2022,13 +2095,16 @@
         document.getElementById('build-prompt').value = '';
       } else {
         SLOP.toast('The build was rejected: ' + (res.error || 'out of Slop Tokens?'), true);
+        sendBtn.disabled = false;
         return;
       }
     } catch (e) {
       SLOP.toast('Build failed: ' + e.message, true);
+      sendBtn.disabled = false;
       return;
     }
     await loadSnapshot(); // the SSE can't cross Cloudflare — refresh directly
+    sendBtn.disabled = false; // queued and visible — submissions re-open
   });
 
   // ---------- the workshop: the build cards + the templates -------------
