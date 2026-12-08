@@ -315,11 +315,13 @@
   .spt-test input { width: 100%; }
   .spt-test .lbl { color: var(--muted); font-size: .78rem; margin-bottom: .3rem; }
   .spt-test { margin: .8rem 0 .4rem; }
-  /* the right pane's head: the 'Triggers' title + the cooldown control */
+  /* the right pane's head: the 'Triggers' title + the cooldown control
+     (an enabled/disabled toggle — off means no cooldown at all) */
   .spt-right-head { display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin-top: .2rem; }
   .spt-right-head b { font-size: .95rem; }
-  .spt-right-head label { display: inline-flex; align-items: center; gap: .4rem; color: var(--muted); font-size: .76rem; }
-  .spt-right-head input { width: 74px; }
+  .spt-right-head label.spt-cd { display: inline-flex; align-items: center; gap: .5rem; color: var(--muted); font-size: .76rem; }
+  .spt-right-head label.spt-cd input { width: 64px; }
+  .spt-right-head label.spt-cd input:disabled { opacity: .4; }
   /* the left column's informational readout (below NSFW — the 2026-12-08
      ruling): moderation level + the remarks record, read-only */
   .spt-info { margin-top: .6rem; color: var(--muted); font-size: .78rem; line-height: 1.5; }
@@ -1224,10 +1226,14 @@
     }
   };
 
+  let previewRestartTimer = null;
   async function startPreviewMount(stage, triggerOverride) {
     if (!previewBundle || !stage) return;
     try {
       const { mountSlop } = await import('/lib/slop-sandbox.js');
+      // cancel any queued loop-restart: an explicit remount (the play button,
+      // a trigger test) supersedes it
+      if (previewRestartTimer) { clearTimeout(previewRestartTimer); previewRestartTimer = null; }
       previewMount?.stop();
       previewMount = mountSlop(stage, triggerOverride
         ? { ...previewBundle, trigger: triggerOverride }
@@ -1235,7 +1241,19 @@
         reportEnded: false, // a local preview — never touches the play queue
         muted: true,
         stageBg: '#0d1335',
-        onEnded: () => startPreviewMount(stage), // THE LOOP: replay instead of closing
+        onEnded: () => {
+          // THE LOOP: replay instead of closing — but ASYNCHRONOUSLY: a slop
+          // that ends instantly would otherwise recurse mount→end→mount
+          // synchronously, freezing the tab (seen live: click play → the
+          // animation stops → the browser crashes). The restart is queued
+          // with breathing room, de-duplicated, and dropped when the stage
+          // has left the DOM.
+          if (previewRestartTimer) return;
+          previewRestartTimer = setTimeout(() => {
+            previewRestartTimer = null;
+            if (stage.isConnected) startPreviewMount(stage);
+          }, 400);
+        },
       });
       previewMountStage = stage;
     } catch (err) { SLOP.toast('Preview failed: ' + err.message, true); }
@@ -1320,8 +1338,10 @@
           <div class="spt-right">
             <div class="spt-right-head">
               <b>Triggers</b>
-              <label title="the per-slop cooldown between plays">cooldown s
-                <input class="set-input" type="text" inputmode="numeric" pattern="[0-9]*" data-cooldown value="${cooldownSeconds ?? 60}">
+              <label class="spt-cd" title="the per-slop cooldown between plays">
+                <button type="button" class="toggle${(cooldownSeconds ?? 60) > 0 ? ' on' : ''}" data-cooldown-toggle title="cooldown enabled/disabled"></button>
+                <span>cooldown</span>
+                <input class="set-input" type="text" inputmode="numeric" pattern="[0-9]*" data-cooldown value="${cooldownSeconds ?? 60}"${(cooldownSeconds ?? 60) > 0 ? '' : ' disabled'}>
               </label>
             </div>
             <div class="spt-list"></div>
@@ -1344,7 +1364,15 @@
     const enabledBox = modal.querySelector('[data-slop-enabled]');
     const nsfwBox = modal.querySelector('[data-nsfw]');
     const cooldownBox = modal.querySelector('[data-cooldown]');
-    cooldownBox?.addEventListener('input', () => { cooldownSeconds = Math.max(0, Number(cooldownBox.value) || 0); });
+    const cdToggle = modal.querySelector('[data-cooldown-toggle]');
+    let cooldownOn = (cooldownSeconds ?? 60) > 0;
+    const syncCd = () => {
+      cdToggle?.classList.toggle('on', cooldownOn);
+      if (cooldownBox) cooldownBox.disabled = !cooldownOn;
+    };
+    cdToggle?.addEventListener('click', () => { cooldownOn = !cooldownOn; syncCd(); });
+    cooldownBox?.addEventListener('input', () => { if (cooldownOn) cooldownSeconds = Math.max(0, Number(cooldownBox.value) || 0); });
+    syncCd();
 
     function paint() {
       listBox.innerHTML = '';
@@ -1556,6 +1584,7 @@
       try {
         if (queueItem) await SLOP.api(`/slop/api/slop/queue/${encodeURIComponent(queueItem.id)}/decline`, { method: 'POST' });
         await SLOP.api(`/slop/api/slop/delete/${encodeURIComponent(name)}`, { method: 'POST' });
+        if (previewRestartTimer) { clearTimeout(previewRestartTimer); previewRestartTimer = null; }
         previewMount?.stop(); previewMount = null;
         backdrop.remove();
         await loadSnapshot();
@@ -1619,8 +1648,7 @@
         }
         if (loaded) {
           try {
-            const payload = { triggers: list.filter((t) => t.type !== 'playslop'), slopCommand: playslopOn, cooldownSeconds };
-            if (cooldownSeconds == null) delete payload.cooldownSeconds;
+            const payload = { triggers: list.filter((t) => t.type !== 'playslop'), slopCommand: playslopOn, cooldownSeconds: cooldownOn ? Math.max(0, cooldownSeconds ?? 60) : 0 };
             await SLOP.api(`/slop/api/slop/triggers/${encodeURIComponent(name)}`, { body: payload });
             SLOP.toast('Triggers saved.');
           } catch (e) {
@@ -1630,6 +1658,7 @@
         }
       }
       backdrop.remove();
+      if (previewRestartTimer) { clearTimeout(previewRestartTimer); previewRestartTimer = null; }
       previewMount?.stop(); // the preview loop dies with the modal
       previewMount = null;
       loadSnapshot();
