@@ -165,31 +165,27 @@ function connectEvents() {
 }
 
 document.addEventListener('click', (e) => {
+  // The slopbot confirmation standard (2026-12-08): first click → "sure?",
+  // second click → the action; reverts on its own after 2s of quiet.
   const cancel = e.target.closest('[data-cancel]');
   if (cancel) {
-    const yes = e.target.closest('[data-yes]');
-    const no = e.target.closest('[data-no]');
-    if (yes) {
+    if (cancel.dataset.asking === '1') {
       window.slopSureReset(cancel);
       hiddenGen.add(cancel.dataset.cancel);
       render(current);
       return;
     }
-    if (no || cancel.dataset.asking === '1') { window.slopSureReset(cancel); return; }
     window.slopSure(cancel);
     return;
   }
   const unqueue = e.target.closest('[data-unqueue]');
   if (unqueue) {
-    const yes = e.target.closest('[data-yes]');
-    const no = e.target.closest('[data-no]');
-    if (yes) {
+    if (unqueue.dataset.asking === '1') {
       window.slopSureReset(unqueue);
       hiddenPlay.add(unqueue.dataset.unqueue);
       render(current);
       return;
     }
-    if (no || unqueue.dataset.asking === '1') { window.slopSureReset(unqueue); return; }
     window.slopSure(unqueue);
     return;
   }

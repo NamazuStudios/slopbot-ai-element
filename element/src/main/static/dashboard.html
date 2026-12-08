@@ -238,17 +238,34 @@
   .pod-pill.standby::before { background: #fbbf24; box-shadow: 0 0 6px rgba(251, 191, 36, .8); }
 
   /* ---- per-slop settings modal (preview + triggers) ---- */
+  /* The 2026-12-08 'Pane Organization' ruling: ~80% of the page width, two
+     columns on a 2/3 split — left: preview + fixed settings; right: the
+     trigger manager. Stacks below 900px (second-monitor / OBS widths). */
   .slop-modal {
-    width: min(640px, calc(100vw - 3rem)); max-height: calc(100vh - 4rem); overflow-y: auto;
+    width: min(80vw, 1180px); max-height: calc(100vh - 4rem); overflow-y: auto;
     background: linear-gradient(180deg, var(--panel) 0%, var(--panel-2) 100%);
     border: 1px solid var(--line); border-radius: 14px;
     padding: 1.1rem 1.2rem;
     box-shadow: 0 24px 60px rgba(0, 0, 0, .5);
   }
   .spt-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: .8rem; }
-  .spt-head h4 { margin: 0; font-size: 1.02rem; }
+  .spt-head h4 { margin: 0; font-size: 1.02rem; display: flex; align-items: center; gap: .5rem; min-width: 0; }
+  .spt-head h4 .ttl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .spt-head h4 .pencil { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: .85rem; padding: .15rem .4rem; border-radius: 6px; flex: none; }
+  .spt-head h4 .pencil:hover { color: #fff; background: rgba(255,255,255,.08); }
+  .spt-head h4 input.set-input { max-width: 420px; }
   .spt-head .x { border: 0; background: transparent; color: var(--muted); font-size: 1.1rem; cursor: pointer; padding: .2rem .5rem; border-radius: 8px; }
   .spt-head .x:hover { color: #fff; background: rgba(255,255,255,.08); }
+  /* the verdict row: TOP, above the canvas, LEFT-aligned (the 2026-12-08
+     ruling) — Accept / Reject / Delete, each Sure?-confirmed */
+  .spt-verdicts { display: flex; gap: .5rem; align-items: center; margin-bottom: .8rem; }
+  .spt-verdicts .btn { padding: .35rem 1rem; }
+  .spt-verdicts .btn:disabled { opacity: .4; cursor: default; }
+  .spt-verdicts .btn.danger { border-color: #ff5c7a; color: #ff5c7a; }
+  .spt-cols { display: grid; grid-template-columns: 2fr 1fr; gap: 1.1rem; align-items: start; }
+  @media (max-width: 900px) { .spt-cols { grid-template-columns: 1fr; } }
+  .spt-left, .spt-right { min-width: 0; }
+  .spt-right { border: 1px solid var(--line); border-radius: 12px; padding: .8rem .9rem; background: rgba(10, 15, 44, .35); }
   .spt-stage {
     position: relative; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden;
     border: 1px solid var(--line); display: grid; place-items: center;
@@ -271,29 +288,53 @@
   .spt-stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
   .spt-row .tst { border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: .1rem .4rem; border-radius: 6px; font-size: .8rem; flex: none; }
   .spt-row .tst:hover { color: #fff; background: rgba(255,255,255,.08); }
-  .spt-list { display: flex; flex-direction: column; gap: .4rem; margin: .8rem 0; }
+  .spt-list { display: flex; flex-direction: column; gap: .4rem; margin: .8rem 0 .5rem; }
+  /* The 2026-12-08 ruling: each trigger row is TWO lines when collapsed —
+     line 1 the type label, line 2 the essential controls (test, enable,
+     remove) — expanding reveals the detail editors below. */
   .spt-row {
-    display: flex; align-items: center; gap: .7rem;
+    display: flex; flex-direction: column; gap: .3rem;
     border: 1px solid var(--line); border-radius: 10px; padding: .5rem .7rem;
     background: rgba(10, 15, 44, .5);
   }
   .spt-row.off { opacity: .45; }
   .spt-row.matched { border-color: var(--pink); box-shadow: 0 0 0 1px var(--pink); }
-  .spt-row .det { flex: 1; min-width: 0; }
-  .spt-row .det b { display: block; font-size: .88rem; }
-  .spt-row .det span { color: var(--muted); font-size: .76rem; }
-  .spt-row .rm { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: .95rem; padding: .15rem .45rem; border-radius: 6px; }
+  .spt-row .spt-line1 { display: flex; align-items: center; gap: .5rem; cursor: pointer; user-select: none; }
+  .spt-row .spt-line1 .chev { color: var(--muted); font-size: .7rem; transition: transform .15s; flex: none; }
+  .spt-row.open .spt-line1 .chev { transform: rotate(90deg); }
+  .spt-row .spt-line1 b { flex: 1; min-width: 0; font-size: .88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .spt-row .spt-line2 { display: flex; align-items: center; gap: .7rem; padding-left: 1.1rem; }
+  .spt-row .spt-line2 .det { flex: 1; min-width: 0; }
+  .spt-row .spt-line2 .det span { color: var(--muted); font-size: .76rem; }
+  .spt-row .spt-line2 .det span.warn { color: var(--warn); }
+  .spt-row .spt-line2 label.en { display: inline-flex; align-items: center; gap: .35rem; color: var(--muted); font-size: .78rem; cursor: pointer; }
+  .spt-row .rm { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: .95rem; padding: .15rem .45rem; border-radius: 6px; flex: none; }
   .spt-row .rm:hover { color: #ff5c7a; background: rgba(255, 59, 92, .12); }
   .spt-add { display: flex; gap: .5rem; margin-bottom: .8rem; }
   .spt-add select { flex: 1; }
   .spt-test input { width: 100%; }
   .spt-test .lbl { color: var(--muted); font-size: .78rem; margin-bottom: .3rem; }
+  .spt-test { margin: .8rem 0 .4rem; }
+  /* the right pane's head: the 'Triggers' title + the cooldown control
+     (an enabled/disabled toggle — off means no cooldown at all) */
+  .spt-right-head { display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin-top: .2rem; }
+  .spt-right-head b { font-size: .95rem; }
+  .spt-right-head label.spt-cd { display: inline-flex; align-items: center; gap: .5rem; color: var(--muted); font-size: .76rem; }
+  .spt-right-head label.spt-cd input { width: 64px; }
+  .spt-right-head label.spt-cd input:disabled { opacity: .4; }
+  /* the left column's informational readout (below NSFW — the 2026-12-08
+     ruling): moderation level + the remarks record, read-only */
+  .spt-info { margin-top: .6rem; color: var(--muted); font-size: .78rem; line-height: 1.5; }
+  .spt-info b { color: #fff; font-size: .78rem; }
+  .spt-info .row-info { display: flex; gap: .4rem; align-items: baseline; }
+  .spt-info .row-info .k { min-width: 96px; color: var(--muted); }
   .slop-modal .btns { display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1rem; }
 
   /* slop-enabled checkbox + the editable trigger rows */
   .spt-check { width: 18px; height: 18px; accent-color: var(--pink); cursor: pointer; }
   .spt-enabled { margin: .8rem 0 .5rem; }
-  .spt-row .spt-edit { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; margin-top: .45rem; width: 100%; }
+  .spt-row .spt-edit { display: none; }
+  .spt-row.open .spt-edit { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; margin-top: .45rem; width: 100%; border-top: 1px solid var(--line); padding-top: .45rem; }
   .spt-row .spt-edit select { width: auto; min-width: 118px; }
   .spt-row .spt-edit input[data-patterns] { flex: 1; min-width: 160px; }
   .spt-row .spt-edit .spt-kv { display: inline-flex; align-items: center; gap: .45rem; color: var(--muted); font-size: .8rem; }
@@ -1016,23 +1057,17 @@
     const glass = e.target.closest('.glass');
     if (glass) {
       // the quick inline "sure?" — no modal. First click asks (auto-reverts
-      // after a moment); yes reveals this card; no or re-click reverts.
-      const yes = e.target.closest('[data-yes]');
-      const no = e.target.closest('[data-no]');
-      if (yes) {
+      // after ~2s). The confirmation standard: first click asks "sure?", the
+      // second click reveals this card.
+      if (glass.classList.contains('asking')) {
         clearTimeout(glass._t);
         window.__nsfwRevealed.add(glass.dataset.title);
         renderSlops();
         return;
       }
-      if (no || glass.classList.contains('asking')) {
-        clearTimeout(glass._t);
-        renderSlops();
-        return;
-      }
       glass.classList.add('asking');
-      glass.innerHTML = '<span class="tag">sure?</span><span class="ask"><b data-yes>yes</b><b data-no>no</b></span>';
-      glass._t = setTimeout(renderSlops, 3000);
+      glass.innerHTML = '<span class="tag">sure?</span><em>click again to reveal</em>';
+      glass._t = setTimeout(renderSlops, 2000);
       return;
     }
     const pill = e.target.closest('[data-pill]');
@@ -1048,9 +1083,8 @@
     if (gear) { openSlopSettings(gear.dataset.gear); return; }
     const del = e.target.closest('[data-del]');
     if (del) {
-      const yes = e.target.closest('[data-yes]');
-      const no = e.target.closest('[data-no]');
-      if (yes) {
+      // the confirmation standard: first click → "sure?", second click → delete
+      if (del.dataset.asking === '1') {
         window.slopSureReset(del);
         if (SNAPSHOT) {
           SLOP.api(`/slop/api/slop/delete/${encodeURIComponent(del.dataset.del)}`, { method: 'POST' })
@@ -1063,7 +1097,6 @@
         }
         return;
       }
-      if (no || del.dataset.asking === '1') { window.slopSureReset(del); return; }
       window.slopSure(del);
     }
   });
@@ -1193,10 +1226,14 @@
     }
   };
 
+  let previewRestartTimer = null;
   async function startPreviewMount(stage, triggerOverride) {
     if (!previewBundle || !stage) return;
     try {
       const { mountSlop } = await import('/lib/slop-sandbox.js');
+      // cancel any queued loop-restart: an explicit remount (the play button,
+      // a trigger test) supersedes it
+      if (previewRestartTimer) { clearTimeout(previewRestartTimer); previewRestartTimer = null; }
       previewMount?.stop();
       previewMount = mountSlop(stage, triggerOverride
         ? { ...previewBundle, trigger: triggerOverride }
@@ -1204,7 +1241,19 @@
         reportEnded: false, // a local preview — never touches the play queue
         muted: true,
         stageBg: '#0d1335',
-        onEnded: () => startPreviewMount(stage), // THE LOOP: replay instead of closing
+        onEnded: () => {
+          // THE LOOP: replay instead of closing — but ASYNCHRONOUSLY: a slop
+          // that ends instantly would otherwise recurse mount→end→mount
+          // synchronously, freezing the tab (seen live: click play → the
+          // animation stops → the browser crashes). The restart is queued
+          // with breathing room, de-duplicated, and dropped when the stage
+          // has left the DOM.
+          if (previewRestartTimer) return;
+          previewRestartTimer = setTimeout(() => {
+            previewRestartTimer = null;
+            if (stage.isConnected) startPreviewMount(stage);
+          }, 400);
+        },
       });
       previewMountStage = stage;
     } catch (err) { SLOP.toast('Preview failed: ' + err.message, true); }
@@ -1230,36 +1279,45 @@
     // the !{playback command} eligibility is the slop's slopCommand flag —
     // shown as the synthetic first row, saved back as slopCommand
     let playslopOn = slopCommand;
-    const title = slop.title;
+    let title = slop.title;
     // The completed build's queue item (the review linkage): the Accept /
     // Reject buttons on TOP of the modal act through the queue action when
     // the slop came from a build (removing the queue card with it), else
     // through the name-scoped pending routes.
     const queueItem = (SNAPSHOT?.queue ?? []).find((q) => q.slopName === name && q.status === 'complete');
-    const pending = Boolean(slop.stateKind === 'pending' || slop.pending || queueItem);
-    const rejected = Boolean(slop.rejected || slop.stateKind === 'rejected');
+    const regEntry = (SNAPSHOT?.registered ?? []).find((r) => r.name === name) || {};
+    const moderation = regEntry.moderation || (slop.pending ? 'PENDING' : 'APPROVED');
+    const accepted = moderation === 'APPROVED';
+    const rejected = moderation === 'REJECTED';
 
     const backdrop = document.createElement('div');
     backdrop.className = 'confirm-backdrop';
     backdrop.innerHTML = `
       <div class="slop-modal">
         <div class="spt-head">
-          <h4>${title} — preview &amp; triggers</h4>
-          <span style="display:flex; gap:.5rem; align-items:center;">
-            ${pending ? `<input class="set-input" data-reject-reason placeholder="reject reason (optional)" style="max-width:150px; padding:.25rem .5rem; font-size:.8rem" spellcheck="false">
-              <button class="btn" style="padding:.3rem .9rem" data-modal-accept>Accept</button>
-              <button class="btn ghost" style="padding:.3rem .9rem" data-modal-decline>Reject</button>
-              <button class="btn ghost" style="padding:.3rem .9rem; border-color:#ff5c7a; color:#ff5c7a" data-modal-reject-delete title="reject, then hide it — the copy is retained">Reject And Delete</button>` : ''}
-            ${(!pending && rejected) ? `<button class="btn" style="padding:.3rem .9rem" data-modal-reapprove title="a rejected slop can be re-approved later">Re-approve</button>` : ''}
-            <button class="x" data-x="close" title="close">✕</button>
-          </span>
+          <h4><span class="ttl" data-title>${title}</span><button class="pencil" data-pencil title="rename this slop">✎</button></h4>
+          <button class="x" data-x="close" title="close">✕</button>
         </div>
-        <div class="spt-stage" data-stage>
-          <span class="scene-title">${title}</span>
-          <button class="play" title="preview this slop"><span>▶</span></button>
+        <!-- The verdict row (the 2026-12-08 ruling): TOP, above the canvas,
+             LEFT-aligned. Accept disabled when accepted, Reject disabled when
+             rejected, Delete always visible — each Sure?-confirmed. -->
+        <div class="spt-verdicts">
+          <button class="btn" data-verdict-accept${accepted ? ' disabled' : ''} title="${rejected ? 're-approve — it can air again' : 'approve — it can air'}">Accept</button>
+          <button class="btn ghost" data-verdict-reject${rejected ? ' disabled' : ''} title="reject — glassed, out of plays, re-approvable">Reject</button>
+          <button class="btn ghost danger" data-verdict-delete title="hide this slop — the copy is retained">Delete</button>
         </div>
-        <div class="spt-enabled card set-card">
-          <div class="set-row">
+        <div class="spt-cols">
+          <div class="spt-left">
+            <div class="spt-stage" data-stage>
+              <span class="scene-title">${title}</span>
+              <button class="play" title="preview this slop"><span>▶</span></button>
+            </div>
+            <div class="spt-test">
+              <div class="lbl">Test a chat line — matching triggers light up</div>
+              <input class="set-input" data-test placeholder="e.g. I love raccoons" spellcheck="false" autocomplete="off">
+            </div>
+            <div class="spt-enabled card set-card">
+              <div class="set-row">
             <div class="lab"><b>Slop enabled</b><span>a disabled slop cannot be triggered and won't appear in the !slop search</span></div>
             <div class="set-ctl"><input type="checkbox" data-slop-enabled class="spt-check" ${slop.enabled !== false ? 'checked' : ''}></div>
           </div>
@@ -1268,16 +1326,32 @@
             <div class="set-ctl"><input type="checkbox" data-nsfw class="spt-check" ${slop.nsfw ? 'checked' : ''}></div>
           </div>
         </div>
-        <div class="spt-list"></div>
-        <div class="spt-add">
-          <select class="set-input" data-add-type>
-            ${TRIGGER_TYPES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}
-          </select>
-          <button class="btn ghost" data-add>Add trigger</button>
-        </div>
-        <div class="spt-test">
-          <div class="lbl">Test a chat line — matching triggers light up</div>
-          <input class="set-input" data-test placeholder="e.g. I love raccoons" spellcheck="false" autocomplete="off">
+            <!-- the informational readout (the 2026-12-08 ruling): below NSFW,
+                 read-only -->
+            <div class="spt-info">
+              <div class="row-info"><span class="k">moderation</span><span>${moderation.toLowerCase()}</span></div>
+              <div class="row-info"><span class="k">level</span><span>${regEntry.moderationLevel || '—'}</span></div>
+              <div class="row-info"><span class="k">built in</span><span>${regEntry.buildSeconds ? regEntry.buildSeconds + 's' : '—'}</span></div>
+              <div class="row-info"><span class="k">plays</span><span>${regEntry.playCount ?? 0}</span></div>
+            </div>
+          </div>
+          <div class="spt-right">
+            <div class="spt-right-head">
+              <b>Triggers</b>
+              <label class="spt-cd" title="the per-slop cooldown between plays">
+                <button type="button" class="toggle${(cooldownSeconds ?? 60) > 0 ? ' on' : ''}" data-cooldown-toggle title="cooldown enabled/disabled"></button>
+                <span>cooldown</span>
+                <input class="set-input" type="text" inputmode="numeric" pattern="[0-9]*" data-cooldown value="${cooldownSeconds ?? 60}"${(cooldownSeconds ?? 60) > 0 ? '' : ' disabled'}>
+              </label>
+            </div>
+            <div class="spt-list"></div>
+            <div class="spt-add">
+              <select class="set-input" data-add-type>
+                ${TRIGGER_TYPES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}
+              </select>
+              <button class="btn ghost" data-add>Add trigger</button>
+            </div>
+          </div>
         </div>
         <div class="btns">
           <button class="btn ghost" data-x="cancel">Cancel</button>
@@ -1289,11 +1363,21 @@
     const listBox = modal.querySelector('.spt-list');
     const enabledBox = modal.querySelector('[data-slop-enabled]');
     const nsfwBox = modal.querySelector('[data-nsfw]');
+    const cooldownBox = modal.querySelector('[data-cooldown]');
+    const cdToggle = modal.querySelector('[data-cooldown-toggle]');
+    let cooldownOn = (cooldownSeconds ?? 60) > 0;
+    const syncCd = () => {
+      cdToggle?.classList.toggle('on', cooldownOn);
+      if (cooldownBox) cooldownBox.disabled = !cooldownOn;
+    };
+    cdToggle?.addEventListener('click', () => { cooldownOn = !cooldownOn; syncCd(); });
+    cooldownBox?.addEventListener('input', () => { if (cooldownOn) cooldownSeconds = Math.max(0, Number(cooldownBox.value) || 0); });
+    syncCd();
 
     function paint() {
       listBox.innerHTML = '';
       if (!list.length) {
-        listBox.innerHTML = '<div class="spt-row"><div class="det"><b>No triggers</b><span>add one below — this slop never plays without one</span></div></div>';
+        listBox.innerHTML = '<div class="spt-row"><div class="spt-line1"><b>No triggers</b></div><div class="spt-line2"><div class="det"><span>add one below — this slop never plays without one</span></div></div></div>';
         return;
       }
       for (const t of list) {
@@ -1301,13 +1385,31 @@
         row.className = 'spt-row' + (t.enabled ? '' : ' off');
         row.dataset.id = t.id;
         const removable = t.type !== 'playslop';
+        // The two-line collapsible row (the 2026-12-08 ruling): line 1 the
+        // type label, line 2 the ESSENTIAL controls (test / enable / remove)
+        // — always visible; expanding reveals the detail editors.
         row.innerHTML = `
-          <div class="det"><b>${trigLabel(t)}</b><span data-det></span></div>
-          ${t.type !== 'playslop' ? '<button class="tst" title="test this trigger in the preview loop">▶</button>' : ''}
-          <button class="toggle ${t.enabled ? 'on' : ''}" title="enable/disable"></button>
-          ${removable ? '<button class="rm" title="Remove this trigger">✕</button>' : ''}`;
+          <div class="spt-line1" title="expand to edit the details">
+            <span class="chev">▶</span><b>${trigLabel(t)}</b>
+          </div>
+          <div class="spt-line2">
+            ${t.type !== 'playslop' ? '<button class="tst" title="test this trigger in the preview loop">▶</button>' : ''}
+            <label class="en"><input type="checkbox" class="spt-check chk-en" ${t.enabled ? 'checked' : ''}> on</label>
+            <div class="det"><span data-det></span></div>
+            ${removable ? '<button class="rm" title="Remove this trigger">✕</button>' : ''}
+          </div>`;
         if (t.type === 'playslop') t.__onPlayslop = () => { playslopOn = t.enabled; };
+        row.querySelector('.spt-line1').addEventListener('click', () => {
+          row.classList.toggle('open');
+          if (row.classList.contains('open')) paintDetail();
+        });
+        if (t.__open) row.classList.add('open');
         row.querySelector('.tst')?.addEventListener('click', () => testTrigger(t));
+        row.querySelector('.chk-en')?.addEventListener('change', (e) => {
+          t.enabled = e.target.checked;
+          row.classList.toggle('off', !t.enabled);
+          if (t.__onPlayslop) t.__onPlayslop();
+        });
         const det = row.querySelector('[data-det]');
         function paintDetail() {
           det.textContent = trigDetail(t);
@@ -1355,7 +1457,7 @@
               paintRowMeta(row, t);
             });
           }
-          if (edit.childNodes.length) det.parentElement.appendChild(edit);
+          if (edit.childNodes.length) det.closest('.spt-row').appendChild(edit);
           paintRowMeta(row, t);
         }
         function paintRowMeta(row, t) {
@@ -1363,12 +1465,6 @@
           det.classList.toggle('warn', t.type === 'redemption' && !t.reward);
         }
         paintDetail();
-        row.querySelector('.toggle').addEventListener('click', (e) => {
-          t.enabled = !t.enabled;
-          e.target.classList.toggle('on', t.enabled);
-          row.classList.toggle('off', !t.enabled);
-          if (t.__onPlayslop) t.__onPlayslop();
-        });
         const rm = row.querySelector('.rm');
         if (rm) rm.addEventListener('click', () => {
           list.splice(list.indexOf(t), 1);
@@ -1434,50 +1530,96 @@
     modal.querySelector('.play')?.addEventListener('click', () => bootPreview());
     if (loaded) bootPreview(); // auto-start: the pane opens with the slop in motion
 
-    // The review buttons (pending slops only — the designer's ruling; the
-    // 2026-12-07 revision: Reject RETAINS the slop (glassed, re-approvable),
-    // Reject And Delete also hides it — the copy is retained server-side).
-    const acceptBtn = modal.querySelector('[data-modal-accept]');
-    const declineBtn = modal.querySelector('[data-modal-decline]');
-    const rejectDeleteBtn = modal.querySelector('[data-modal-reject-delete]');
-    const reapproveBtn = modal.querySelector('[data-modal-reapprove]');
-    const reasonInput = modal.querySelector('[data-reject-reason]');
-    const rejectBody = () => ({ reason: (reasonInput?.value || '').trim() || undefined });
-    const reviewDone = () => { previewMount?.stop(); previewMount = null; backdrop.remove(); loadSnapshot(); };
-    acceptBtn?.addEventListener('click', async () => {
-      acceptBtn.disabled = true;
+    // The verdict row (the 2026-12-08 ruling): Accept / Reject / Delete —
+    // TOP above the canvas, left-aligned, always present. Accept disabled
+    // when accepted; Reject disabled when rejected; Delete always visible.
+    // Every action is gated with the "Sure?" morph-confirm and the pane
+    // STAYS OPEN, refreshing its own state (the reviewer keeps watching).
+    const acceptBtn = modal.querySelector('[data-verdict-accept]');
+    const rejectBtn = modal.querySelector('[data-verdict-reject]');
+    const deleteBtn = modal.querySelector('[data-verdict-delete]');
+    const rejectBody = () => ({}); // the reason input was removed (the 2026-12-08 revision)
+    const refreshVerdictState = () => {
+      const fresh = (SNAPSHOT?.registered ?? []).find((r) => r.name === name);
+      const m = fresh?.moderation || moderation;
+      acceptBtn.disabled = m === 'APPROVED';
+      rejectBtn.disabled = m === 'REJECTED';
+    };
+    const acted = async (msg) => {
+      SLOP.toast(msg);
+      await loadSnapshot();
+      refreshVerdictState();
+      // refresh the informational readout in place
+      const fresh = (SNAPSHOT?.registered ?? []).find((r) => r.name === name);
+      if (fresh) {
+        modal.querySelector('.spt-info').innerHTML =
+          `<div class="row-info"><span class="k">moderation</span><span>${(fresh.moderation || 'APPROVED').toLowerCase()}</span></div>
+           <div class="row-info"><span class="k">level</span><span>${fresh.moderationLevel || '—'}</span></div>
+           <div class="row-info"><span class="k">built in</span><span>${fresh.buildSeconds ? fresh.buildSeconds + 's' : '—'}</span></div>
+           <div class="row-info"><span class="k">plays</span><span>${fresh.playCount ?? 0}</span></div>`;
+      }
+    };
+    const sureAct = (btn, fn) => btn.addEventListener('click', () => {
+      if (btn.disabled) return;
+      // The slopbot confirmation standard: first click → "sure?", second
+      // click → the action; reverts on its own after 2s of quiet.
+      if (btn.dataset.asking === '1') { window.slopSureReset(btn); fn(); return; }
+      window.slopSure(btn);
+    });
+    sureAct(acceptBtn, async () => {
       try {
         if (queueItem) await SLOP.api(`/slop/api/slop/queue/${encodeURIComponent(queueItem.id)}/accept`, { method: 'POST' });
         else await SLOP.api(`/slop/api/slop/pending/approve/${encodeURIComponent(name)}`, { method: 'POST' });
-        SLOP.toast('Accepted — it can air.');
-        reviewDone();
-      } catch (e) { SLOP.toast('Accept failed: ' + e.message, true); acceptBtn.disabled = false; }
+        await acted('Accepted — it can air.');
+      } catch (e) { SLOP.toast('Accept failed: ' + e.message, true); }
     });
-    declineBtn?.addEventListener('click', async () => {
-      declineBtn.disabled = true;
+    sureAct(rejectBtn, async () => {
       try {
         if (queueItem) await SLOP.api(`/slop/api/slop/queue/${encodeURIComponent(queueItem.id)}/decline`, { method: 'POST' });
-        await SLOP.api(`/slop/api/slop/pending/reject/${encodeURIComponent(name)}`, { method: 'POST', body: rejectBody() });
-        SLOP.toast('Rejected — glassed, re-approvable.');
-        reviewDone();
-      } catch (e) { SLOP.toast('Reject failed: ' + e.message, true); declineBtn.disabled = false; }
+        else await SLOP.api(`/slop/api/slop/pending/reject/${encodeURIComponent(name)}`, { method: 'POST', body: rejectBody() });
+        await acted('Rejected — glassed, out of plays, re-approvable.');
+      } catch (e) { SLOP.toast('Reject failed: ' + e.message, true); }
     });
-    rejectDeleteBtn?.addEventListener('click', async () => {
-      rejectDeleteBtn.disabled = true;
+    sureAct(deleteBtn, async () => {
       try {
         if (queueItem) await SLOP.api(`/slop/api/slop/queue/${encodeURIComponent(queueItem.id)}/decline`, { method: 'POST' });
-        await SLOP.api(`/slop/api/slop/pending/reject/${encodeURIComponent(name)}`, { method: 'POST', body: { ...rejectBody(), delete: true } });
-        SLOP.toast('Rejected and deleted — hidden, copy retained.');
-        reviewDone();
-      } catch (e) { SLOP.toast('Reject-and-delete failed: ' + e.message, true); rejectDeleteBtn.disabled = false; }
+        await SLOP.api(`/slop/api/slop/delete/${encodeURIComponent(name)}`, { method: 'POST' });
+        if (previewRestartTimer) { clearTimeout(previewRestartTimer); previewRestartTimer = null; }
+        previewMount?.stop(); previewMount = null;
+        backdrop.remove();
+        await loadSnapshot();
+        SLOP.toast('Deleted — hidden, copy retained.');
+      } catch (e) { SLOP.toast('Delete failed: ' + e.message, true); }
     });
-    reapproveBtn?.addEventListener('click', async () => {
-      reapproveBtn.disabled = true;
-      try {
-        await SLOP.api(`/slop/api/slop/pending/approve/${encodeURIComponent(name)}`, { method: 'POST' });
-        SLOP.toast('Re-approved — it can air.');
-        reviewDone();
-      } catch (e) { SLOP.toast('Re-approve failed: ' + e.message, true); reapproveBtn.disabled = false; }
+
+    // The title's pencil edit (the 2026-12-08 ruling): inline rename, saved
+    // through the title patch route.
+    const titleSpan = modal.querySelector('[data-title]');
+    modal.querySelector('[data-pencil]')?.addEventListener('click', () => {
+      const input = document.createElement('input');
+      input.className = 'set-input';
+      input.value = titleSpan.textContent;
+      input.spellcheck = false;
+      titleSpan.replaceWith(input);
+      input.focus();
+      input.select();
+      const commit = async () => {
+        const v = input.value.trim();
+        if (v && v !== title) {
+          try {
+            await SLOP.api(`/slop/api/slop/title/${encodeURIComponent(name)}`, { method: 'POST', body: { title: v } });
+            title = v;
+            SLOP.toast('Renamed.');
+          } catch (e) { SLOP.toast('Rename failed: ' + e.message, true); }
+        }
+        input.replaceWith(titleSpan);
+        titleSpan.textContent = title;
+      };
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') commit();
+        if (e.key === 'Escape') { input.replaceWith(titleSpan); titleSpan.textContent = title; }
+      });
+      input.addEventListener('blur', commit);
     });
 
     // The trigger test: each declared trigger row gains a ▶ that remounts
@@ -1506,8 +1648,7 @@
         }
         if (loaded) {
           try {
-            const payload = { triggers: list.filter((t) => t.type !== 'playslop'), slopCommand: playslopOn, cooldownSeconds };
-            if (cooldownSeconds == null) delete payload.cooldownSeconds;
+            const payload = { triggers: list.filter((t) => t.type !== 'playslop'), slopCommand: playslopOn, cooldownSeconds: cooldownOn ? Math.max(0, cooldownSeconds ?? 60) : 0 };
             await SLOP.api(`/slop/api/slop/triggers/${encodeURIComponent(name)}`, { body: payload });
             SLOP.toast('Triggers saved.');
           } catch (e) {
@@ -1517,6 +1658,7 @@
         }
       }
       backdrop.remove();
+      if (previewRestartTimer) { clearTimeout(previewRestartTimer); previewRestartTimer = null; }
       previewMount?.stop(); // the preview loop dies with the modal
       previewMount = null;
       loadSnapshot();

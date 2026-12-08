@@ -453,6 +453,22 @@ class SlopResource {
     }
 
     @POST
+    @Path("/title/{name}")
+    @Consumes(MediaType.APPLICATION_JSON)
+    fun renameSlop(
+        @PathParam("name") name: String,
+        body: Map<String, Any?>?,
+        @Context request: jakarta.servlet.http.HttpServletRequest,
+    ): Response {
+        auth.requireStreamerOrSuperuser(request)
+        // The pane's pencil edit (the 2026-12-08 ruling): the display title
+        // patches through the same write-through the properties ride.
+        val title = body?.get("title")?.toString()?.trim()
+            ?: throw WebApplicationException(Response.status(400).entity(mapOf("error" to "title is required")).build())
+        return Response.ok(mapOf("ok" to engine.setTitle(name, title))).build()
+    }
+
+    @POST
     @Path("/pending/reject/{name}")
     @Consumes(MediaType.APPLICATION_JSON)
     fun pendingReject(

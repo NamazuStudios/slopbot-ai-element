@@ -726,10 +726,10 @@ class SlopEngine @Inject constructor(
 
     /** The operator's verdict: approve airs it (confetti + play). A REJECTED
      *  slop can be re-approved later (the 2026-12-07 ruling: rejection is a
-     *  reversible state, not a deletion). */
+     *  reversible state, not a deletion). A no-op when already APPROVED. */
     fun approvePending(name: String): Boolean {
         val entry = registered[name] ?: return false
-        if (!entry.pending && entry.moderation != Slop.MODERATION_REJECTED) return false
+        if (entry.moderation == Slop.MODERATION_APPROVED) return false
         entry.pending = false
         entry.moderation = Slop.MODERATION_APPROVED
         slopDao.update(name, SlopPatch(pending = false, moderation = Slop.MODERATION_APPROVED))
@@ -744,10 +744,13 @@ class SlopEngine @Inject constructor(
      * becomes REJECTED — the queue entry vanishes, the slop stays in the
      * registry glassed, re-approvable later. The optional reason is
      * recorded in the slop's content remarks. NO deletion happens here.
+     * The pane's verdict row (2026-12-08 ruling) keeps Reject enabled for
+     * every state except already-REJECTED — an APPROVED slop can be
+     * rejected (it simply leaves plays until re-approved).
      */
     fun rejectPending(name: String, reason: String? = null): Boolean {
         val entry = registered[name] ?: return false
-        if (!entry.pending && entry.moderation != Slop.MODERATION_REJECTED) return false
+        if (entry.moderation == Slop.MODERATION_REJECTED) return false
         entry.pending = false
         entry.moderation = Slop.MODERATION_REJECTED
         val doc = slopDao.update(name, SlopPatch(pending = false, moderation = Slop.MODERATION_REJECTED))
@@ -786,6 +789,18 @@ class SlopEngine @Inject constructor(
         slopDao.update(name, SlopPatch(hidden = true))
         events.broadcast("registry", mapOf("registered" to registered.values.toList()))
         events.broadcast("note", mapOf("text" to "${entry.title} deleted — hidden, copy retained"))
+        return true
+    }
+
+    /** Rename a slop (the pane's pencil edit — the 2026-12-08 ruling): the
+     *  display title patches through the store and the registry entry. */
+    fun setTitle(name: String, newTitle: String): Boolean {
+        val trimmed = newTitle.trim()
+        if (trimmed.isEmpty()) return false
+        val entry = registered[name] ?: return false
+        val doc = slopDao.update(name, SlopPatch(title = trimmed)) ?: return false
+        entry.title = doc.displayName
+        events.broadcast("registry", mapOf("registered" to registered.values.toList()))
         return true
     }
 

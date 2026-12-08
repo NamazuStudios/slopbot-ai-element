@@ -3,13 +3,16 @@
 // action goes through window.slopConfirm(title, message, confirmLabel) and
 // resolves true only on an explicit confirm.
 // slop-confirm.js — destructive-action confirmations.
-// slopSure: the quick inline "sure?" — morphs a button into yes/no chips,
-// auto-reverting after a moment. Returns false if already asking.
-window.slopSure = (btn, timeoutMs = 3000) => {
+// slopSure: the slopbot confirmation standard (the 2026-12-08 designer
+// ruling) — a TWO-CLICK pattern: the first click morphs the button to just
+// "sure?", the SECOND click on the same button confirms the action, and if
+// the user doesn't click again within the window (2s) the button reverts to
+// normal on its own. No yes/no chips.
+window.slopSure = (btn, timeoutMs = 2000) => {
   if (btn.dataset.asking === '1') return false;
   btn.dataset.asking = '1';
   btn._orig = btn.innerHTML;
-  btn.innerHTML = '<span class="sure-ask">sure? <b data-yes>yes</b><b data-no>no</b></span>';
+  btn.innerHTML = '<span class="sure-ask">sure?</span>';
   btn.classList.add('sure-asking');
   btn._t = setTimeout(() => window.slopSureReset(btn), timeoutMs);
   return true;
