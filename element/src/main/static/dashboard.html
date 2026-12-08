@@ -348,6 +348,16 @@
   @media (max-width: 720px) { .spt-info { grid-template-columns: 1fr; } }
   .slop-modal .btns { display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1rem; }
   .spt-btnrow { display: flex; justify-content: flex-end; gap: .6rem; margin-top: .9rem; }
+  /* the sensitive overlay URL field: masked with the embedded eyeball reveal
+     (the 2026-12-08 sensitivity ruling — same pattern as the http key) */
+  #overlay-card .ovl-wrap { position: relative; }
+  #overlay-card .ovl-wrap input { padding-right: 2.4rem; }
+  #overlay-card .ovl-wrap .key-eye {
+    position: absolute; right: .45rem; top: 50%; transform: translateY(-50%);
+    border: 0; background: transparent; color: var(--muted); cursor: pointer;
+    font-size: .95rem; padding: .2rem .3rem; border-radius: 6px;
+  }
+  #overlay-card .ovl-wrap .key-eye:hover { color: #fff; background: rgba(255,255,255,.08); }
 
   /* slop-enabled checkbox + the editable trigger rows */
   .spt-check { width: 18px; height: 18px; accent-color: var(--pink); cursor: pointer; }
@@ -653,14 +663,17 @@
 
       <div class="card set-card" id="overlay-card">
         <div class="set-row">
-          <div class="lab"><b>Overlay</b><span>the OBS browser-source URL — the keyed feed of your plays</span></div>
+          <div class="lab"><b>Overlay</b><span>the OBS browser-source URL — a SENSITIVE bearer credential: anyone holding it can watch your feed</span></div>
           <div class="set-ctl">
-            <button class="btn ghost" id="overlay-copy-btn" style="padding:.35rem .8rem">⧉ copy URL</button>
-            <button class="btn ghost" id="overlay-rotate-btn" style="padding:.35rem .8rem" title="invalidate every existing browser source">↻ regenerate key</button>
+            <button class="btn ghost" id="overlay-copy-btn" style="padding:.35rem .8rem" title="copy the overlay URL (works while masked)">⧉ copy URL</button>
+            <button class="btn ghost" id="overlay-rotate-btn" style="padding:.35rem .8rem" title="invalidate every existing browser source — the confirmation standard applies">↻ regenerate key</button>
           </div>
         </div>
         <div class="set-body" style="display:block; margin-top:.6rem;">
-          <input class="set-input" id="overlay-url" readonly style="width:100%; font-family:ui-monospace, monospace; font-size:.8rem;">
+          <div class="ovl-wrap">
+            <input class="set-input" id="overlay-url" type="password" readonly style="width:100%; font-family:ui-monospace, monospace; font-size:.8rem;" title="the overlay URL — click the eyeball to reveal">
+            <button type="button" class="key-eye" id="overlay-eye" title="reveal the URL">👁</button>
+          </div>
         </div>
       </div>
 
@@ -2372,23 +2385,37 @@
       const copyBtn = document.getElementById('overlay-copy-btn');
       const urlInput = document.getElementById('overlay-url');
       if (urlInput) urlInput.value = url;
+      // The overlay URL is SENSITIVE (the 2026-12-08 ruling): masked by
+      // default with an explicit eyeball reveal — copy works while masked
+      // (it copies the held value, not the field's display).
+      document.getElementById('overlay-eye')?.addEventListener('click', () => {
+        const revealed = urlInput.type === 'text';
+        urlInput.type = revealed ? 'password' : 'text';
+        document.getElementById('overlay-eye').textContent = revealed ? '👁' : '🔒';
+      });
       copyBtn?.addEventListener('click', async () => {
         try { await navigator.clipboard.writeText(url); copyBtn.textContent = '✓ copied'; } catch (_) { copyBtn.textContent = '✕'; }
         setTimeout(() => { copyBtn.textContent = '⧉ copy URL'; }, 1500);
       });
-      document.getElementById('overlay-rotate-btn')?.addEventListener('click', async () => {
-        const yes = await window.slopConfirm('Regenerate the overlay key?', 'Every OBS browser source using the old URL stops working — paste the new URL into OBS.', 'Regenerate');
-        if (!yes) return;
-        try {
-          const rotated = await SLOP.api('/slop/api/slop/overlay/rotate', { method: 'POST' });
-          const newUrl = location.origin + rotated.url;
-          if (urlInput) urlInput.value = newUrl;
-          if (overlayCopy) overlayCopy.dataset.copy = newUrl;
-          try { await navigator.clipboard.writeText(newUrl); } catch (_) {}
-          SLOP.toast('Overlay key regenerated — the new URL is on your clipboard.');
-        } catch (e) {
-          SLOP.toast('Regenerate failed: ' + e.message, true);
+      // Rotate rides the confirmation standard (first click asks "sure?",
+      // the second regenerates) — the old modal confirm is gone.
+      const rotateBtn = document.getElementById('overlay-rotate-btn');
+      rotateBtn?.addEventListener('click', async () => {
+        if (rotateBtn.dataset.asking === '1') {
+          window.slopSureReset(rotateBtn);
+          try {
+            const rotated = await SLOP.api('/slop/api/slop/overlay/rotate', { method: 'POST' });
+            const newUrl = location.origin + rotated.url;
+            if (urlInput) urlInput.value = newUrl;
+            if (overlayCopy) overlayCopy.dataset.copy = newUrl;
+            try { await navigator.clipboard.writeText(newUrl); } catch (_) {}
+            SLOP.toast('Overlay key regenerated — the new URL is on your clipboard.');
+          } catch (e) {
+            SLOP.toast('Regenerate failed: ' + e.message, true);
+          }
+          return;
         }
+        window.slopSure(rotateBtn);
       });
     } catch (e) { /* anonymous — the overlay stays unkeyed */ }
   })();
