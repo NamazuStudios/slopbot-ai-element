@@ -266,6 +266,7 @@
   .spt-cols { display: grid; grid-template-columns: 2fr 1fr; gap: 1.1rem; align-items: start; }
   @media (max-width: 900px) { .spt-cols { grid-template-columns: 1fr; } }
   .spt-left, .spt-right { min-width: 0; }
+  .spt-right { border: 1px solid var(--line); border-radius: 12px; padding: .8rem .9rem; background: rgba(10, 15, 44, .35); }
   .spt-stage {
     position: relative; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden;
     border: 1px solid var(--line); display: grid; place-items: center;
@@ -1294,7 +1295,6 @@
         <div class="spt-verdicts">
           <button class="btn" data-verdict-accept${accepted ? ' disabled' : ''} title="${rejected ? 're-approve — it can air again' : 'approve — it can air'}">Accept</button>
           <button class="btn ghost" data-verdict-reject${rejected ? ' disabled' : ''} title="reject — glassed, out of plays, re-approvable">Reject</button>
-          <input class="set-input" data-reject-reason placeholder="reject reason (optional)" style="max-width:170px; padding:.3rem .6rem; font-size:.8rem" spellcheck="false">
           <button class="btn ghost danger" data-verdict-delete title="hide this slop — the copy is retained">Delete</button>
         </div>
         <div class="spt-cols">
@@ -1330,7 +1330,7 @@
             <div class="spt-right-head">
               <b>Triggers</b>
               <label title="the per-slop cooldown between plays">cooldown s
-                <input class="set-input" type="number" min="0" data-cooldown value="${cooldownSeconds ?? 60}">
+                <input class="set-input" type="text" inputmode="numeric" pattern="[0-9]*" data-cooldown value="${cooldownSeconds ?? 60}">
               </label>
             </div>
             <div class="spt-list"></div>
@@ -1446,12 +1446,6 @@
           det.classList.toggle('warn', t.type === 'redemption' && !t.reward);
         }
         paintDetail();
-        row.querySelector('.toggle').addEventListener('click', (e) => {
-          t.enabled = !t.enabled;
-          e.target.classList.toggle('on', t.enabled);
-          row.classList.toggle('off', !t.enabled);
-          if (t.__onPlayslop) t.__onPlayslop();
-        });
         const rm = row.querySelector('.rm');
         if (rm) rm.addEventListener('click', () => {
           list.splice(list.indexOf(t), 1);
@@ -1525,8 +1519,7 @@
     const acceptBtn = modal.querySelector('[data-verdict-accept]');
     const rejectBtn = modal.querySelector('[data-verdict-reject]');
     const deleteBtn = modal.querySelector('[data-verdict-delete]');
-    const reasonInput = modal.querySelector('[data-reject-reason]');
-    const rejectBody = () => ({ reason: (reasonInput?.value || '').trim() || undefined });
+    const rejectBody = () => ({}); // the reason input was removed (the 2026-12-08 revision)
     const refreshVerdictState = () => {
       const fresh = (SNAPSHOT?.registered ?? []).find((r) => r.name === name);
       const m = fresh?.moderation || moderation;
