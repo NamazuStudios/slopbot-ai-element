@@ -254,8 +254,10 @@
   .spt-head h4 .pencil { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: .85rem; padding: .15rem .4rem; border-radius: 6px; flex: none; }
   .spt-head h4 .pencil:hover { color: #fff; background: rgba(255,255,255,.08); }
   .spt-head h4 input.set-input { max-width: 420px; }
+  .spt-head .trig-label { margin-left: auto; font-size: .95rem; font-weight: 700; color: #fff; padding-right: .3rem; }
   .spt-head .x { border: 0; background: transparent; color: var(--muted); font-size: 1.1rem; cursor: pointer; padding: .2rem .5rem; border-radius: 8px; }
   .spt-head .x:hover { color: #fff; background: rgba(255,255,255,.08); }
+  .slop-modal .btn:disabled { opacity: .4; cursor: default; }
   /* the verdict row: TOP, above the canvas, LEFT-aligned (the 2026-12-08
      ruling) — Accept / Reject / Delete, each Sure?-confirmed */
   .spt-verdicts { display: flex; gap: .5rem; align-items: center; margin-bottom: .8rem; }
@@ -317,8 +319,7 @@
   .spt-test { margin: .8rem 0 .4rem; }
   /* the right pane's head: the 'Triggers' title + the cooldown control
      (an enabled/disabled toggle — off means no cooldown at all) */
-  .spt-right-head { display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin-top: .2rem; }
-  .spt-right-head b { font-size: .95rem; }
+  .spt-right-head { display: flex; align-items: center; justify-content: flex-end; gap: .6rem; margin-top: .2rem; }
   .spt-right-head label.spt-cd { display: inline-flex; align-items: center; gap: .5rem; color: var(--muted); font-size: .76rem; }
   .spt-right-head label.spt-cd input { width: 64px; }
   .spt-right-head label.spt-cd input:disabled { opacity: .4; }
@@ -1322,6 +1323,7 @@
       <div class="slop-modal">
         <div class="spt-head">
           <h4><span class="ttl" data-title>${title}</span><button class="pencil" data-pencil title="rename this slop">✎</button></h4>
+          <span class="trig-label">Triggers</span>
           <button class="x" data-x="close" title="close">✕</button>
         </div>
         <!-- The verdict row (the 2026-12-08 ruling): TOP, above the canvas,
@@ -1363,7 +1365,6 @@
           </div>
           <div class="spt-right">
             <div class="spt-right-head">
-              <b>Triggers</b>
               <label class="spt-cd" title="the per-slop cooldown between plays">
                 <button type="button" class="toggle${(cooldownSeconds ?? 60) > 0 ? ' on' : ''}" data-cooldown-toggle title="cooldown enabled/disabled"></button>
                 <span>cooldown</span>
@@ -1381,7 +1382,7 @@
         </div>
         <div class="btns">
           <button class="btn ghost" data-x="cancel">Cancel</button>
-          <button class="btn" data-x="save">Save triggers</button>
+          <button class="btn" data-x="save" disabled title="enabled once something changes">Save</button>
         </div>
       </div>`;
     document.body.appendChild(backdrop);
@@ -1396,9 +1397,20 @@
       cdToggle?.classList.toggle('on', cooldownOn);
       if (cooldownBox) cooldownBox.disabled = !cooldownOn;
     };
-    cdToggle?.addEventListener('click', () => { cooldownOn = !cooldownOn; syncCd(); });
+    cdToggle?.addEventListener('click', () => { cooldownOn = !cooldownOn; syncCd(); markDirty(); });
     cooldownBox?.addEventListener('input', () => { if (cooldownOn) cooldownSeconds = Math.max(0, Number(cooldownBox.value) || 0); });
     syncCd();
+
+    // Dirty tracking (the 2026-12-08 ruling): Save enables only after a
+    // change; Cancel goes through the Sure? standard when there are unsaved
+    // changes. The immediately-saving controls (the title pencil, the
+    // enabled/NSFW toggles, the test-chat box) never mark the pane dirty.
+    let dirty = false;
+    const saveBtn = modal.querySelector('[data-x="save"]');
+    const markDirty = () => { dirty = true; if (saveBtn) saveBtn.disabled = false; };
+    const IMMEDIATE_SAVE = '[data-slop-enabled], [data-nsfw], [data-test], .spt-head input, [data-reject-reason]';
+    modal.addEventListener('input', (e) => { if (!e.target.closest?.(IMMEDIATE_SAVE)) markDirty(); });
+    modal.addEventListener('change', (e) => { if (!e.target.closest?.(IMMEDIATE_SAVE)) markDirty(); });
 
     function paint() {
       listBox.innerHTML = '';
@@ -1416,7 +1428,7 @@
         // — always visible; expanding reveals the detail editors.
         row.innerHTML = `
           <div class="spt-line1" title="expand to edit the details">
-            <span class="chev">▶</span><b>${trigLabel(t)}</b>
+            <span class="chev">›</span><b>${trigLabel(t)}</b>
           </div>
           <div class="spt-line2">
             ${t.type !== 'playslop' ? '<button class="tst" title="test this trigger in the preview loop">▶</button>' : ''}
@@ -1467,6 +1479,7 @@
               t.tiers[c.dataset.tier] = !t.tiers[c.dataset.tier];
               c.classList.toggle('on', t.tiers[c.dataset.tier]);
               paintRowMeta(row, t);
+              markDirty();
             }));
             if (t.type === 'resub') {
               const months = document.createElement('label');
@@ -1493,8 +1506,15 @@
         paintDetail();
         const rm = row.querySelector('.rm');
         if (rm) rm.addEventListener('click', () => {
-          list.splice(list.indexOf(t), 1);
-          paint();
+          // the confirmation standard: first click asks "sure?", the second removes
+          if (rm.dataset.asking === '1') {
+            window.slopSureReset(rm);
+            list.splice(list.indexOf(t), 1);
+            markDirty();
+            paint();
+            return;
+          }
+          window.slopSure(rm);
         });
         listBox.appendChild(row);
       }
@@ -1521,6 +1541,7 @@
     });
     modal.querySelector('[data-add]').addEventListener('click', () => {
       list.push(newTrigger(modal.querySelector('[data-add-type]').value));
+      markDirty();
       paint();
     });
     modal.querySelector('.spt-test input').addEventListener('input', (e) => {
@@ -1718,7 +1739,21 @@
     backdrop.addEventListener('click', (e) => {
       if (e.target === backdrop) return done(false);
       const b = e.target.closest('[data-x]');
-      if (b) done(b.dataset.x === 'save');
+      if (!b) return;
+      if (b.dataset.x === 'save') {
+        if (!dirty) return; // nothing changed — nothing to save
+        done(true);
+        return;
+      }
+      if (b.dataset.x === 'cancel') {
+        // unsaved changes: the confirmation standard — the first click asks
+        // "sure?", the second discards; a clean pane cancels immediately
+        if (b.dataset.asking === '1') { window.slopSureReset(b); done(false); return; }
+        if (dirty) { window.slopSure(b, 2000); return; }
+        done(false);
+        return;
+      }
+      done(false); // the close ✕
     });
   }
 
