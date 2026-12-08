@@ -884,6 +884,7 @@
     fillSettings();
     syncWorkshopDefaults();
     renderOverlayQueues();
+    refreshSlopsOwned(); // the Account pane's count tracks the live registry
   }
 
   // The generator pod indicator (the designer's ruling): green Ready when
@@ -2445,6 +2446,20 @@
     say('timed out waiting for Twitch — try again from the landing page');
   }
 
+  // The Slops-owned count (the 2026-12-08 fix): the old value counted the
+  // DOM's slop cards at render time — the placeholder state showed 4, a
+  // filtered view showed the filter, and pre-snapshot it was always 0. The
+  // count is now SNAPSHOT-driven (the tenancy-filtered registry) and
+  // refreshes whenever the snapshot lands.
+  function slopsOwnedCount() {
+    if (!SNAPSHOT) return '—';
+    return String((liveEntries() || []).length);
+  }
+  function refreshSlopsOwned() {
+    const el = document.getElementById('slops-owned-count');
+    if (el) el.textContent = slopsOwnedCount();
+  }
+
   async function loadMe() {
     try {
       const res = await fetch('/slop/api/me');
@@ -2473,7 +2488,7 @@
             </div>
             <div class="kv" style="display:grid; grid-template-columns:1fr 1fr; gap:.8rem;">
               <div class="card"><h3>Plan</h3>${me.superuser ? 'SUPERUSER' : 'slopbot.gg'}</div>
-              <div class="card"><h3>Slops owned</h3>${document.querySelectorAll('.slop-card').length}</div>
+              <div class="card"><h3>Slops owned</h3><span id="slops-owned-count">${slopsOwnedCount()}</span></div>
             </div>
             <div style="display:flex; justify-content:flex-end; margin-top:.8rem;">
               <button class="btn ghost danger" id="logout-btn" title="end this session and return to the login">Log out</button>
