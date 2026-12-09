@@ -241,6 +241,15 @@
         className: chip(""),
         onClick: () => setShowDocs((v) => !v),
       }, showDocs ? "hide macro docs" : "macro docs"),
+      // The Save / Reset actions ride the SAME ROW as the macros, pinned
+      // upper-right (the 2026-12-09 ruling) — the sticky header keeps them
+      // on screen while the prompt scrolls.
+      React.createElement("button", {
+        className: btn("border hover:opacity-90 ml-auto"),
+        onClick: resetToDefault,
+        disabled: busy || (!resetAsking && builtinOn && !configured),
+      }, resetAsking ? "sure?" : "Reset to default"),
+      React.createElement("button", { className: btn("bg-primary text-primary-foreground hover:opacity-90"), onClick: save, disabled: busy }, "Save"),
     );
 
     // The editor fills the remaining page — the controls stay at the top,
@@ -258,21 +267,15 @@
           spellCheck: false,
         });
 
-    return React.createElement("div", { className: "p-6 flex flex-col gap-4 min-h-[calc(100vh-9rem)]" },
-      React.createElement("div", { className: "flex items-baseline justify-between gap-4" },
-        React.createElement("div", null,
-          React.createElement("h2", { className: "text-lg font-semibold text-foreground" }, "Slop generation system prompt"),
-          React.createElement("p", { className: "text-sm text-muted-foreground mt-1" },
-            "The standing contract the build agent reads on every slop generation — it becomes the pod's AGENTS.md. Use the builtin prompt or a custom one; the macro chips insert {{tokens}} the engine expands when the brief rides (channel, date, the moderation rules in effect, the length cap)."),
-        ),
-        React.createElement("div", { className: "flex gap-2" },
-          React.createElement("button", {
-            className: btn("border hover:opacity-90"),
-            onClick: resetToDefault,
-            disabled: busy || (!resetAsking && builtinOn && !configured),
-          }, resetAsking ? "sure?" : "Reset to default"),
-          React.createElement("button", { className: btn("bg-primary text-primary-foreground hover:opacity-90"), onClick: save, disabled: busy }, "Save"),
-        ),
+    // The sticky header (the 2026-12-09 ruling): the heading, the toggle,
+    // and the macros row (with Save/Reset) stay pinned at the top while the
+    // prompt scrolls beneath — opaque with the panel's own background so
+    // nothing shows through.
+    const stickyHeader = React.createElement("div", { className: "sticky top-0 z-10 bg-background pb-2 flex flex-col gap-2" },
+      React.createElement("div", null,
+        React.createElement("h2", { className: "text-lg font-semibold text-foreground" }, "Slop generation system prompt"),
+        React.createElement("p", { className: "text-sm text-muted-foreground mt-1" },
+          "The standing contract the build agent reads on every slop generation — it becomes the pod's AGENTS.md. Use the builtin prompt or a custom one; the macro chips insert {{tokens}} the engine expands when the brief rides (channel, date, the moderation rules in effect, the length cap)."),
       ),
       note && React.createElement("div", { className: `text-sm ${note.startsWith("saved") || note.startsWith("reset") ? "text-green-600" : "text-red-500"}` }, note),
       React.createElement("label", { className: "flex items-center gap-2 text-sm text-foreground cursor-pointer select-none" },
@@ -289,6 +292,10 @@
       ),
       macroRow,
       macroDocs,
+    );
+
+    return React.createElement("div", { className: "p-6 flex flex-col gap-4 min-h-[calc(100vh-9rem)]" },
+      stickyHeader,
       editor,
     );
   }
