@@ -1614,6 +1614,33 @@ class SlopEngine @Inject constructor(
     fun touchPodSignal() { lastPodSignalAt = now() }
     fun podState(): String = if (lastPodSignalAt > 0 && now() - lastPodSignalAt < 45_000L) "ready" else "standby"
 
+    /**
+     * The contract MACROS (the 2026-12-09 admin-panel ruling): the stored
+     * system prompt may carry {{tokens}} which the engine expands when the
+     * contract rides the brief — the pod's AGENTS.md then reads with the
+     * real values, never the placeholders. Unknown tokens stay as-is (the
+     * contract is never mangled by a typo).
+     */
+    private fun expandContractMacros(raw: String, level: String, item: QueueItem?): String {
+        val snap = config.snapshot()
+        val channel = snap["channel"]?.toString()?.ifEmpty { null } ?: item?.user?.login ?: "this stream"
+        val rules = buildString {
+            config.moderationLevels[level]?.let { append(it) }
+            (snap["customRules"] ?: "").toString().ifEmpty { null }?.let {
+                if (isNotEmpty()) append("\n\n")
+                append(it)
+            }
+        }
+        val models = config.approvedModels().joinToString(", ").ifEmpty { "the pod's default catalog" }
+        val maxSeconds = (item?.overrides?.get("maxSeconds") ?: snap["maxSlopSeconds"])?.toString() ?: "60"
+        return raw
+            .replace("{{channel}}", channel)
+            .replace("{{today}}", java.time.LocalDate.now().toString())
+            .replace("{{moderation_rules}}", rules)
+            .replace("{{max_seconds}}", maxSeconds)
+            .replace("{{models}}", models)
+    }
+
     fun takeGeneration(): Generation? = generation
 
     /**
@@ -1643,7 +1670,11 @@ class SlopEngine @Inject constructor(
                 "additionalInstructions" to (item?.overrides?.get("agentNotes")
                     ?: snap["customRules"] ?: "").toString(),
             ),
-            "agentInstructions" to (snap["agentInstructions"] ?: "").toString().ifEmpty { DEFAULT_AGENT_CONTRACT },
+            "agentInstructions" to expandContractMacros(
+                (snap["agentInstructions"] ?: "").toString().ifEmpty { DEFAULT_AGENT_CONTRACT },
+                level,
+                item,
+            ),
             "allowedTriggers" to snap["allowedTriggers"],
             "maxSeconds" to (item?.overrides?.get("maxSeconds") ?: snap["maxSlopSeconds"]),
         )
