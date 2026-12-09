@@ -685,23 +685,9 @@
         </div>
       </div>
 
-      <div class="card set-card expanded">
-        <div class="set-row">
-          <div class="lab"><b>Slop generation instructions</b><span>The standing contract for every build — the pod's baked AGENTS.md plus your rulings; edit as markdown, every brief carries it. No chart upgrade, no code deploy — this field IS the agent's system prompt.</span></div>
-          <div class="set-ctl"><span class="expander lit" data-target="agent-instructions">＋ edit</span></div>
-        </div>
-        <!-- OPEN BY DEFAULT (the 2026-12-09 ruling): the system prompt
-             editor is immediately visible in Settings — never hidden behind
-             a collapsed expander. -->
-        <div class="set-body" id="agent-instructions" style="display:block;">
-          <label class="f">Agent instructions (the slop generation system prompt, markdown)</label>
-          <textarea id="settings-agent-notes" style="min-height:260px; font-family:ui-monospace, monospace; font-size:.8rem; line-height:1.45;" placeholder="The full standing contract — the agent reads this on every build."></textarea>
-        </div>
-      </div>
-
       <div class="card set-card">
         <div class="set-row">
-          <div class="lab"><b>Build analytics</b><span>Average cost and generation time across all built slops — admin data, refreshed with the snapshot</span></div>
+          <div class="lab"><b>Build analytics</b><span>Average cost and generation time across all built slops, per model — admin data, refreshed with the snapshot</span></div>
         </div>
         <div class="set-body" style="display:block;">
           <div id="build-analytics" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:.6rem; color:var(--muted); font-size:.82rem;">—</div>
@@ -943,8 +929,9 @@
     refreshBuildAnalytics(); // the Build analytics card: avg cost + gen time
   }
 
-  // The Build analytics card (the 2026-12-09 ruling): average cost and
-  // generation time across all built slops — the admin metrics rolled up.
+  // The Build analytics card (the 2026-12-09 rulings): average cost and
+  // generation time across all built slops, PLUS the per-model breakdown —
+  // the admin metrics rolled up.
   async function refreshBuildAnalytics() {
     const box = document.getElementById('build-analytics');
     if (!box) return;
@@ -956,11 +943,27 @@
       const avgCost = costs.length ? costs.reduce((a, b) => a + b, 0) / costs.length : 0;
       const avgTime = totals.length ? totals.reduce((a, b) => a + b, 0) / totals.length : 0;
       const totalCost = costs.reduce((a, b) => a + b, 0);
+      // the per-model rollup (the 2026-12-09 ruling): avg cost + avg time
+      // per model, sorted by build count
+      const byModel = {};
+      for (const r of rows) {
+        const m = r.model || 'unknown';
+        if (!byModel[m]) byModel[m] = { n: 0, cost: 0, time: 0 };
+        byModel[m].n += 1;
+        if (typeof r.costUsd === 'number') byModel[m].cost += r.costUsd;
+        if (typeof r.totalMs === 'number') byModel[m].time += r.totalMs;
+      }
+      const modelRows = Object.entries(byModel)
+        .sort((a, b) => b[1].n - a[1].n)
+        .map(([m, v]) => `<div class="card"><h3>${escapeHtml(m)}</h3>${(v.cost / v.n).toFixed(4)}$ avg · ${(v.time / v.n / 1000).toFixed(1)}s · ${v.n} builds</div>`)
+        .join('');
       box.innerHTML = `
         <div class="card"><h3>Avg cost</h3>$${avgCost.toFixed(4)}</div>
         <div class="card"><h3>Avg gen time</h3>${(avgTime / 1000).toFixed(1)}s</div>
         <div class="card"><h3>Total spent</h3>$${totalCost.toFixed(4)}</div>
-        <div class="card"><h3>Builds with metrics</h3>${rows.length}</div>`;
+        <div class="card"><h3>Builds with metrics</h3>${rows.length}</div>
+        <div style="grid-column:1/-1; margin-top:.4rem; color:var(--muted); font-size:.72rem; letter-spacing:.1em; text-transform:uppercase;">per model</div>
+        ${modelRows}`;
     } catch (e) { box.textContent = 'metrics unavailable: ' + e.message; }
   }
 
@@ -1175,12 +1178,8 @@
       document.getElementById('mod-note').textContent = MOD_NOTES[c.moderationLevel] || '';
     }
     if (c.customRules != null) document.getElementById('settings-custom-rules').value = c.customRules;
-    // The editor prefills with the EFFECTIVE contract (the 2026-12-09
-    // ruling): the configured agentInstructions when set, else the
-    // ELM-shipped default — the standing prompt is always visible. The
-    // input adjusts ONLY the configured value (what the brief carries).
-    const contractBox = document.getElementById('settings-agent-notes');
-    if (contractBox) contractBox.value = SNAPSHOT?.agentContract || c.agentInstructions || '';
+    // The system prompt lives in the ADMIN panel (the 2026-12-09 ruling) —
+    // the Settings page no longer touches it.
     if (c.maxSlopSeconds) document.getElementById('max-seconds').value = c.maxSlopSeconds;
     if (c.maxQueueDepth) document.getElementById('queue-depth').value = c.maxQueueDepth;
     document.getElementById('announce-toggle').classList.toggle('on', c.announce !== false);
@@ -1211,7 +1210,6 @@
       playWho: document.getElementById('play-who').value,
       moderationLevel: document.getElementById('mod-level').value,
       customRules: document.getElementById('settings-custom-rules').value,
-      agentInstructions: document.getElementById('settings-agent-notes').value,
       // The engine reads defaultModel (the fast-models ruling: the legacy
       // `model` key is NOT consulted) — the save must write the live key.
       defaultModel: document.getElementById('model-select').value,
@@ -2353,14 +2351,6 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, prompt, overrides }),
       });
-      if (!res.ok) throw new Error((await res.json()).error || `${res.status}`);
-      SLOP.toast(`template "${name}" saved`);
-      await loadTemplates();
-    } catch (e) {
-      SLOP.toast('save failed: ' + e.message, true);
-    }
-  });
-
       if (!res.ok) throw new Error((await res.json()).error || `${res.status}`);
       SLOP.toast(`template "${name}" saved`);
       await loadTemplates();
