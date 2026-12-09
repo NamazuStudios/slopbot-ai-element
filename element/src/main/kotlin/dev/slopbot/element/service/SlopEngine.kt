@@ -1263,6 +1263,24 @@ class SlopEngine @Inject constructor(
         // Settings editor prefills so the standing prompt is always
         // visible and editable.
         "agentContract" to ((config.snapshot()["agentInstructions"] ?: "").toString().ifEmpty { DEFAULT_AGENT_CONTRACT }),
+        // The RAW ELM default, always — the admin panel's toggle UX (the
+        // 2026-12-09 spec): the builtin prompt must render GRAYED even when
+        // a custom override is active, so the default ships alongside. The
+        // companion resolution context feeds the panel's example-rendering
+        // with defaults (the {{...}} tokens resolved against the live config).
+        "agentContractDefault" to DEFAULT_AGENT_CONTRACT,
+        "agentContractDefaults" to mapOf(
+            "channel" to (config.snapshot()["channel"]?.toString()?.ifEmpty { null } ?: "the streamer's channel"),
+            "today" to java.time.LocalDate.now().toString(),
+            "moderationRules" to buildString {
+                config.moderationLevels[(config.snapshot()["moderationLevel"] ?: "teen").toString()]?.let { append(it) }
+                (config.snapshot()["customRules"] ?: "").toString().ifEmpty { null }?.let {
+                    if (isNotEmpty()) append("\n\n")
+                    append(it)
+                }
+            },
+            "maxSeconds" to (config.snapshot()["maxSlopSeconds"] ?: "60").toString(),
+        ),
         "config" to config.snapshot(),
         "overlaySeenAt" to overlaySeenAt,
     )
@@ -1619,7 +1637,10 @@ class SlopEngine @Inject constructor(
      * system prompt may carry {{tokens}} which the engine expands when the
      * contract rides the brief — the pod's AGENTS.md then reads with the
      * real values, never the placeholders. Unknown tokens stay as-is (the
-     * contract is never mangled by a typo).
+     * contract is never mangled by a typo). NO {{models}} macro — the model
+     * rides the brief as its own field; the agent never requests models, so
+     * the catalog stays out of the standing contract (the designer's
+     * 2026-12-09 ruling).
      */
     private fun expandContractMacros(raw: String, level: String, item: QueueItem?): String {
         val snap = config.snapshot()
@@ -1631,14 +1652,12 @@ class SlopEngine @Inject constructor(
                 append(it)
             }
         }
-        val models = config.approvedModels().joinToString(", ").ifEmpty { "the pod's default catalog" }
         val maxSeconds = (item?.overrides?.get("maxSeconds") ?: snap["maxSlopSeconds"])?.toString() ?: "60"
         return raw
             .replace("{{channel}}", channel)
             .replace("{{today}}", java.time.LocalDate.now().toString())
             .replace("{{moderation_rules}}", rules)
             .replace("{{max_seconds}}", maxSeconds)
-            .replace("{{models}}", models)
     }
 
     fun takeGeneration(): Generation? = generation
@@ -1888,23 +1907,34 @@ class SlopEngine @Inject constructor(
         }
     }
 
-    /** The per-model rate averages — the admin's baseline-pricing view. */
-    @Suppress("UNCHECKED_CAST")
+    /** The per-model rate averages — the admin's baseline-pricing view.
+     *  The 2026-12-09 fix: computed LIVE from the slop documents' buildMetrics
+     *  (the same source the build-metrics route reads) rather than the
+     *  accumulated state blob — the blob's Longs round-trip from Mongo as
+     *  BsonInt64 wrappers, so every `as? Number` read failed and the view
+     *  rendered EMPTY while the docs held 19 builds of metrics. The
+     *  accumulator keeps recording (harmless), but the docs are the truth. */
     fun modelRates(): List<Map<String, Any?>> {
-        val rates = (config.rawState("modelRates") as? Map<String, Any?>) ?: return emptyList()
-        return rates.entries.map { (model, raw) ->
-            val cur = raw as? Map<String, Any?> ?: return@map mapOf("model" to model)
-            val count = (cur["count"] as? Number)?.toLong() ?: 0L
-            val sumDur = (cur["sumDurationMs"] as? Number)?.toLong() ?: 0L
-            val sumTot = (cur["sumTotalMs"] as? Number)?.toLong() ?: 0L
-            val sumCost = (cur["sumCostUsd"] as? Number)?.toDouble() ?: 0.0
+        val byModel = LinkedHashMap<String, LongArray>() // [count, sumDur, sumTot] — cost kept separately for double precision
+        val cost = HashMap<String, Double>()
+        for (doc in slopDao.list()) {
+            val m = doc.buildMetrics ?: continue
+            val model = m.model ?: continue
+            val arr = byModel.getOrPut(model) { LongArray(3) }
+            arr[0] += 1
+            arr[1] += m.durationMs ?: 0L
+            arr[2] += m.totalMs ?: 0L
+            cost[model] = (cost[model] ?: 0.0) + (m.costUsd ?: 0.0)
+        }
+        return byModel.entries.map { (model, arr) ->
+            val count = arr[0].coerceAtLeast(1L)
             mapOf(
                 "model" to model,
-                "count" to count,
-                "avgDurationMs" to if (count > 0) sumDur / count else 0L,
-                "avgTotalMs" to if (count > 0) sumTot / count else 0L,
-                "avgCostUsd" to if (count > 0) sumCost / count else 0.0,
-                "totalCostUsd" to sumCost,
+                "count" to arr[0],
+                "avgDurationMs" to arr[1] / count,
+                "avgTotalMs" to arr[2] / count,
+                "avgCostUsd" to (cost[model] ?: 0.0) / count,
+                "totalCostUsd" to (cost[model] ?: 0.0),
             )
         }.sortedBy { it["avgCostUsd"] as? Double ?: 0.0 }
     }
