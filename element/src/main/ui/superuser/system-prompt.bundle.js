@@ -157,22 +157,14 @@
         setBuiltinOn(!conf);
         defaultsRef.current = snap.agentContractDefaults ?? {};
         setLoaded(true);
-        // The editor holds the contract OUTSIDE React's render cycle (the
-        // bare controlled textarea proved un-editable inside the panel):
-        // CodeMirror owns its DOM; Save reads cm.getValue().
+        // Only LOAD the assets here — the editor is CREATED in the effect
+        // below, AFTER the re-render that mounts its host div. The previous
+        // cut created it inline right after setState, i.e. BEFORE the div
+        // existed: hostRef.current was null, the creation was silently
+        // skipped, and the panel showed an empty ~1px box (the operator's
+        // report: 'the editor box is 1px high').
         const ok = await loadCodeMirror();
         setCmReady(ok);
-        if (ok && hostRef.current && !cmRef.current) {
-          cmRef.current = window.CodeMirror(hostRef.current, {
-            value: !conf ? def : conf, // builtin shows the default; custom shows the override
-            mode: "markdown",
-            lineWrapping: true,
-            lineNumbers: false,
-            readOnly: !conf, // the builtin prompt is READ-ONLY (grayed) until the user opts out
-            autofocus: false,
-          });
-          cmRef.current.setSize("100%", "480px");
-        }
       } catch (e) {
         setNote(`load failed: ${e.message}`);
       }
@@ -180,6 +172,22 @@
     }
 
     React.useEffect(() => { load(); }, []);
+
+    // The editor mount: runs after the cmReady render has actually attached
+    // the host div. CodeMirror owns its DOM from here (React never touches
+    // the div's children); Save reads cm.getValue().
+    React.useEffect(() => {
+      if (!cmReady || !hostRef.current || cmRef.current) return;
+      cmRef.current = window.CodeMirror(hostRef.current, {
+        value: configured || builtin, // builtin shows the default; custom shows the override
+        mode: "markdown",
+        lineWrapping: true,
+        lineNumbers: false,
+        readOnly: builtinOn, // the builtin prompt is READ-ONLY (grayed) until the user opts out
+        autofocus: false,
+      });
+      cmRef.current.setSize("100%", "480px");
+    }, [cmReady]);
 
     const editorValue = () => (cmRef.current ? cmRef.current.getValue() : builtin);
 
@@ -339,6 +347,7 @@
       ? React.createElement("div", {
           ref: hostRef,
           className: `rounded-lg border border-slate-300 overflow-hidden ${builtinOn ? "opacity-50" : ""}`,
+          style: { minHeight: "480px" },
         })
       : React.createElement("textarea", {
           className: "w-full h-96 rounded-lg border border-slate-300 p-3 font-mono text-xs leading-relaxed resize-y",
