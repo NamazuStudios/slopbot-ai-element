@@ -121,7 +121,11 @@
 
     // The editor mount: runs after the cmReady render has actually attached
     // the host div. CodeMirror owns its DOM from here (React never touches
-    // the div's children); Save reads cm.getValue().
+    // the div's children); Save reads cm.getValue(). viewportMargin: Infinity
+    // + auto height = the panel GROWS to its content — the PAGE scrolls the
+    // prompt (the sticky header pins during that scroll) instead of a fixed
+    // box with its own internal scrollbar occupying the page (the 2026-12-09
+    // ruling).
     React.useEffect(() => {
       if (!cmReady || !hostRef.current || cmRef.current) return;
       cmRef.current = window.CodeMirror(hostRef.current, {
@@ -130,10 +134,11 @@
         theme: "slopbot", // keyed to the panel's CSS vars — follows light/dark automatically
         lineWrapping: true,
         lineNumbers: false,
+        viewportMargin: Infinity, // auto-grow: the whole document renders, the page scrolls it
         readOnly: builtinOn, // the builtin prompt is READ-ONLY (grayed) until the user opts out
         autofocus: false,
       });
-      cmRef.current.setSize("100%", "100%"); // the host flexes to the bottom of the page
+      cmRef.current.setSize("100%", null); // height AUTO — content-driven
     }, [cmReady]);
 
     const editorValue = () => (cmRef.current ? cmRef.current.getValue() : builtin);
@@ -252,15 +257,16 @@
       React.createElement("button", { className: btn("bg-primary text-primary-foreground hover:opacity-90"), onClick: save, disabled: busy }, "Save"),
     );
 
-    // The editor fills the remaining page — the controls stay at the top,
-    // the prompt reaches the bottom (the 2026-12-09 ruling).
+    // The editor grows to its content (auto-height CodeMirror) — the page
+    // scrolls it under the sticky header; a modest floor keeps an empty or
+    // short contract looking like a panel.
     const editor = cmReady
       ? React.createElement("div", {
           ref: hostRef,
-          className: `flex-1 min-h-[420px] rounded-lg border overflow-hidden ${builtinOn ? "opacity-50" : ""}`,
+          className: `rounded-lg border overflow-hidden ${builtinOn ? "opacity-50" : ""}`,
         })
       : React.createElement("textarea", {
-          className: "flex-1 min-h-[420px] w-full rounded-lg border bg-card p-3 font-mono text-xs leading-relaxed resize-y text-foreground",
+          className: "min-h-[280px] w-full rounded-lg border bg-card p-3 font-mono text-xs leading-relaxed resize-y text-foreground",
           value: builtinOn ? builtin : (configured || builtin),
           onChange: (e) => setConfigured(e.target.value),
           readOnly: builtinOn,
@@ -294,7 +300,7 @@
       macroDocs,
     );
 
-    return React.createElement("div", { className: "p-6 flex flex-col gap-4 min-h-[calc(100vh-9rem)]" },
+    return React.createElement("div", { className: "p-6 flex flex-col gap-4" },
       stickyHeader,
       editor,
     );

@@ -2,14 +2,15 @@
  * own CSS variables (hsl(var(--card)), etc.), so the editor follows the
  * panel's light/dark scheme automatically — the variables flip with the
  * `.dark` class the panel's ThemeProvider sets on <html>. One theme, both
- * schemes, no JS switching. Loaded by the System Prompt plugin bundle. */
+ * schemes, no JS switching. The height is AUTO (the 2026-12-09 ruling: the
+ * prompt panel grows to its content and the PAGE scrolls it). */
 
 .cm-s-slopbot.CodeMirror {
   background: hsl(var(--card));
   color: hsl(var(--foreground));
-  height: 100%;
+  height: auto;
 }
-.cm-s-slopbot .CodeMirror-scroll { min-height: 100%; }
+.cm-s-slopbot .CodeMirror-scroll { min-height: 60px; }
 .cm-s-slopbot .CodeMirror-gutters {
   background: hsl(var(--card));
   border-right: 1px solid hsl(var(--border));
