@@ -107,6 +107,31 @@
 
   // ---- the pane ----
   let previewRestartTimer = null;
+  // The MM:SS formatter for the free-regeneration countdown (the 2026-12-09
+  // ruling) — DECLARED IN THE LIB (the deck's 2026-12-09 crash: the bare
+  // template reference resolved only against the dashboard's window.fmtMMS;
+  // opening any slop inside the mulligan grace threw here and the pane never
+  // mounted — "review has no effect").
+  const fmtMMS = (secs) => {
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
+  };
+  // The synthetic trigger event for the ▶ test path — ALSO LIB-LOCAL (the
+  // same leak class: the dashboard's helper was invisible on the deck).
+  const syntheticEventFor = (t) => {
+    switch (t.type) {
+      case 'follow': return { type: 'follow', user: 'testviewer', first: false };
+      case 'firstfollow': return { type: 'follow', user: 'testviewer', first: true };
+      case 'firstchat': return { type: 'firstchat', user: 'testviewer', text: 'hello!' };
+      case 'sub': return { type: 'sub', user: 'testviewer', tier: 1, months: 1 };
+      case 'resub': return { type: 'sub', user: 'testviewer', tier: 1, months: t.minMonths || 5 };
+      case 'subgift': return { type: 'subgift', user: 'testviewer', tier: 1 };
+      case 'raid': return { type: 'raid', user: 'testraider', viewers: Math.max(t.minViewers || 0, 10) };
+      case 'redemption': return { type: 'redemption', user: 'testviewer', reward: t.reward || 'test reward' };
+      default: return { type: 'chat', user: 'testviewer', text: 'test' };
+    }
+  };
   // The preview's file-scope state — DECLARED HERE (the deck's 2026-12-09
   // non-responsiveness: these were bare references that resolved only
   // against the dashboard's own script scope; on the deck every pane open
@@ -562,9 +587,17 @@
     const rejectBtn = modal.querySelector('[data-verdict-reject]');
     const deleteBtn = modal.querySelector('[data-verdict-delete]');
     const rejectBody = () => ({}); // the reason input was removed (the 2026-12-08 revision)
+    // The LIVE verdict (the 2026-12-09 fix): the stale `accepted` snapshot
+    // captured at open never flipped after an approve — so the freshly
+    // relabeled "Close" morphed to "sure?" and re-fired the approve route.
+    // Declared BEFORE refreshVerdictState (its first call) — the button
+    // reads the live state: an approved slop's primary is "Close" and
+    // closes IMMEDIATELY — never a morph, never a re-approve.
+    let liveVerdict = moderation;
     const refreshVerdictState = () => {
       const fresh = (host.snapshot()?.registered ?? []).find((r) => r.name === name);
       const m = fresh?.moderation || moderation;
+      liveVerdict = m;
       // The 2026-12-09 ruling: an accepted slop's primary reads "Close" —
       // never disabled. Reject disables only when already rejected.
       acceptBtn.disabled = false;
@@ -593,15 +626,19 @@
       if (btn.dataset.asking === '1') { window.slopSureReset(btn); fn(); return; }
       window.slopSure(btn);
     });
-    sureAct(acceptBtn, async () => {
-      // The 2026-12-09 ruling: an ACCEPTED slop's primary is "Close" — it
-      // closes the pane (never a grayed-out Accept).
-      if (accepted) { closePane(); return; }
-      try {
-        if (queueItem) await host.api(`/slop/api/slop/queue/${encodeURIComponent(queueItem.id)}/accept`, { method: 'POST' });
-        else await host.api(`/slop/api/slop/pending/approve/${encodeURIComponent(name)}`, { method: 'POST' });
-        await acted('Accepted — it can air.');
-      } catch (e) { host.toast('Accept failed: ' + e.message, true); }
+    acceptBtn.addEventListener('click', () => {
+      if (acceptBtn.disabled) return;
+      if (liveVerdict === 'APPROVED') { closePane(); return; }
+      const fire = async () => {
+        try {
+          if (queueItem) await host.api(`/slop/api/slop/queue/${encodeURIComponent(queueItem.id)}/accept`, { method: 'POST' });
+          else await host.api(`/slop/api/slop/pending/approve/${encodeURIComponent(name)}`, { method: 'POST' });
+          liveVerdict = 'APPROVED';
+          await acted('Accepted — it can air.');
+        } catch (e) { host.toast('Accept failed: ' + e.message, true); }
+      };
+      if (acceptBtn.dataset.asking === '1') { window.slopSureReset(acceptBtn); fire(); return; }
+      window.slopSure(acceptBtn);
     });
     sureAct(rejectBtn, async () => {
       // The 2026-12-09 ruling: rejecting ALWAYS closes the preview and
@@ -664,9 +701,9 @@
       const tick = setInterval(() => {
         remaining -= 1;
         if (remaining <= 0 || !cdEl.isConnected) { clearInterval(tick); cdEl.remove(); return; }
-        cdEl.textContent = `Free Regeneration Available for ${window.fmtMMS(remaining)}`;
+        cdEl.textContent = `Free Regeneration Available for ${fmtMMS(remaining)}`;
       }, 1000);
-      cdEl.textContent = `Free Regeneration Available for ${window.fmtMMS(remaining)}`;
+      cdEl.textContent = `Free Regeneration Available for ${fmtMMS(remaining)}`;
     }
 
     // The title's pencil edit (the 2026-12-08 ruling): inline rename, saved

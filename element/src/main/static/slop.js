@@ -43,7 +43,17 @@ setInterval(() => {
 let toastSink = () => {};
 let feedOrigin = '';
 
+// The stage GENERATION (the 2026-12-09 stop fix): every stage transition
+// bumps it; an async loadSlop whose fetch resolves after a clear/replacement
+// must NOT mount — that race kept a stopped slop playing on screen.
+let stageGeneration = 0;
+const bumpStageGeneration = () => { stageGeneration += 1; };
+
 async function loadSlop(name, chained = false, playId = null) {
+  // The stage generation guard: if the stage clears or replaces while this
+  // fetch is in flight, the mount is dropped — a stale slop must never take
+  // the stage after a stop.
+  const gen = stageGeneration;
   // A replaced stage reports its end so the host's play queue advances —
   // carrying the play instance id so a replay of the same slop can't have
   // its own report mistaken for this one.
@@ -67,6 +77,10 @@ async function loadSlop(name, chained = false, playId = null) {
     if (!res.ok) throw new Error(`bundle failed (${res.status})`);
     const stage = document.getElementById('stage');
     const bundle = await res.json();
+    // The generation moved on (a stop, a clear, a replacement) while this
+    // fetch was in flight — dropping the mount rather than playing a slop
+    // the host already took off the stage.
+    if (gen !== stageGeneration) return;
     lastBundleInfo = { name: bundle.name, playId: bundle.playId ?? null, streamerCam: bundle.streamerCam ?? null, trigger: bundle.trigger ?? null };
     renderDebugChip('open');
     mountSlop(stage, bundle, {
@@ -228,6 +242,7 @@ function boot() {
     const startedAt = cur?.startedAt ?? 0;
     renderCredit(cur);
     if (name && (name !== lastStageName || startedAt !== lastStageStartedAt)) {
+      bumpStageGeneration();
       loadSlop(name, Boolean(cur.chained), cur.playId);
     } else if (!name && lastStageName) {
       clearStage();
@@ -236,6 +251,7 @@ function boot() {
     lastStageStartedAt = startedAt;
   }
   function clearStage() {
+    bumpStageGeneration(); // any in-flight loadSlop must not mount after this
     const stage = document.getElementById('stage');
     if (stage?._slopMount) stage._slopMount = null; // no ended report — host knows
     stage?.replaceChildren();

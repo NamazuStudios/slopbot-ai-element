@@ -173,13 +173,17 @@ async function tick() {
 
 function connectEvents() {
   es = new EventSource(`${BASE}/slop/events`);
-  for (const type of ['registry', 'plays', 'queue', 'note', 'complete', 'cooldowns', 'presented', 'stageclear', 'stream', 'dismissed']) {
+  // The 'play' type (the 2026-12-09 fix): the engine broadcasts "play"
+  // (singular) when a slop TAKES the stage — "plays" only fires on
+  // end/queue/pause transitions, so the now-playing card never rendered
+  // until a second slop queued. Both shapes carry current+upcoming.
+  for (const type of ['registry', 'plays', 'play', 'queue', 'note', 'complete', 'cooldowns', 'presented', 'stageclear', 'stream', 'dismissed']) {
     es.addEventListener(type, (e) => {
       let data = {};
       try { data = JSON.parse(e.data); } catch (_) { /* keep {} */ }
       if (type === 'registry' && data.registered) current.registered = data.registered;
-      if (type === 'plays' && data.current !== undefined) {
-        current.plays = { ...current.plays, current: data.current, upcoming: data.upcoming ?? current.plays.upcoming, paused: data.paused };
+      if ((type === 'plays' || type === 'play') && data.current !== undefined) {
+        current.plays = { ...current.plays, current: data.current, upcoming: data.upcoming ?? current.plays.upcoming, paused: type === 'plays' ? data.paused : current.plays.paused };
       }
       if (type === 'queue' && data.queue) current.queue = data.queue;
       render(current);

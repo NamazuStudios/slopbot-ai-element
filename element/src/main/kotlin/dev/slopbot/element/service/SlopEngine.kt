@@ -594,29 +594,31 @@ class SlopEngine @Inject constructor(
      */
     fun cancelAllPlays(): Boolean {
         val had = currentPlay != null || playQueue.isNotEmpty() || pausedPlay != null
-        currentPlay?.let { playEnded(it.name, it.playId) }
+        // The queue drains BEFORE playEnded — playEnded dequeues the next
+        // slop, and a cancel-all must not start it on its way out (seen
+        // live: the successor mounted on the overlay after the clear).
         currentPlay = null
         pausedPlay = null
         playQueue.clear()
         cancelPlayWatchdog()
         events.broadcast("stageclear", emptyMap())
         events.broadcast("plays", mapOf("current" to null, "upcoming" to emptyList<CurrentPlay>(), "paused" to paused, "pausedPlay" to null))
-        events.broadcast("note", mapOf("text" to "all playback cancelled"))
+        events.broadcast("note", mapOf("text" to "all playback stopped"))
         return had
     }
 
     /**
      * The single-slop stop (the 2026-12-09 ruling): the CURRENT slop leaves
      * the stage immediately — the queued plays are untouched and the next
-     * one takes the stage as if this slop had simply ended.
+     * one takes the stage as if this slop had simply ended. Delegates to
+     * playRemove (the existing stage-clear path — stageclear rides BEFORE
+     * the successor's "play" event so the overlay never mounts the stopped
+     * slop's replacement out from under the clear).
      */
     fun stopCurrentPlay(): Boolean {
         val busy = currentPlay ?: return false
-        playEnded(busy.name, busy.playId)
         cancelPlayWatchdog()
-        events.broadcast("stageclear", emptyMap())
-        events.broadcast("note", mapOf("text" to "${busy.title} stopped"))
-        return true
+        return playRemove(busy.name)
     }
 
     // --- the play watchdog -------------------------------------------------------
