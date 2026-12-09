@@ -1160,6 +1160,13 @@ class SlopEngine @Inject constructor(
             "lastTrafficAgoMs" to if (ircLastTrafficAt > 0) now() - ircLastTrafficAt else null,
         ),
         "stream" to mapOf("live" to streamLive),
+        // The EFFECTIVE slop-generation contract (the 2026-12-09 ruling):
+        // the panel's configured agentInstructions when set, else the
+        // ELM-shipped default (slop-agents-default.md) — the user-facing
+        // input adjusts ONLY the configured value; this echo is what the
+        // Settings editor prefills so the standing prompt is always
+        // visible and editable.
+        "agentContract" to ((config.snapshot()["agentInstructions"] ?: "").toString().ifEmpty { DEFAULT_AGENT_CONTRACT }),
         "config" to config.snapshot(),
         "overlaySeenAt" to overlaySeenAt,
     )
@@ -1533,7 +1540,7 @@ class SlopEngine @Inject constructor(
                 "additionalInstructions" to (item?.overrides?.get("agentNotes")
                     ?: snap["customRules"] ?: "").toString(),
             ),
-            "agentInstructions" to (snap["agentInstructions"] ?: "").toString(),
+            "agentInstructions" to (snap["agentInstructions"] ?: "").toString().ifEmpty { DEFAULT_AGENT_CONTRACT },
             "allowedTriggers" to snap["allowedTriggers"],
             "maxSeconds" to (item?.overrides?.get("maxSeconds") ?: snap["maxSlopSeconds"]),
         )
@@ -2167,5 +2174,23 @@ class SlopEngine @Inject constructor(
 
     companion object {
         const val MAX_ASSET_BYTES = 6 * 1024 * 1024
+
+        /**
+         * The DEFAULT slop-generation contract (the pod's AGENTS.md
+         * equivalent), shipped as a resource in the ELM
+         * (slop-agents-default.md). It rides every build brief when the
+         * panel's agentInstructions config is EMPTY - a panel override
+         * (the Settings editor) always wins, so the streamer tunes the
+         * agent's standing system prompt with zero code, zero chart.
+         */
+        val DEFAULT_AGENT_CONTRACT: String by lazy {
+            try {
+                SlopEngine::class.java.classLoader
+                    .getResourceAsStream("slop-agents-default.md")
+                    ?.readBytes()?.toString(Charsets.UTF_8)?.trim() ?: ""
+            } catch (e: Exception) {
+                ""
+            }
+        }
     }
 }

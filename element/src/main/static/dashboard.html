@@ -359,7 +359,13 @@
   .spt-info .row-info .k { min-width: 78px; color: var(--muted); }
   .spt-info-box { border: 1px solid var(--line); border-radius: 10px; padding: .55rem .75rem; background: rgba(10, 15, 44, .35); min-width: 0; }
   .spt-info-box .prompt-text { color: #fff; white-space: pre-wrap; word-break: break-word; max-height: 108px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; margin-top: .25rem; }
-  .spt-info-box .mulligan-line { color: var(--pink-soft, #ff7ac2); margin-top: .4rem; font-weight: 600; }
+  /* The free-regeneration countdown (the 2026-12-09 ruling): above the
+     preview, right-aligned, MM:SS */
+  .mulligan-topline {
+    display: flex; justify-content: flex-end;
+    color: var(--pink-soft, #ff7ac2); font-weight: 600; font-size: .82rem;
+    margin-bottom: .4rem; font-variant-numeric: tabular-nums;
+  }
   @media (max-width: 720px) { .spt-info { grid-template-columns: 1fr; } }
   .slop-modal .btns { display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1rem; }
   .spt-btnrow { display: flex; justify-content: flex-end; gap: .6rem; margin-top: .9rem; }
@@ -373,30 +379,31 @@
     font-size: .95rem; padding: .2rem .3rem; border-radius: 6px;
   }
   #overlay-card .ovl-wrap .key-eye:hover { color: #fff; background: rgba(255,255,255,.08); }
-  /* The queues under the overlay (the old deck-queue look): .item rows with
-     the status dot, the title, the byline; both lists scrollable */
-  #overlay-card .ovq-head { color: var(--muted); font-size: .7rem; letter-spacing: .12em; text-transform: uppercase; margin-bottom: .3rem; }
-  #overlay-card .ovq-list {
-    display: flex; flex-direction: column; gap: .3rem;
-    max-height: 22vh; overflow-y: auto;
+  /* The queues in the drawer (the 2026-12-09 ruling): the region scrolls as
+     one and occupies the drawer's remaining space; the lists inside flow */
+  .drawer-queues {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto;
     scrollbar-width: thin; scrollbar-color: var(--line) transparent;
-    padding-right: .2rem;
+    padding: .5rem .2rem .2rem 0;
   }
-  #overlay-card .ovq-list::-webkit-scrollbar { width: 8px; }
-  #overlay-card .ovq-list::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
-  #overlay-card .ovq-list .item {
+  .drawer-queues::-webkit-scrollbar { width: 8px; }
+  .drawer-queues::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
+  aside.collapsed .drawer-queues { display: none; }
+  .ovq-head { color: var(--muted); font-size: .7rem; letter-spacing: .12em; text-transform: uppercase; margin-bottom: .3rem; }
+  .ovq-list { display: flex; flex-direction: column; gap: .3rem; }
+  .ovq-list .item {
     display: flex; align-items: center; gap: .6rem;
     border: 1px solid var(--line); border-radius: 10px;
     padding: .5rem .7rem; background: rgba(10, 15, 44, .5);
   }
-  #overlay-card .ovq-list .item .st { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted); }
-  #overlay-card .ovq-list .item.complete .st { background: var(--pink); }
-  #overlay-card .ovq-list .item.generating .st { background: #ffd166; }
-  #overlay-card .ovq-list .item.failed .st { background: #ff5c7a; }
-  #overlay-card .ovq-list .item .t { flex: 1; min-width: 0; }
-  #overlay-card .ovq-list .item .t b { display: block; font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #overlay-card .ovq-list .item .t span { color: var(--muted); font-size: .76rem; }
-  #overlay-card .ovq-list .empty { color: var(--muted); font-size: .8rem; padding: .3rem 0; }
+  .ovq-list .item .st { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted); }
+  .ovq-list .item.complete .st { background: var(--pink); }
+  .ovq-list .item.generating .st { background: #ffd166; }
+  .ovq-list .item.failed .st { background: #ff5c7a; }
+  .ovq-list .item .t { flex: 1; min-width: 0; }
+  .ovq-list .item .t b { display: block; font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ovq-list .item .t span { color: var(--muted); font-size: .76rem; }
+  .ovq-list .empty { color: var(--muted); font-size: .8rem; padding: .3rem 0; }
 
   /* slop-enabled checkbox + the editable trigger rows */
   .spt-check { width: 18px; height: 18px; accent-color: var(--pink); cursor: pointer; }
@@ -449,15 +456,22 @@
     <button data-pane="settings"><span class="ic">⚙️</span><span class="navlabel">Settings</span></button>
     <button data-pane="account"><span class="ic">👤</span><span class="navlabel">Account</span></button>
     <div class="divider"></div>
-    <a href="/deck.html" target="_blank" rel="opener">
-      <span class="ic">🎛️</span><span class="navlabel">Deck</span><button class="copy-link" data-copy="/deck.html" title="copy link to this screen">⧉</button><span class="out-arrow">↗</span>
-    </a>
-    <a href="/slop-play.html" target="_blank" rel="opener">
-      <span class="ic">📺</span><span class="navlabel">Slop</span><button class="copy-link" data-copy="/slop-play.html" title="copy link to this screen">⧉</button><span class="out-arrow">↗</span>
+    <a href="/deck.html" id="deck-link" target="_blank" rel="opener">
+      <span class="ic">🎛️</span><span class="navlabel">Deck</span><button class="copy-link" id="deck-copy" data-copy="/deck.html" title="copy the keyed deck link">⧉</button><span class="out-arrow">↗</span>
     </a>
     <a href="/slop.html" id="overlay-link" target="_blank" rel="opener">
       <span class="ic">🖼️</span><span class="navlabel">Overlay</span><button class="copy-link" id="overlay-copy" data-copy="" title="copy the OBS browser-source URL">⧉</button><span class="out-arrow">↗</span>
     </a>
+    <div class="divider"></div>
+    <!-- The moderation + playback queues (the 2026-12-09 ruling): they live
+         UNDER the overlay link in the drawer, a scrollable region occupying
+         the remaining space, separated from the links by the divider above. -->
+    <div class="drawer-queues">
+      <div class="ovq-head">moderation</div>
+      <div class="ovq-list" id="ovq-moderation"></div>
+      <div class="ovq-head" style="margin-top:.7rem">playback</div>
+      <div class="ovq-list" id="ovq-playback"></div>
+    </div>
   </nav>
   <button class="ghost btn collapse-btn" id="collapse" title="collapse / expand the drawer">‹</button>
 </aside>
@@ -501,6 +515,7 @@
           <input class="set-input" style="width:100%" id="build-prompt" placeholder="e.g. a raccoon DJ drops a beat when someone follows">
           <div style="margin-top:.9rem; display:flex; gap:.6rem;">
             <button class="btn" id="send-build">Send to build</button>
+            <button class="btn ghost" id="build-save-template" title="save the prompt and overrides as a named template">Save as Template</button>
           </div>
         </div>
 
@@ -667,12 +682,12 @@
 
       <div class="card set-card">
         <div class="set-row">
-          <div class="lab"><b>Additional agent instructions</b><span>Passed to the agent on every build</span></div>
-          <div class="set-ctl"><span class="expander" data-target="agent-instructions">＋ add</span></div>
+          <div class="lab"><b>Slop generation instructions</b><span>The standing contract for every build — the pod's baked AGENTS.md plus your rulings; edit freely, every brief carries it. No chart upgrade, no code deploy — this field IS the agent's system prompt.</span></div>
+          <div class="set-ctl"><span class="expander" data-target="agent-instructions">＋ edit</span></div>
         </div>
         <div class="set-body" id="agent-instructions">
-          <label class="f">Agent instructions</label>
-          <textarea id="settings-agent-notes" placeholder="e.g. lean into late-night chat in-jokes; never use the rainbow palette"></textarea>
+          <label class="f">Agent instructions (the slop generation system prompt)</label>
+          <textarea id="settings-agent-notes" style="min-height:220px; font-family:ui-monospace, monospace; font-size:.8rem; line-height:1.45;" placeholder="The full standing contract — the agent reads this on every build."></textarea>
         </div>
       </div>
 
@@ -711,14 +726,20 @@
             <button type="button" class="key-eye" id="overlay-eye" title="reveal the URL">👁</button>
           </div>
         </div>
-        <!-- The queues under the overlay (the 2026-12-08 ruling): a
-             scrollable monitor of the MODERATION queue (the build cards)
-             and the PLAYBACK queue (the plays) — the old deck-queue look. -->
-        <div class="set-body" style="display:block; margin-top:.6rem;">
-          <div class="ovq-head">moderation queue</div>
-          <div class="ovq-list" id="ovq-moderation"></div>
-          <div class="ovq-head" style="margin-top:.7rem">playback queue</div>
-          <div class="ovq-list" id="ovq-playback"></div>
+        <!-- The deck link (the 2026-12-09 ruling): it supports the SAME
+             token as the overlay — keyed, masked, copy — and appears here
+             alongside the overlay URL (its other home is the drawer). -->
+        <div class="set-row" style="margin-top:.7rem;">
+          <div class="lab"><b>Deck</b><span>the operator screen — the same keyed URL</span></div>
+          <div class="set-ctl">
+            <button class="btn ghost" id="deck-copy-btn" style="padding:.35rem .8rem" title="copy the keyed deck link">⧉ copy link</button>
+          </div>
+        </div>
+        <div class="set-body" style="display:block; margin-top:.4rem;">
+          <div class="ovl-wrap">
+            <input class="set-input" id="deck-url" type="password" readonly style="width:100%; font-family:ui-monospace, monospace; font-size:.8rem;" title="the keyed deck URL — click the eyeball to reveal">
+            <button type="button" class="key-eye" id="deck-eye" title="reveal the URL">👁</button>
+          </div>
         </div>
       </div>
 
@@ -840,11 +861,18 @@
     const showNsfw = document.getElementById('nsfw-show').checked;
     const revealed = window.__nsfwRevealed;
     let items = currentSlops().filter((s) => !q || s.title.toLowerCase().includes(q));
-    items = [...items].sort({
+    // Pending first (the 2026-12-09 ruling): quick access to review, above
+    // the chosen sort — the pin is the PRIMARY key, the mode breaks ties.
+    const modeCmp = {
       oldest: (a, b) => a.added - b.added,
       newest: (a, b) => b.added - a.added,
       az: (a, b) => a.title.localeCompare(b.title),
-    }[sortState.mode]);
+    }[sortState.mode];
+    items = [...items].sort((a, b) => {
+      const ap = a.stateKind === 'pending' ? 0 : 1;
+      const bp = b.stateKind === 'pending' ? 0 : 1;
+      return ap !== bp ? ap - bp : modeCmp(a, b);
+    });
     grid.innerHTML = '';
     if (!items.length) {
       const note = document.createElement('div');
@@ -1105,7 +1133,12 @@
       document.getElementById('mod-note').textContent = MOD_NOTES[c.moderationLevel] || '';
     }
     if (c.customRules != null) document.getElementById('settings-custom-rules').value = c.customRules;
-    if (c.agentInstructions != null) document.getElementById('settings-agent-notes').value = c.agentInstructions;
+    // The editor prefills with the EFFECTIVE contract (the 2026-12-09
+    // ruling): the configured agentInstructions when set, else the
+    // ELM-shipped default — the standing prompt is always visible. The
+    // input adjusts ONLY the configured value (what the brief carries).
+    const contractBox = document.getElementById('settings-agent-notes');
+    if (contractBox) contractBox.value = SNAPSHOT?.agentContract || c.agentInstructions || '';
     if (c.maxSlopSeconds) document.getElementById('max-seconds').value = c.maxSlopSeconds;
     if (c.maxQueueDepth) document.getElementById('queue-depth').value = c.maxQueueDepth;
     document.getElementById('announce-toggle').classList.toggle('on', c.announce !== false);
@@ -1163,20 +1196,23 @@
     const modBox = document.getElementById('ovq-moderation');
     const playBox = document.getElementById('ovq-playback');
     if (!modBox || !playBox) return;
-    const queue = (SNAPSHOT.queue || []).slice();
+    // The moderation queue (the 2026-12-09 fix): PENDING registered slops —
+    // the queue ITEMS were never the right source: a completed build's
+    // queue card vanishes on review while the slop itself stays pending;
+    // pending slops restored from the store never had a queue item. Both
+    // cases left the moderation list empty while slops awaited review.
+    const pending = (SNAPSHOT.registered || []).filter((r) => r.moderation === 'PENDING' || r.pending === true);
     const plays = SNAPSHOT.plays || {};
     const upcoming = (plays.upcoming || []).slice();
     const current = plays.current;
-    const sig = queue.map((q) => `${q.id}:${q.status}`).join('|') + '#'
+    const sig = pending.map((r) => r.name).join('|') + '#'
       + (current ? current.name : '') + '#' + upcoming.map((u) => u.name).join('|');
     if (sig === lastOvqSig) return;
     lastOvqSig = sig;
-    modBox.innerHTML = queue.length ? queue.map((q) => {
-      const who = q.user?.displayName || q.user?.login || 'the deck';
-      const what = (q.input || q.text || q.prompt || '').trim();
-      return `<div class="item ${q.status || ''}">
+    modBox.innerHTML = pending.length ? pending.map((r) => {
+      return `<div class="item complete" data-queue-review="${escapeHtml(r.name)}" style="cursor:pointer" title="review in the preview pane">
         <span class="st"></span>
-        <div class="t"><b>${escapeHtml(what.slice(0, 60) || 'untitled')}${what.length > 60 ? '…' : ''}</b><span>${statusLabel(q.status || 'buildqueued')} · ${escapeHtml(who)}</span></div>
+        <div class="t"><b>${escapeHtml(r.title || r.name)}</b><span>pending approval · click to review</span></div>
       </div>`;
     }).join('') : '<div class="empty">Nothing awaiting moderation.</div>';
     playBox.innerHTML = (current || upcoming.length) ? [
@@ -1184,6 +1220,13 @@
       ...upcoming.map((u) => `<div class="item"><span class="st"></span><div class="t"><b>${escapeHtml(u.title || u.name)}</b><span>up next</span></div></div>`),
     ].join('') : '<div class="empty">Nothing queued to play.</div>';
   }
+
+  // A click on the drawer's moderation rows opens the preview pane for
+  // the verdict (the 2026-12-09 ruling: the queue is the doorway).
+  document.querySelector('.drawer-queues')?.addEventListener('click', (e) => {
+    const row = e.target.closest('[data-queue-review]');
+    if (row) openSlopSettings(row.dataset.queueReview);
+  });
 
   const MOD_NOTES = {
     kid: 'Child-safe themes only. Very conservative in judgment.',
@@ -1239,7 +1282,7 @@
         if (glassDel.dataset.asking === '1') {
           window.slopSureReset(glassDel);
           SLOP.api(`/slop/api/slop/delete/${encodeURIComponent(glassDel.dataset.glassDel)}`, { method: 'POST' })
-            .then(() => SLOP.toast('Deleted — hidden, copy retained.'))
+            .then(() => SLOP.toast('Slop Deleted'))
             .catch((err) => SLOP.toast('Delete failed: ' + err.message, true));
           return;
         }
@@ -1278,7 +1321,7 @@
         window.slopSureReset(del);
         if (SNAPSHOT) {
           SLOP.api(`/slop/api/slop/delete/${encodeURIComponent(del.dataset.del)}`, { method: 'POST' })
-            .then(() => SLOP.toast('Deleted — hidden, copy retained.'))
+            .then(() => SLOP.toast('Slop Deleted'))
             .catch((e) => SLOP.toast('Delete failed: ' + e.message, true));
         } else {
           const i = PLACEHOLDER_SLOPS.findIndex((s) => s.name === del.dataset.del);
@@ -1407,6 +1450,14 @@
   let previewMount = null;
   let previewBundle = null;
   let previewMountStage = null;
+
+  // The MM:SS formatter for the free-regeneration countdown (the 2026-12-09
+  // ruling): defined at module scope so the pane's template can use it.
+  window.fmtMMS = (secs) => {
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
+  };
 
   const syntheticEventFor = (t) => {
     switch (t.type) {
@@ -1540,6 +1591,7 @@
         </div>
         <div class="spt-cols">
           <div class="spt-left">
+            ${mulligan?.free ? `<div class="mulligan-topline" data-mulligan-countdown data-grace-remaining="${mulligan.graceRemainingMs ?? 0}">Free Regeneration Available for ${fmtMMS(Math.floor((mulligan.graceRemainingMs ?? 0) * 2 / 3 / 1000))}</div>` : ''}
             <div class="spt-stage" data-stage>
               <span class="scene-title">${title}</span>
               <button class="play" title="preview this slop"><span>▶</span></button>
@@ -1574,7 +1626,6 @@
               <div class="spt-info-box">
                 <b>prompt</b>
                 <div class="prompt-text">${promptText || '—'}</div>
-                ${mulligan?.free ? `<div class="mulligan-line" data-mulligan-countdown data-grace-remaining="${mulligan.graceRemainingMs ?? 0}">free regeneration available for ${Math.max(0, Math.floor((mulligan.graceRemainingMs ?? 0) * 2 / 3 / 1000))}s</div>` : ''}
               </div>
             </div>
           </div>
@@ -1918,7 +1969,7 @@
         previewMount?.stop(); previewMount = null;
         backdrop.remove();
         await loadSnapshot();
-        SLOP.toast('Deleted — hidden, copy retained.');
+        SLOP.toast('Slop Deleted');
       } catch (e) { SLOP.toast('Delete failed: ' + e.message, true); }
     });
 
@@ -1946,17 +1997,19 @@
       } catch (e) { SLOP.toast('Regenerate failed: ' + e.message, true); regenBtn.disabled = false; }
     });
 
-    // The mulligan countdown: displayed at 2/3 of the REAL grace window
-    // (the ruling) — the advertised deadline deliberately under-promises.
+    // The mulligan countdown (the 2026-12-09 ruling): ABOVE the preview,
+    // right-aligned, "Free Regeneration Available for MM:SS" — displayed at
+    // 2/3 of the REAL grace window (the advertised deadline deliberately
+    // under-promises).
     const cdEl = modal.querySelector('[data-mulligan-countdown]');
     if (cdEl) {
       let remaining = Math.floor((Number(cdEl.dataset.graceRemaining) || 0) * 2 / 3 / 1000);
       const tick = setInterval(() => {
         remaining -= 1;
         if (remaining <= 0 || !cdEl.isConnected) { clearInterval(tick); cdEl.remove(); return; }
-        cdEl.textContent = `free regeneration available for ${remaining}s`;
+        cdEl.textContent = `Free Regeneration Available for ${window.fmtMMS(remaining)}`;
       }, 1000);
-      cdEl.textContent = `free regeneration available for ${remaining}s`;
+      cdEl.textContent = `Free Regeneration Available for ${window.fmtMMS(remaining)}`;
     }
 
     // The title's pencil edit (the 2026-12-08 ruling): inline rename, saved
@@ -2132,6 +2185,13 @@
     const expand = e.target.closest('[data-expand]');
     if (expand) {
       const id = expand.dataset.expand;
+      // The 2026-12-09 ruling: a COMPLETE build opens the preview pane for
+      // its verdict — the queue card is the doorway, not the surface.
+      const item = (SNAPSHOT?.queue ?? []).find((q) => q.id === id);
+      if (item && item.status === 'complete' && item.slopName) {
+        openSlopSettings(item.slopName);
+        return;
+      }
       expandedBuildId = expandedBuildId === id ? null : id;
       renderBuildQueue();
       return;
@@ -2200,6 +2260,37 @@
       body.innerHTML = 'The templates could not load: ' + escapeHtml(e.message);
     }
   }
+
+  // "Save as Template" beside "Send to build" (the 2026-12-09 ruling): the
+  // SAME save flow as the Templates panel — it prompts for a name in place
+  // (no panel round-trip), saves the prompt + active overrides, then
+  // refreshes the panel's list.
+  document.getElementById('build-save-template')?.addEventListener('click', async () => {
+    const prompt = document.getElementById('build-prompt').value.trim();
+    if (!prompt) { SLOP.toast('Write a prompt first.', true); return; }
+    let name = window.prompt('Template name?');
+    if (name === null) return; // cancelled
+    name = name.trim();
+    if (!name) { SLOP.toast('Name the template first.', true); return; }
+    const ovs = [...document.querySelectorAll('#pane-workshop .ov-card')];
+    const overrides = {};
+    if (ovs[0]?.classList.contains('expanded')) overrides.moderationLevel = ovs[0].querySelector('select').value;
+    if (ovs[1]?.classList.contains('expanded')) overrides.model = ovs[1].querySelector('select').value;
+    if (ovs[2]?.classList.contains('expanded')) overrides.agentNotes = ovs[2].querySelector('textarea').value;
+    if (ovs[3]?.classList.contains('expanded')) overrides.maxSeconds = Number(ovs[3].querySelector('input').value) || 60;
+    try {
+      const res = await fetch('/slop/api/slop/templates', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, prompt, overrides }),
+      });
+      if (!res.ok) throw new Error((await res.json()).error || `${res.status}`);
+      SLOP.toast(`template "${name}" saved`);
+      await loadTemplates();
+    } catch (e) {
+      SLOP.toast('save failed: ' + e.message, true);
+    }
+  });
 
   document.getElementById('template-save').addEventListener('click', async () => {
     const name = document.getElementById('template-name').value.trim();
@@ -2479,8 +2570,13 @@
       // Twitch login is the user's profile — the Elements-internal username
       // never surfaces.
       const twitchName = t.preferred_username || me.displayName || me.name || 'streamer';
-      const avatar = pic
-        ? `<img src="${pic}" alt="" style="width:32px;height:32px;border-radius:50%;object-fit:cover">`
+      // The avatar (hot-link ruling): the captured picture claim when present;
+      // until the platform lands userinfo-claim support (elements#263), fall
+      // back to the bot's Helix avatar route — dead until the bot is
+      // connected, so a failed image falls back to the placeholder chip.
+      const avatarSrc = pic || (twitchName ? `/slop/api/twitch/avatar/${encodeURIComponent(twitchName.toLowerCase())}` : '');
+      const avatar = avatarSrc
+        ? `<img src="${avatarSrc}" alt="" onerror="this.outerHTML='<div class=&quot;avatar&quot;></div>'" style="width:32px;height:32px;border-radius:50%;object-fit:cover">`
         : '<div class="avatar"></div>';
       const who = document.querySelector('.page-head .who');
       who.querySelector('.avatar').outerHTML = avatar;
@@ -2489,7 +2585,7 @@
         <div class="account" style="max-width:560px;">
           <div class="card">
             <div class="profile-head" style="display:flex; align-items:center; gap:1rem; margin-bottom:1rem;">
-              ${pic ? `<img src="${pic}" alt="" style="width:64px;height:64px;border-radius:50%;object-fit:cover">` : '<div class="avatar" style="width:64px; height:64px;"></div>'}
+              ${pic ? `<img src="${pic}" alt="" style="width:64px;height:64px;border-radius:50%;object-fit:cover">` : `<img src="/slop/api/twitch/avatar/${encodeURIComponent(twitchName.toLowerCase())}" alt="" onerror="this.outerHTML='<div class=&quot;avatar&quot; style=&quot;width:64px;height:64px&quot;></div>'" style="width:64px;height:64px;border-radius:50%;object-fit:cover">`}
               <div><h2 style="margin:0; font-size:1.2rem;">${twitchName}</h2>
                 <div style="color:var(--muted); font-size:.88rem;">twitch.tv/${twitchName} · connected with Twitch</div></div>
             </div>
@@ -2517,11 +2613,48 @@
     ME = await SLOP.me();
     await loadSnapshot();
     if (SNAPSHOT) liveEvents();
+    // The preview-pane deep link (the 2026-12-09 ruling: the deck's review
+    // chips land here): ?slop=<name> auto-opens the pane for the verdict.
+    const deepSlop = new URLSearchParams(location.search).get('slop');
+    if (deepSlop) {
+      history.replaceState(null, '', location.pathname);
+      openSlopSettings(deepSlop);
+    }
     // The overlay URL (the keyed OBS browser source): the drawer chip +
     // the Settings row, and the regenerate action.
     try {
       const ov = await SLOP.api('/slop/api/slop/overlay/url');
       const url = location.origin + ov.url;
+      // The deck link carries the SAME token (the 2026-12-09 ruling): it
+      // supports the keyed stream/k params, and appears in the drawer AND
+      // the settings overlay card.
+      const deckUrl = location.origin + '/deck.html?stream=' + encodeURIComponent(ov.streamer) + '&k=' + encodeURIComponent(ov.key);
+      const overlayLink = document.getElementById('overlay-link');
+      if (overlayLink) overlayLink.href = ov.url;
+      const deckLink = document.getElementById('deck-link');
+      if (deckLink) deckLink.href = '/deck.html?stream=' + encodeURIComponent(ov.streamer) + '&k=' + encodeURIComponent(ov.key);
+      const deckCopyChip = document.getElementById('deck-copy');
+      if (deckCopyChip) {
+        deckCopyChip.dataset.copy = deckUrl;
+        deckCopyChip.addEventListener('click', async (e) => {
+          e.preventDefault(); e.stopPropagation();
+          try { await navigator.clipboard.writeText(deckUrl); deckCopyChip.textContent = '✓'; } catch (_) { deckCopyChip.textContent = '✕'; }
+          setTimeout(() => { deckCopyChip.textContent = '⧉'; }, 1500);
+        });
+      }
+      // the Settings deck row: masked (the key rides the URL), copy + eye
+      const deckUrlInput = document.getElementById('deck-url');
+      const deckCopyBtn = document.getElementById('deck-copy-btn');
+      if (deckUrlInput) deckUrlInput.value = deckUrl;
+      document.getElementById('deck-eye')?.addEventListener('click', () => {
+        const revealed = deckUrlInput.type === 'text';
+        deckUrlInput.type = revealed ? 'password' : 'text';
+        document.getElementById('deck-eye').textContent = revealed ? '👁' : '🔒';
+      });
+      deckCopyBtn?.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(deckUrl); deckCopyBtn.textContent = '✓ copied'; } catch (_) { deckCopyBtn.textContent = '✕'; }
+        setTimeout(() => { deckCopyBtn.textContent = '⧉ copy link'; }, 1500);
+      });
       const overlayCopy = document.getElementById('overlay-copy');
       if (overlayCopy) {
         overlayCopy.dataset.copy = url;
@@ -2555,8 +2688,17 @@
           try {
             const rotated = await SLOP.api('/slop/api/slop/overlay/rotate', { method: 'POST' });
             const newUrl = location.origin + rotated.url;
+            const newDeckUrl = location.origin + '/deck.html?stream=' + encodeURIComponent(rotated.streamer) + '&k=' + encodeURIComponent(rotated.key);
             if (urlInput) urlInput.value = newUrl;
             if (overlayCopy) overlayCopy.dataset.copy = newUrl;
+            const overlayLinkEl = document.getElementById('overlay-link');
+            if (overlayLinkEl) overlayLinkEl.href = rotated.url;
+            const deckLinkEl = document.getElementById('deck-link');
+            if (deckLinkEl) deckLinkEl.href = '/deck.html?stream=' + encodeURIComponent(rotated.streamer) + '&k=' + encodeURIComponent(rotated.key);
+            const deckUrlInput = document.getElementById('deck-url');
+            if (deckUrlInput) deckUrlInput.value = newDeckUrl;
+            const deckCopyChip = document.getElementById('deck-copy');
+            if (deckCopyChip) deckCopyChip.dataset.copy = newDeckUrl;
             try { await navigator.clipboard.writeText(newUrl); } catch (_) {}
             SLOP.toast('Overlay key regenerated — the new URL is on your clipboard.');
           } catch (e) {

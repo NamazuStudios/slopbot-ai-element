@@ -36,9 +36,14 @@ const short = (e) => e.short || String(e.name || '').replace(/\.js$/, '');
 function renderRegistry(entries) {
   const list = el('registry-list');
   list.innerHTML = '';
-  el('reg-count').textContent = `· ${entries.length}`;
-  if (!entries.length) { list.innerHTML = '<div class="empty">No slops yet — your chat fixes that.</div>'; return; }
-  for (const e of entries) {
+  // The search filter (the 2026-12-09 ruling): title/name match, live.
+  const q = (registrySearch.value || '').trim().toLowerCase();
+  let shown = entries.filter((e) => !q || (e.title || '').toLowerCase().includes(q) || (e.name || '').toLowerCase().includes(q));
+  // Pending first (the 2026-12-09 ruling): quick access to review.
+  shown = [...shown].sort((a, b) => (a.pending === b.pending) ? 0 : (a.pending ? -1 : 1));
+  el('reg-count').textContent = `· ${shown.length}`;
+  if (!shown.length) { list.innerHTML = q ? '<div class="empty">No match.</div>' : '<div class="empty">No slops yet — your chat fixes that.</div>'; return; }
+  for (const e of shown) {
     const d = document.createElement('div');
     d.className = 'item';
     // The play control shows ONLY for Ready slops (the 2026-12-07 ruling:
@@ -47,13 +52,20 @@ function renderRegistry(entries) {
     const ready = !e.pending && !e.suspended && (e.moderation || 'APPROVED') !== 'REJECTED';
     d.innerHTML = `
       <div class="t"><b>${esc(e.title || short(e))}</b><span>by ${esc(e.author || 'unknown')} · ${esc(e.name)}</span></div>
-      ${e.pending ? '<span class="st pill pending">pending</span>' : ''}
+      ${e.pending ? `<button class="rev" data-review="${esc(e.name)}" title="review in the preview pane">⚖ review</button>` : ''}
       ${!e.pending && e.moderation === 'REJECTED' ? '<span class="st pill rejected">rejected</span>' : ''}
       ${e.suspended ? '<span class="st pill rejected">suspended</span>' : ''}
       <div class="act">${ready ? `<button data-play="${esc(short(e))}">Play</button>` : ''}</div>`;
     list.appendChild(d);
   }
 }
+
+const registrySearch = document.createElement('input');
+registrySearch.placeholder = 'search…';
+registrySearch.className = 'reg-search';
+registrySearch.addEventListener('input', () => { if (last) renderRegistry(last.registered || []); });
+// inject into the DOM: beside the registry heading
+{ const host = document.querySelector('#pane-registry h3'); if (host) host.appendChild(registrySearch); }
 
 const hiddenGen = new Set();
 const hiddenPlay = new Set();
@@ -67,10 +79,16 @@ function renderGeneration(queue) {
   queue.forEach((q, i) => {
     const d = document.createElement('div');
     d.className = 'item';
+    // The 2026-12-09 ruling: a COMPLETE build opens the preview pane for its
+    // verdict — the deck reuses the dashboard's pane via a deep link.
+    const review = (q.status === 'complete' && q.slopName)
+      ? `<button class="rev" data-review="${esc(q.slopName)}" title="review in the preview pane">⚖ review</button>`
+      : '';
     d.innerHTML = `
       <span class="badge">${i + 1}</span>
       <div class="t"><b>${esc(q.text || q.prompt || '(no prompt)')}</b><span>${esc(q.status || 'queued')}</span></div>
       <span class="st">${esc(q.status || '')}</span>
+      ${review}
       <div class="act"><button data-cancel="${esc(q.id ?? q.prompt ?? q.text ?? ('i' + i))}" title="cancel this build">✕</button></div>`;
     list.appendChild(d);
   });
@@ -165,6 +183,11 @@ function connectEvents() {
 }
 
 document.addEventListener('click', (e) => {
+  // The review chip (the 2026-12-09 ruling): open the preview pane INLINE
+  // on the deck — no workshop round-trip. The modal plays the slop on a
+  // loop with the verdict buttons.
+  const review = e.target.closest('[data-review]');
+  if (review) { openDeckReview(review.dataset.review); return; }
   // The slopbot confirmation standard (2026-12-08): first click → "sure?",
   // second click → the action; reverts on its own after 2s of quiet.
   const cancel = e.target.closest('[data-cancel]');
@@ -197,6 +220,111 @@ document.addEventListener('click', (e) => {
     body: JSON.stringify({ via: 'deck' }),
   }).catch(() => {});
 });
+
+// ---------- the deck's inline preview pane (the 2026-12-09 ruling) ----------
+// The deck reviews pending slops WITHOUT the workshop: a modal that plays
+// the slop on a loop (the same sandbox contract as the dashboard's pane)
+// with Accept / Reject / Delete verdict buttons (the Sure? standard).
+let deckPreviewMount = null;
+async function stopDeckPreview() {
+  deckPreviewMount?.stop?.();
+  deckPreviewMount = null;
+}
+async function openDeckReview(name) {
+  await stopDeckPreview();
+  // resolve the entry (title + moderation state) from the live snapshot
+  const entry = (current.registered || []).find((r) => r.name === name);
+  const title = entry?.title || name;
+  const rejected = entry?.moderation === 'REJECTED';
+  const accepted = entry?.moderation === 'APPROVED' && !entry?.pending;
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'confirm-backdrop';
+  backdrop.innerHTML = `
+    <div class="deck-review-modal">
+      <div class="drv-head">
+        <h4>${esc(title)}</h4>
+        <button class="drv-x" data-drv-close title="close">✕</button>
+      </div>
+      <div class="spt-stage" data-drv-stage>
+        <span class="drv-loading">loading…</span>
+      </div>
+      <div class="drv-verdicts">
+        <button class="drv-btn" data-drv-accept${accepted ? ' disabled' : ''} title="approve — it can air">Accept</button>
+        <button class="drv-btn ghost" data-drv-reject${rejected ? ' disabled' : ''} title="reject — glassed, re-approvable">Reject</button>
+        <button class="drv-btn danger" data-drv-delete title="hide this slop — the copy is retained">Delete</button>
+      </div>
+    </div>`;
+  document.body.appendChild(backdrop);
+  const modal = backdrop.querySelector('.deck-review-modal');
+  const stage = modal.querySelector('[data-drv-stage]');
+
+  const close = async () => { await stopDeckPreview(); backdrop.remove(); tick(); };
+  modal.querySelector('[data-drv-close]').addEventListener('click', close);
+  backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
+
+  // the preview loop: mount the slop in the sandboxed iframe
+  (async () => {
+    try {
+      const res = await fetch(`${BASE}/slop/bundle/${encodeURIComponent(name)}`, { credentials: 'include' });
+      if (!res.ok) throw new Error(`bundle failed (${res.status})`);
+      const bundle = await res.json();
+      const { mountSlop } = await import('/lib/slop-sandbox.js');
+      stage.innerHTML = '';
+      deckPreviewMount = mountSlop(stage, bundle, {
+        reportEnded: false,
+        muted: true,
+        stageBg: '#0d1335',
+        onEnded: () => { /* the fuse/done end policy: one-shot holds, fuse loops */ },
+      });
+    } catch (err) {
+      stage.innerHTML = `<div class="drv-loading" style="color:#ff5c7a">preview failed: ${esc(err.message)}</div>`;
+    }
+  })();
+
+  // the verdicts: the two-click Sure? standard on each
+  const sure = (btn, fn) => btn.addEventListener('click', (e) => {
+    if (btn.disabled) return;
+    const yes = e.target.closest('[data-yes]');
+    const no = e.target.closest('[data-no]');
+    if (btn.dataset.asking === '1') {
+      if (no) { window.slopSureReset(btn); return; }
+      if (yes) { window.slopSureReset(btn); fn(); return; }
+    }
+    window.slopSure(btn);
+  });
+  const acted = async (msg) => { SLOPDeckToast(msg); await close(); };
+  sure(modal.querySelector('[data-drv-accept]'), async () => {
+    try { await fetch(`${BASE}/slop/pending/approve/${encodeURIComponent(name)}`, { method: 'POST', credentials: 'include' }); await acted('Accepted — it can air.'); }
+    catch (e) { SLOPDeckToast('Accept failed: ' + e.message, true); }
+  });
+  sure(modal.querySelector('[data-drv-reject]'), async () => {
+    try { await fetch(`${BASE}/slop/pending/reject/${encodeURIComponent(name)}`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' }); await acted('Rejected — glassed, re-approvable.'); }
+    catch (e) { SLOPDeckToast('Reject failed: ' + e.message, true); }
+  });
+  sure(modal.querySelector('[data-drv-delete]'), async () => {
+    try { await fetch(`${BASE}/slop/delete/${encodeURIComponent(name)}`, { method: 'POST', credentials: 'include' }); await acted('Slop Deleted'); }
+    catch (e) { SLOPDeckToast('Delete failed: ' + e.message, true); }
+  });
+}
+
+// a tiny deck-local toast (the deck has no SLOP host)
+function SLOPDeckToast(text, bad = false) {
+  let host = document.getElementById('drv-toast-host');
+  if (!host) {
+    host = document.createElement('div');
+    host.id = 'drv-toast-host';
+    host.style.cssText = 'position:fixed; top:1rem; right:1rem; z-index:80; display:flex; flex-direction:column; gap:.5rem;';
+    document.body.appendChild(host);
+  }
+  const t = document.createElement('div');
+  t.className = 'card';
+  t.style.cssText = `padding:.6rem 1rem; font-size:.85rem; max-width:340px; color:#fff;
+    border-color:${bad ? '#ff5c7a' : 'var(--pink, #ff0099)'}; background:rgba(16,23,64,.95)`;
+  t.textContent = text;
+  host.appendChild(t);
+  setTimeout(() => t.remove(), 4200);
+}
 
 render(PLACEHOLDER);
 tick();
