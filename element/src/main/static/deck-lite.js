@@ -55,6 +55,7 @@ function renderRegistry(entries) {
     const ready = !e.pending && !e.suspended && (e.moderation || 'APPROVED') !== 'REJECTED';
     d.innerHTML = `
       <div class="t"><b>${esc(e.title || short(e))}</b><span>by ${esc(e.author || 'unknown')} · cd ${e.cooldownSeconds ?? 60}s${e.slopCommand === false ? ' · !slop off' : ''}</span></div>
+      <button class="gear" data-pane="${esc(e.name)}" title="preview + triggers">⚙</button>
       ${e.pending ? `<button class="rev" data-review="${esc(e.name)}" title="review in the preview pane">⚖ review</button>` : ''}
       ${!e.pending && e.moderation === 'REJECTED' ? '<span class="st pill rejected">rejected</span>' : ''}
       ${e.suspended ? '<span class="st pill rejected">suspended</span>' : ''}
@@ -186,11 +187,16 @@ function connectEvents() {
 }
 
 document.addEventListener('click', (e) => {
+  // The ⚙ pane affordance (the 2026-12-09 refactor ruling): every registry row
+  // opens the SHARED preview & properties pane — the same definition the
+  // dashboard uses (preview loop, trigger editor, cooldown, verdicts).
+  const pane = e.target.closest('[data-pane]');
+  if (pane) { SlopPane.open(pane.dataset.pane); return; }
   // The review chip (the 2026-12-09 ruling): open the preview pane INLINE
   // on the deck — no workshop round-trip. The modal plays the slop on a
   // loop with the verdict buttons.
   const review = e.target.closest('[data-review]');
-  if (review) { openDeckReview(review.dataset.review); return; }
+  if (review) { SlopPane.open(review.dataset.review); return; }
   // The slopbot confirmation standard (2026-12-08): first click → "sure?",
   // second click → the action; reverts on its own after 2s of quiet.
   const cancel = e.target.closest('[data-cancel]');
@@ -224,94 +230,47 @@ document.addEventListener('click', (e) => {
   }).catch(() => {});
 });
 
-// ---------- the deck's inline preview pane (the 2026-12-09 ruling) ----------
-// The deck reviews pending slops WITHOUT the workshop: a modal that plays
-// the slop on a loop (the same sandbox contract as the dashboard's pane)
-// with Accept / Reject / Delete verdict buttons (the Sure? standard).
-let deckPreviewMount = null;
-async function stopDeckPreview() {
-  deckPreviewMount?.stop?.();
-  deckPreviewMount = null;
+// ---------- The deck's shared-pane host adapter (the 2026-12-09 refactor) ----------
+// The deck wires the SAME pane the dashboard uses to its own data host:
+// the live snapshot (tick's current), the deck-local toast, and the
+// registry entries mapped into the pane's entry shape.
+function deckCurrentSlops() {
+  const reg = (current.registered || []);
+  const same = (a, b) => String(a ?? '').toLowerCase() === String(b ?? '').toLowerCase();
+  return reg.map((e) => ({
+    name: e.name,
+    title: e.title || e.name,
+    by: e.author || 'unknown',
+    state: e.pending ? 'Pending Approval' : (e.moderation === 'REJECTED' ? 'Rejected' : 'Ready'),
+    stateKind: e.pending ? 'pending' : (e.moderation === 'REJECTED' ? 'rejected' : (e.suspended ? 'suspended' : 'ready')),
+    rejected: e.moderation === 'REJECTED',
+    plays: e.playCount ?? 0,
+    enabled: !e.suspended,
+    nsfw: Boolean(e.nsfw),
+    short: e.short || e.name,
+    suspended: Boolean(e.suspended),
+    cooldownSeconds: e.cooldownSeconds ?? 60,
+    buildSeconds: e.buildSeconds ?? null,
+  }));
 }
-async function openDeckReview(name) {
-  await stopDeckPreview();
-  // resolve the entry (title + moderation state) from the live snapshot
-  const entry = (current.registered || []).find((r) => r.name === name);
-  const title = entry?.title || name;
-  const rejected = entry?.moderation === 'REJECTED';
-  const accepted = entry?.moderation === 'APPROVED' && !entry?.pending;
+SlopPane.setHost({
+  api: async (path, opts) => {
+    const res = await fetch(path, { ...opts, credentials: 'include' });
+    if (!res.ok) throw Object.assign(new Error(`${res.status} on ${path}`), { status: res.status });
+    return res.json();
+  },
+  toast: (text, bad) => SLOPDeckToast(text, bad),
+  snapshot: () => current,
+  me: () => null,
+  currentSlops: deckCurrentSlops,
+  reload: async () => { await tick(); },
+  escapeHtml: esc,
+  lineMatches: SlopPane.lineMatches,
+  triggersPlaceholder: SlopPane.triggersPlaceholder,
+});
 
-  const backdrop = document.createElement('div');
-  backdrop.className = 'confirm-backdrop';
-  backdrop.innerHTML = `
-    <div class="deck-review-modal">
-      <div class="drv-head">
-        <h4>${esc(title)}</h4>
-        <button class="drv-x" data-drv-close title="close">✕</button>
-      </div>
-      <div class="spt-stage" data-drv-stage>
-        <span class="drv-loading">loading…</span>
-      </div>
-      <div class="drv-verdicts">
-        <button class="drv-btn" data-drv-accept${accepted ? ' disabled' : ''} title="approve — it can air">Accept</button>
-        <button class="drv-btn ghost" data-drv-reject${rejected ? ' disabled' : ''} title="reject — glassed, re-approvable">Reject</button>
-        <button class="drv-btn danger" data-drv-delete title="hide this slop — the copy is retained">Delete</button>
-      </div>
-    </div>`;
-  document.body.appendChild(backdrop);
-  const modal = backdrop.querySelector('.deck-review-modal');
-  const stage = modal.querySelector('[data-drv-stage]');
-
-  const close = async () => { await stopDeckPreview(); backdrop.remove(); tick(); };
-  modal.querySelector('[data-drv-close]').addEventListener('click', close);
-  backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
-
-  // the preview loop: mount the slop in the sandboxed iframe
-  (async () => {
-    try {
-      const res = await fetch(`${BASE}/slop/bundle/${encodeURIComponent(name)}`, { credentials: 'include' });
-      if (!res.ok) throw new Error(`bundle failed (${res.status})`);
-      const bundle = await res.json();
-      const { mountSlop } = await import('/lib/slop-sandbox.js');
-      stage.innerHTML = '';
-      deckPreviewMount = mountSlop(stage, bundle, {
-        reportEnded: false,
-        muted: true,
-        stageBg: '#0d1335',
-        onEnded: () => { /* the fuse/done end policy: one-shot holds, fuse loops */ },
-      });
-    } catch (err) {
-      stage.innerHTML = `<div class="drv-loading" style="color:#ff5c7a">preview failed: ${esc(err.message)}</div>`;
-    }
-  })();
-
-  // the verdicts: the two-click Sure? standard on each
-  const sure = (btn, fn) => btn.addEventListener('click', (e) => {
-    if (btn.disabled) return;
-    const yes = e.target.closest('[data-yes]');
-    const no = e.target.closest('[data-no]');
-    if (btn.dataset.asking === '1') {
-      if (no) { window.slopSureReset(btn); return; }
-      if (yes) { window.slopSureReset(btn); fn(); return; }
-    }
-    window.slopSure(btn);
-  });
-  const acted = async (msg) => { SLOPDeckToast(msg); await close(); };
-  sure(modal.querySelector('[data-drv-accept]'), async () => {
-    try { await fetch(`${BASE}/slop/pending/approve/${encodeURIComponent(name)}`, { method: 'POST', credentials: 'include' }); await acted('Accepted — it can air.'); }
-    catch (e) { SLOPDeckToast('Accept failed: ' + e.message, true); }
-  });
-  sure(modal.querySelector('[data-drv-reject]'), async () => {
-    try { await fetch(`${BASE}/slop/pending/reject/${encodeURIComponent(name)}`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' }); await acted('Rejected — glassed, re-approvable.'); }
-    catch (e) { SLOPDeckToast('Reject failed: ' + e.message, true); }
-  });
-  sure(modal.querySelector('[data-drv-delete]'), async () => {
-    try { await fetch(`${BASE}/slop/delete/${encodeURIComponent(name)}`, { method: 'POST', credentials: 'include' }); await acted('Slop Deleted'); }
-    catch (e) { SLOPDeckToast('Delete failed: ' + e.message, true); }
-  });
-}
-
-// a tiny deck-local toast (the deck has no SLOP host)
+// ---------- the deck's inline preview modal (RETIRED by the refactor:
+// the review chip now opens the shared pane) ----------
 function SLOPDeckToast(text, bad = false) {
   let host = document.getElementById('drv-toast-host');
   if (!host) {

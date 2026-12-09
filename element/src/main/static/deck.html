@@ -58,6 +58,8 @@
   /* The review chip (the 2026-12-09 ruling): opens the dashboard's preview
      pane for the verdict; the registry search sits in the heading */
   .item .rev { border: 1px solid rgba(255, 0, 153, .5); background: rgba(255, 0, 153, .12); color: #fff; border-radius: 999px; padding: .18rem .75rem; font-size: .78rem; font-weight: 600; cursor: pointer; flex: none; }
+  .item .gear { border: 0; background: transparent; color: var(--muted, #8a93c8); cursor: pointer; font-size: .95rem; padding: .15rem .45rem; border-radius: 6px; flex: none; }
+  .item .gear:hover { color: #fff; background: rgba(255,255,255,.08); }
   .item .rev:hover { background: rgba(255, 0, 153, .3); }
   .reg-search { border: 1px solid var(--line); background: transparent; color: #fff; border-radius: 8px; padding: .25rem .6rem; font: inherit; font-size: .8rem; width: 130px; margin-left: auto; }
   .ovq-clear {
@@ -164,6 +166,9 @@
   }).catch(() => {});
 </script>
 <script src="slop-confirm.js"></script>
+<!-- The shared preview & properties pane (the 2026-12-09 refactor): ONE
+     definition, reused by the dashboard AND the deck. -->
+<script src="/lib/slop-pane.js"></script>
 <script src="deck-lite.js"></script>
 </body>
 </html>
