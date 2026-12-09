@@ -383,6 +383,15 @@ class SlopResource {
     }
 
     @POST
+    @Path("/plays/stop")
+    fun stopCurrentPlay(@Context request: jakarta.servlet.http.HttpServletRequest): Response {
+        // The 2026-12-09 ruling: the CURRENT slop leaves the stage NOW; the
+        // queue behind it is untouched and the next play takes the stage.
+        auth.requireStreamerOrSuperuser(request)
+        return Response.ok(engine.stopCurrentPlay()).build()
+    }
+
+    @POST
     @Path("/plays/cancel-all")
     fun cancelAllPlays(@Context request: jakarta.servlet.http.HttpServletRequest): Response {
         // The 2026-12-09 ruling: IMMEDIATE cancellation of ALL playback —

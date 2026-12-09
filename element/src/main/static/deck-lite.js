@@ -75,7 +75,7 @@ const hiddenGen = new Set();
 const hiddenPlay = new Set();
 
 function renderGeneration(queue) {
-  queue = (queue || []).filter((x) => !hiddenGen.has(x.id ?? x.prompt ?? x.text));
+  queue = (queue || []).filter((x) => !hiddenGen.has(x.id ?? x.input ?? x.prompt ?? x.text));
   const list = el('generation-list');
   list.innerHTML = '';
   el('gen-count').textContent = `· ${queue.length}`;
@@ -90,10 +90,10 @@ function renderGeneration(queue) {
       : '';
     d.innerHTML = `
       <span class="badge">${i + 1}</span>
-      <div class="t"><b>${esc(q.text || q.prompt || '(no prompt)')}</b><span>${esc(q.status || 'queued')}</span></div>
+      <div class="t"><b>${esc(q.input || q.text || q.prompt || '(no prompt)')}</b><span>${esc(q.status || 'queued')}</span></div>
       <span class="st">${esc(q.status || '')}</span>
       ${review}
-      <div class="act"><button data-cancel="${esc(q.id ?? q.prompt ?? q.text ?? ('i' + i))}" title="cancel this build">✕</button></div>`;
+      <div class="act"><button data-cancel="${esc(q.id ?? q.input ?? q.prompt ?? ('i' + i))}" title="cancel this build">✕</button></div>`;
     list.appendChild(d);
   });
 }
@@ -114,7 +114,8 @@ function renderPlayback(plays) {
     d.style.borderColor = 'rgba(46, 230, 168, .45)';
     d.innerHTML = `
       <span class="chip"><span class="dot"></span> now</span>
-      <div class="t"><b>${esc(p.title || short(p))}</b><span>on screen now</span></div>`;
+      <div class="t"><b>${esc(p.title || short(p))}</b><span>on screen now</span></div>
+      <div class="act"><button data-stop-current title="stop this slop now">■</button></div>`;
     list.appendChild(d);
   }
   upcoming.forEach((p, i) => {
@@ -288,15 +289,32 @@ function SLOPDeckToast(text, bad = false) {
   setTimeout(() => t.remove(), 4200);
 }
 
-// The cancel-all button (the 2026-12-09 ruling): IMMEDIATELY cancel ALL
-// playback — the confirmation standard on the click.
+// The ■ Stop button (the 2026-12-09 ruling: a simple Stop button
+// represented by a square — the old "✕ cancel all" label is gone):
+// IMMEDIATELY stop ALL playback — the current leaves the stage and the
+// queue drains — the confirmation standard on the click.
 document.getElementById('deck-cancel-all')?.addEventListener('click', (e) => {
   const btn = e.currentTarget;
   if (btn.dataset.asking === '1') {
     window.slopSureReset(btn);
     fetch(`${BASE}/slop/plays/cancel-all`, { method: 'POST', credentials: 'include' })
-      .then(() => SLOPDeckToast('All playback cancelled.'))
-      .catch((err) => SLOPDeckToast('Cancel failed: ' + err.message, true));
+      .then(() => SLOPDeckToast('All playback stopped.'))
+      .catch((err) => SLOPDeckToast('Stop failed: ' + err.message, true));
+    return;
+  }
+  window.slopSure(btn);
+});
+
+// The now-playing card's own ■: stop ONLY the current slop — the queue
+// behind it is untouched and the next play takes the stage.
+document.getElementById('playback-list')?.addEventListener('click', (e) => {
+  if (!e.target.closest('[data-stop-current]')) return;
+  const btn = e.target.closest('[data-stop-current]');
+  if (btn.dataset.asking === '1') {
+    window.slopSureReset(btn);
+    fetch(`${BASE}/slop/plays/stop`, { method: 'POST', credentials: 'include' })
+      .then(() => SLOPDeckToast('Stopped.'))
+      .catch((err) => SLOPDeckToast('Stop failed: ' + err.message, true));
     return;
   }
   window.slopSure(btn);
@@ -316,6 +334,8 @@ document.getElementById('deck-create-btn')?.addEventListener('click', () => {
       </div>
       <label class="f">Prompt</label>
       <textarea class="dset" id="dc-prompt" placeholder="e.g. a raccoon DJ drops a beat when someone follows"></textarea>
+      <label class="f">Model</label>
+      <select class="dset" id="dc-model"></select>
       <label class="f">Moderation tier</label>
       <select class="dset" id="dc-mod">
         <option value="">— inherit from settings —</option>
@@ -334,6 +354,21 @@ document.getElementById('deck-create-btn')?.addEventListener('click', () => {
       </div>
     </div>`;
   document.body.appendChild(backdrop);
+  // The model select (the 2026-12-09 ruling: the quick create lets the deck
+  // pick a model): the approved catalog from the live config — the same
+  // vocabulary the workshop uses, provider-qualified, with an inherit option.
+  {
+    const sel = document.getElementById('dc-model');
+    const c = (current && current.config) || {};
+    const MODEL_DEFAULTS = ["prism", "prism-flash", "prism-core", "qwen3.8-flash", "qwen3.6-plus", "qwen3.5-plus", "deepseek-v4.1-flash", "deepseek-v4.1-flash-1017"];
+    const approved = (c.approvedModels ?? []).filter(Boolean);
+    const qualified = approved.length ? approved : MODEL_DEFAULTS.map((m) => `hyper/${m}`);
+    sel.innerHTML = `<option value="">— inherit from settings —</option>` + qualified.map((m) => {
+      const slash = m.indexOf('/');
+      const label = slash > 0 ? `${m.slice(0, slash)} / ${m.slice(slash + 1)}` : m;
+      return `<option value="${esc(m)}">${esc(label)}</option>`;
+    }).join('');
+  }
   const close = () => backdrop.remove();
   backdrop.querySelector('[data-dc-close]').addEventListener('click', close);
   backdrop.querySelector('[data-dc-cancel]').addEventListener('click', close);
@@ -343,9 +378,11 @@ document.getElementById('deck-create-btn')?.addEventListener('click', () => {
     if (!prompt) { SLOPDeckToast('Write a prompt first.', true); return; }
     const body = { text: prompt };
     const mod = document.getElementById('dc-mod').value;
+    const model = document.getElementById('dc-model').value;
     const notes = document.getElementById('dc-notes').value.trim();
     const maxS = parseInt(document.getElementById('dc-max').value, 10);
     if (mod) body.moderationLevel = mod;
+    if (model) body.model = model;
     if (notes) body.agentNotes = notes;
     if (maxS > 0) body.maxSeconds = maxS;
     try {

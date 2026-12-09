@@ -107,5 +107,9 @@
     );
   }
 
-  window.SlopBotSystemPromptPlugin = SystemPromptPlugin;
+  // The admin panel's registration convention (plugin-loader.ts): each
+  // bundle registers its component under the plugin.json entry's route.
+  // Without this the panel lists the section but never mounts it.
+  window.__elementsPlugins = window.__elementsPlugins || { register: function() {} };
+  window.__elementsPlugins.register("slopbot-ai-system-prompt", SystemPromptPlugin);
 })();

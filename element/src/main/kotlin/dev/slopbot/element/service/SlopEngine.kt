@@ -83,6 +83,11 @@ data class QueueItem(
 
     /** The build's cost/metrics (admin-only — see BuildMetrics). */
     var metrics: BuildMetrics? = null,
+
+    /** Did this build actually BURN a token? (The 2026-12-09 economy fix:
+     *  the credit-back lands ONLY when a burn did — an unbilled build can
+     *  never mint +1 back, which is how the wallet once ran backwards.) */
+    var billed: Boolean = false,
 ) {
     data class Target(var name: String = "", var mode: String = "")
 }
@@ -593,10 +598,63 @@ class SlopEngine @Inject constructor(
         currentPlay = null
         pausedPlay = null
         playQueue.clear()
+        cancelPlayWatchdog()
         events.broadcast("stageclear", emptyMap())
         events.broadcast("plays", mapOf("current" to null, "upcoming" to emptyList<CurrentPlay>(), "paused" to paused, "pausedPlay" to null))
         events.broadcast("note", mapOf("text" to "all playback cancelled"))
         return had
+    }
+
+    /**
+     * The single-slop stop (the 2026-12-09 ruling): the CURRENT slop leaves
+     * the stage immediately — the queued plays are untouched and the next
+     * one takes the stage as if this slop had simply ended.
+     */
+    fun stopCurrentPlay(): Boolean {
+        val busy = currentPlay ?: return false
+        playEnded(busy.name, busy.playId)
+        cancelPlayWatchdog()
+        events.broadcast("stageclear", emptyMap())
+        events.broadcast("note", mapOf("text" to "${busy.title} stopped"))
+        return true
+    }
+
+    // --- the play watchdog -------------------------------------------------------
+    //
+    // "Playback is kind of flighty, it seems to get stuck easily" (the
+    // 2026-12-09 report): the overlay signals POST /ended when a slop
+    // finishes, and if that signal is missed (the tab closed mid-play, an
+    // OBS source reload, an SSE reconnect dropping the end frame) the play
+    // sticks on the stage FOREVER and the queue behind it wedges. The
+    // watchdog is the structural cure: every play gets a fuse of its
+    // maxSeconds + a grace margin; if no /ended arrives by then, the engine
+    // ends the play itself.
+    private var playWatchdogTask: java.util.TimerTask? = null
+
+    private fun schedulePlayWatchdog(play: CurrentPlay) {
+        cancelPlayWatchdog()
+        val fuseMs = (config.maxSlopSeconds() + 45) * 1000L
+        val task = object : java.util.TimerTask() {
+            override fun run() {
+                try {
+                    val busy = currentPlay
+                    if (busy != null && busy.playId == play.playId) {
+                        log.warn("play {} ({}) missed its end signal — the watchdog clears the stage", play.playId, play.title)
+                        playEnded(busy.name, busy.playId)
+                        playWatchdogTask = null
+                        events.broadcast("stageclear", emptyMap())
+                        events.broadcast("note", mapOf("text" to "${busy.title}'s fuse ran out — the stage cleared"))
+                    }
+                } catch (e: Throwable) { log.warn("the play watchdog fired badly: {}", e.toString()) }
+            }
+        }
+        playWatchdogTask = task
+        watchdogTimer.schedule(task, fuseMs)
+    }
+
+    private fun cancelPlayWatchdog() {
+        playWatchdogTask?.cancel()
+        playWatchdogTask = null
     }
 
     fun setPaused(value: Boolean): Boolean {
@@ -606,6 +664,7 @@ class SlopEngine @Inject constructor(
             if (busy != null) {
                 pausedPlay = busy
                 currentPlay = null
+                cancelPlayWatchdog() // the play is off-stage while paused; resume reschedules
                 events.broadcast("stageclear", emptyMap()) // the stage drops right now
             }
             events.broadcast(
@@ -669,6 +728,7 @@ class SlopEngine @Inject constructor(
         // play instance id of the stage it describes.
         if (!playId.isNullOrEmpty() && busy.playId != playId) return false
         currentPlay = null
+        cancelPlayWatchdog()
         events.broadcast("plays", mapOf("current" to null, "upcoming" to playQueue.toList(), "paused" to paused, "pausedPlay" to pausedPlay))
         if (paused) return true
         tryDequeue()
@@ -707,6 +767,7 @@ class SlopEngine @Inject constructor(
             // A built slop taking the stage is the moment it "airs".
             events.broadcast("complete", mapOf("name" to entry.name, "title" to entry.title, "author" to entry.author))
         }
+        schedulePlayWatchdog(currentPlay!!) // the fuse: maxSeconds + grace, then the stage clears itself
         events.broadcast(
             "play",
             mapOf(
@@ -818,21 +879,16 @@ class SlopEngine @Inject constructor(
         if (prompt.isNullOrBlank()) {
             return mapOf("ok" to false, "error" to "no recorded prompt to regenerate from")
         }
-        val channel = config.snapshot()["channel"]?.toString()?.ifEmpty { null } ?: user?.login ?: entry.streamer?.login
         val builtAt = entry.createdAt ?: 0L
         val inGrace = now() - builtAt < MULLIGAN_GRACE_MS
         val used = mulligansUsed(name)
         val free = inGrace && used < MAX_MULLIGANS
-        if (channel != null && !free) {
-            if (!commerce { it.burnForBuild(channel) }) {
-                return mapOf(
-                    "ok" to false,
-                    "error" to "out of Slop Tokens — the streamer needs credits",
-                )
-            }
-        }
         if (free) recordMulligan(name)
-        val queued = generate(text = prompt, user = user, overrides = null)
+        // The billing rides the generate() call itself (charge = !free — the
+        // 2026-12-09 economy fix): ONE burn for a paid regen, ZERO for a
+        // free mulligan. The old explicit burn here double-billed every paid
+        // regen once the burn actually started resolving.
+        val queued = generate(text = prompt, user = user, overrides = null, charge = !free)
         if (!queued) return mapOf("ok" to false, "error" to "the build could not be queued")
         return mapOf(
             "ok" to true,
@@ -917,7 +973,7 @@ class SlopEngine @Inject constructor(
         cooldowns.remove(name)
         slopDao.update(name, SlopPatch(hidden = true))
         events.broadcast("registry", mapOf("registered" to registered.values.toList()))
-        events.broadcast("note", mapOf("text" to "${entry.title} deleted — hidden, copy retained"))
+        events.broadcast("note", mapOf("text" to "${entry.title} deleted"))
         return true
     }
 
@@ -1447,7 +1503,7 @@ class SlopEngine @Inject constructor(
      * attributed to the session user and carries their per-build overrides
      * (the workshop's toggle cards). `buildDirect` is the un-attributed form.
      */
-    fun generate(text: String?, user: Participant?, overrides: Map<String, Any?>?): Boolean {
+    fun generate(text: String?, user: Participant?, overrides: Map<String, Any?>?, charge: Boolean = true): Boolean {
         val input = (text ?: "").trim()
         if (input.isEmpty()) {
             events.broadcast("note", mapOf("text" to "give the slop a prompt first"))
@@ -1455,12 +1511,18 @@ class SlopEngine @Inject constructor(
         }
         // The burn (Commerce): 1 token per slop, always the STREAMER's
         // balances (viewer-triggered included) — Plan credits first, then
-        // the paid wallet; fail closed when both are empty.
+        // the paid wallet; fail closed when both are empty. A `charge=false`
+        // caller (the free mulligan) skips it — the item is marked unbilled
+        // so its failures can never credit-back a burn that never happened.
         val channel = config.snapshot()["channel"]?.toString()?.ifEmpty { null } ?: user?.login
-        if (channel != null && !commerce { it.burnForBuild(channel) }) {
-            events.broadcast("note", mapOf("text" to "out of Slop Tokens — the streamer needs credits"))
-            events.broadcast("queue", mapOf("queue" to queue.values.toList()))
-            return false
+        var billed = false
+        if (charge && channel != null) {
+            if (!commerce { it.burnForBuild(channel) }) {
+                events.broadcast("note", mapOf("text" to "out of Slop Tokens — the streamer needs credits"))
+                events.broadcast("queue", mapOf("queue" to queue.values.toList()))
+                return false
+            }
+            billed = true
         }
         val author = user?.login
             ?: config.snapshot()["channel"]?.toString()?.ifEmpty { "streamer" }
@@ -1482,6 +1544,7 @@ class SlopEngine @Inject constructor(
             model = (overrides?.get("model") ?: config.defaultModel().ifEmpty { null })?.toString()?.ifEmpty { "agent default" }
                 ?: "agent default",
             overrides = overrides,
+            billed = billed,
         )
         queue[item.id] = item
         buildQueue.addLast(item.id)
@@ -1673,8 +1736,16 @@ class SlopEngine @Inject constructor(
         return mapOf("ok" to true)
     }
 
-    /** The credit-back for a cancelled/failed item (the mulligan's mechanics, best-effort). */
-    private fun creditBackForItem(item: QueueItem?) {        try {
+    /** The credit-back for a cancelled/failed item (the mulligan's mechanics, best-effort).
+     *  The 2026-12-09 economy fix: it lands ONLY when the item was actually
+     *  BILLED — an unbilled build must never mint +1 (the wallet ran
+     *  backwards exactly because the burn silently skipped while this paid). */
+    private fun creditBackForItem(item: QueueItem?) {
+        if (item == null || !item.billed) {
+            if (item != null && !item.billed) log.info("the credit-back skipped: item {} was never billed", item.id)
+            return
+        }
+        try {
             val channel = config.snapshot()["channel"]?.toString()?.ifEmpty { null }
                 ?: item?.user?.login ?: return
             val payer = userDao.findUserByNameOrEmail(channel).orElse(null)
@@ -1849,6 +1920,7 @@ class SlopEngine @Inject constructor(
             "target" to q.target?.let { mapOf("name" to it.name, "mode" to it.mode) },
             "reason" to q.reason, "overrides" to q.overrides,
             "slopName" to q.slopName, "doneAt" to q.doneAt,
+            "billed" to q.billed,
             "metrics" to q.metrics?.let { m ->
                 mapOf("model" to m.model, "durationMs" to m.durationMs, "totalMs" to m.totalMs,
                     "tokensIn" to m.tokensIn, "tokensOut" to m.tokensOut, "tokensReasoning" to m.tokensReasoning,
@@ -1885,6 +1957,7 @@ class SlopEngine @Inject constructor(
                 target = (m["target"] as? Map<String, Any?>)?.let { QueueItem.Target(name = it["name"]?.toString() ?: "", mode = it["mode"]?.toString() ?: "") },
                 reason = m["reason"]?.toString(), overrides = m["overrides"] as? Map<String, Any?>,
                 slopName = m["slopName"]?.toString(), doneAt = (m["doneAt"] as? Number)?.toLong(),
+                billed = m["billed"] == true,
                 metrics = (m["metrics"] as? Map<String, Any?>)?.let { mm ->
                     BuildMetrics(
                         model = mm["model"]?.toString(),

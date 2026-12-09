@@ -60,6 +60,10 @@ class SlopCommerce @Inject constructor(
     private val rewardIssuancesProvider: jakarta.inject.Provider<RewardIssuanceService>,
     private val receiptsProvider: jakarta.inject.Provider<ReceiptService>,
     private val userServiceProvider: jakarta.inject.Provider<UserService>,
+    // The platform's direct DAO (the 2026-12-09 fix): findUserByNameOrEmail
+    // resolves the live tenant where the SDK user search does not — the same
+    // lookup the engine's credit-back path already proved working.
+    private val userDaoProvider: jakarta.inject.Provider<dev.getelements.elements.sdk.dao.UserDao>,
 ) {
 
     private val log = LoggerFactory.getLogger(SlopCommerce::class.java)
@@ -292,7 +296,15 @@ class SlopCommerce @Inject constructor(
 
     /** The streamer's Elements user (the tenant): login == channel == the user name. */
     fun resolveStreamer(streamerLogin: String): User? {
-        // getUser(idOrName) resolves ids; the login is a NAME — search, then match exactly.
+        // The UserDao lookup FIRST (the 2026-12-09 fix): the SDK search below
+        // failed to resolve the live tenant ('the burn skipped: no tenant user
+        // resolves' — every build ran FREE) while the credit-back's
+        // findUserByNameOrEmail resolved the same name fine, so the wallet
+        // only ever moved UPWARD on failures. One lookup for both directions.
+        val byNameOrEmail = try {
+            userDaoProvider.get().findUserByNameOrEmail(streamerLogin).orElse(null)
+        } catch (_: Exception) { null }
+        if (byNameOrEmail != null && byNameOrEmail.level != User.Level.UNPRIVILEGED) return byNameOrEmail
         return try {
             val byId = userService.getUser(streamerLogin)
             if (byId.level != User.Level.UNPRIVILEGED) byId else null
