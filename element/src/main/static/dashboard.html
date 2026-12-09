@@ -389,7 +389,13 @@
   .drawer-queues::-webkit-scrollbar { width: 8px; }
   .drawer-queues::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
   aside.collapsed .drawer-queues { display: none; }
-  .ovq-head { color: var(--muted); font-size: .7rem; letter-spacing: .12em; text-transform: uppercase; margin-bottom: .3rem; }
+  .ovq-head { color: var(--muted); font-size: .7rem; letter-spacing: .12em; text-transform: uppercase; margin-bottom: .3rem; display: flex; align-items: center; gap: .4rem; }
+  .ovq-head .ovq-clear {
+    margin-left: auto; text-transform: none; letter-spacing: 0;
+    border: 1px solid rgba(255, 92, 122, .4); background: transparent; color: #ff5c7a;
+    border-radius: 999px; padding: .1rem .6rem; font-size: .68rem; font-weight: 600; cursor: pointer;
+  }
+  .ovq-head .ovq-clear:hover { color: #fff; border-color: #ff5c7a; background: rgba(255, 59, 92, .18); }
   .ovq-list { display: flex; flex-direction: column; gap: .3rem; }
   .ovq-list .item {
     display: flex; align-items: center; gap: .6rem;
@@ -469,7 +475,7 @@
     <div class="drawer-queues">
       <div class="ovq-head">moderation</div>
       <div class="ovq-list" id="ovq-moderation"></div>
-      <div class="ovq-head" style="margin-top:.7rem">playback</div>
+      <div class="ovq-head" style="margin-top:.7rem">playback <button class="ovq-clear" data-cancel-all title="cancel ALL playback immediately">✕ cancel all</button></div>
       <div class="ovq-list" id="ovq-playback"></div>
     </div>
   </nav>
@@ -589,10 +595,9 @@
 
         <div class="card">
           <h3>Templates</h3>
-          <div style="display:flex; gap:.5rem; margin-bottom:.7rem;">
-            <input class="set-input" id="template-name" placeholder="template name" style="flex:1">
-            <button class="btn ghost" id="template-save" style="padding:.3rem .8rem">Save as template</button>
-          </div>
+          <!-- The 2026-12-09 ruling: the name box + Save button are GONE —
+               a template's name IS its prompt (saved via the "Save as
+               Template" button beside Send to build). -->
           <div id="templates-body" style="color:var(--muted); font-size:.88rem;">No templates yet. Author a prompt, then save it here to reuse it.</div>
         </div>
 
@@ -680,14 +685,26 @@
         </div>
       </div>
 
+      <div class="card set-card expanded">
+        <div class="set-row">
+          <div class="lab"><b>Slop generation instructions</b><span>The standing contract for every build — the pod's baked AGENTS.md plus your rulings; edit as markdown, every brief carries it. No chart upgrade, no code deploy — this field IS the agent's system prompt.</span></div>
+          <div class="set-ctl"><span class="expander lit" data-target="agent-instructions">＋ edit</span></div>
+        </div>
+        <!-- OPEN BY DEFAULT (the 2026-12-09 ruling): the system prompt
+             editor is immediately visible in Settings — never hidden behind
+             a collapsed expander. -->
+        <div class="set-body" id="agent-instructions" style="display:block;">
+          <label class="f">Agent instructions (the slop generation system prompt, markdown)</label>
+          <textarea id="settings-agent-notes" style="min-height:260px; font-family:ui-monospace, monospace; font-size:.8rem; line-height:1.45;" placeholder="The full standing contract — the agent reads this on every build."></textarea>
+        </div>
+      </div>
+
       <div class="card set-card">
         <div class="set-row">
-          <div class="lab"><b>Slop generation instructions</b><span>The standing contract for every build — the pod's baked AGENTS.md plus your rulings; edit freely, every brief carries it. No chart upgrade, no code deploy — this field IS the agent's system prompt.</span></div>
-          <div class="set-ctl"><span class="expander" data-target="agent-instructions">＋ edit</span></div>
+          <div class="lab"><b>Build analytics</b><span>Average cost and generation time across all built slops — admin data, refreshed with the snapshot</span></div>
         </div>
-        <div class="set-body" id="agent-instructions">
-          <label class="f">Agent instructions (the slop generation system prompt)</label>
-          <textarea id="settings-agent-notes" style="min-height:220px; font-family:ui-monospace, monospace; font-size:.8rem; line-height:1.45;" placeholder="The full standing contract — the agent reads this on every build."></textarea>
+        <div class="set-body" style="display:block;">
+          <div id="build-analytics" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:.6rem; color:var(--muted); font-size:.82rem;">—</div>
         </div>
       </div>
 
@@ -848,6 +865,9 @@
       nsfw: Boolean(e.nsfw),
       short: e.short || e.name,
       suspended: Boolean(e.suspended),
+      // The 2026-12-09 ruling: the per-slop cooldown rides every registry
+      // card so the streamer sees the setting without opening the pane.
+      cooldownSeconds: e.cooldownSeconds ?? 60,
       // The ONLY user-facing build metric (the designer's ruling): the total
       // generation time. The cost/the tokens are admin-only.
       buildSeconds: e.buildSeconds ?? null,
@@ -893,7 +913,7 @@
       // (the 2026-12-07 ruling: the pill is the moderation affordance)
       const pillClickable = s.stateKind === 'pending' || rejected;
       el.className = 'card slop-card' + (disabled ? ' is-disabled' : '') + (blurred ? ' nsfw' : '') + (glassed ? ' is-rejected' : '');
-      el.innerHTML = `<div class="slop-inner"><h4>${s.title}</h4><div class="by">by ${s.by} · ${s.plays} plays${s.buildSeconds ? ` · built in ${s.buildSeconds}s` : ''}</div>
+      el.innerHTML = `<div class="slop-inner"><h4>${s.title}</h4><div class="by">by ${s.by} · ${s.plays} plays${s.buildSeconds ? ` · built in ${s.buildSeconds}s` : ''} · cd ${s.cooldownSeconds}s</div>
         <div class="row"><span class="pill ${disabled ? 'disabled' : s.stateKind}${pillClickable ? ' clickable' : ''}"${pillClickable ? ` data-pill="${s.name}" title="open the preview pane"` : ''}>${disabled ? 'disabled' : s.state}</span>${s.nsfw ? '<span class="pill rejected">nsfw</span>' : ''}
           <span style="display:flex; gap:.4rem;">
             ${s.stateKind === 'ready' ? `<button class="btn ghost" style="padding:.3rem .6rem" data-play="${s.short}" title="play now">▶</button>` : ''}
@@ -920,6 +940,28 @@
     syncWorkshopDefaults();
     renderOverlayQueues();
     refreshSlopsOwned(); // the Account pane's count tracks the live registry
+    refreshBuildAnalytics(); // the Build analytics card: avg cost + gen time
+  }
+
+  // The Build analytics card (the 2026-12-09 ruling): average cost and
+  // generation time across all built slops — the admin metrics rolled up.
+  async function refreshBuildAnalytics() {
+    const box = document.getElementById('build-analytics');
+    if (!box) return;
+    try {
+      const rows = await SLOP.api('/slop/api/admin/slop/build-metrics');
+      if (!Array.isArray(rows) || !rows.length) { box.textContent = 'No build metrics recorded yet.'; return; }
+      const costs = rows.map((r) => r.costUsd).filter((c) => typeof c === 'number' && c > 0);
+      const totals = rows.map((r) => r.totalMs).filter((t) => typeof t === 'number' && t > 0);
+      const avgCost = costs.length ? costs.reduce((a, b) => a + b, 0) / costs.length : 0;
+      const avgTime = totals.length ? totals.reduce((a, b) => a + b, 0) / totals.length : 0;
+      const totalCost = costs.reduce((a, b) => a + b, 0);
+      box.innerHTML = `
+        <div class="card"><h3>Avg cost</h3>$${avgCost.toFixed(4)}</div>
+        <div class="card"><h3>Avg gen time</h3>${(avgTime / 1000).toFixed(1)}s</div>
+        <div class="card"><h3>Total spent</h3>$${totalCost.toFixed(4)}</div>
+        <div class="card"><h3>Builds with metrics</h3>${rows.length}</div>`;
+    } catch (e) { box.textContent = 'metrics unavailable: ' + e.message; }
   }
 
   // The generator pod indicator (the designer's ruling): green Ready when
@@ -1225,7 +1267,20 @@
   // the verdict (the 2026-12-09 ruling: the queue is the doorway).
   document.querySelector('.drawer-queues')?.addEventListener('click', (e) => {
     const row = e.target.closest('[data-queue-review]');
-    if (row) openSlopSettings(row.dataset.queueReview);
+    if (row) { openSlopSettings(row.dataset.queueReview); return; }
+    // The 2026-12-09 ruling: IMMEDIATELY cancel ALL playback — the current
+    // leaves the stage and the queue drains (the confirmation standard).
+    const cancelAll = e.target.closest('[data-cancel-all]');
+    if (cancelAll) {
+      if (cancelAll.dataset.asking === '1') {
+        window.slopSureReset(cancelAll);
+        SLOP.api('/slop/api/slop/plays/cancel-all', { method: 'POST' })
+          .then(() => SLOP.toast('All playback cancelled.'))
+          .catch((err) => SLOP.toast('Cancel failed: ' + err.message, true));
+        return;
+      }
+      window.slopSure(cancelAll);
+    }
   });
 
   const MOD_NOTES = {
@@ -1584,7 +1639,9 @@
              LEFT-aligned. Accept disabled when accepted, Reject disabled when
              rejected, Delete always visible — each Sure?-confirmed. -->
         <div class="spt-verdicts">
-          <button class="btn" data-verdict-accept${accepted ? ' disabled' : ''} title="${rejected ? 're-approve — it can air again' : 'approve — it can air'}">Accept</button>
+          <!-- The 2026-12-09 ruling: an ACCEPTED slop's primary reads "Close"
+               (it acts as close) — never a grayed-out Accept. -->
+          <button class="btn" data-verdict-accept title="${accepted ? 'the slop is accepted — close the pane' : rejected ? 're-approve — it can air again' : 'approve — it can air'}">${accepted ? 'Close' : 'Accept'}</button>
           <button class="btn ghost" data-verdict-reject${rejected ? ' disabled' : ''} title="reject — glassed, out of plays, re-approvable">Reject</button>
           <button class="btn ghost danger" data-verdict-delete title="hide this slop — the copy is retained">Delete</button>
           <button class="btn ghost" data-verdict-regenerate${promptText ? '' : ' disabled'} title="${promptText ? "re-run the build from this slop's original prompt" : 'no recorded prompt — regeneration needs the original prompt'}">Regenerate</button>
@@ -1922,7 +1979,10 @@
     const refreshVerdictState = () => {
       const fresh = (SNAPSHOT?.registered ?? []).find((r) => r.name === name);
       const m = fresh?.moderation || moderation;
-      acceptBtn.disabled = m === 'APPROVED';
+      // The 2026-12-09 ruling: an accepted slop's primary reads "Close" —
+      // never disabled. Reject disables only when already rejected.
+      acceptBtn.disabled = false;
+      acceptBtn.textContent = m === 'APPROVED' ? 'Close' : 'Accept';
       rejectBtn.disabled = m === 'REJECTED';
     };
     const acted = async (msg) => {
@@ -1948,6 +2008,9 @@
       window.slopSure(btn);
     });
     sureAct(acceptBtn, async () => {
+      // The 2026-12-09 ruling: an ACCEPTED slop's primary is "Close" — it
+      // closes the pane (never a grayed-out Accept).
+      if (accepted) { closePane(); return; }
       try {
         if (queueItem) await SLOP.api(`/slop/api/slop/queue/${encodeURIComponent(queueItem.id)}/accept`, { method: 'POST' });
         else await SLOP.api(`/slop/api/slop/pending/approve/${encodeURIComponent(name)}`, { method: 'POST' });
@@ -1955,10 +2018,18 @@
       } catch (e) { SLOP.toast('Accept failed: ' + e.message, true); }
     });
     sureAct(rejectBtn, async () => {
+      // The 2026-12-09 ruling: rejecting ALWAYS closes the preview and
+      // discards any unsaved trigger edits.
       try {
         if (queueItem) await SLOP.api(`/slop/api/slop/queue/${encodeURIComponent(queueItem.id)}/decline`, { method: 'POST' });
         else await SLOP.api(`/slop/api/slop/pending/reject/${encodeURIComponent(name)}`, { method: 'POST', body: rejectBody() });
-        await acted('Rejected — glassed, out of plays, re-approvable.');
+        dirty = false;
+        if (previewRestartTimer) { clearTimeout(previewRestartTimer); previewRestartTimer = null; }
+        previewMount?.stop(); previewMount = null;
+        previewReplayFn = null;
+        backdrop.remove();
+        await loadSnapshot();
+        SLOP.toast('Rejected — glassed, out of plays, re-approvable.');
       } catch (e) { SLOP.toast('Reject failed: ' + e.message, true); }
     });
     sureAct(deleteBtn, async () => {
@@ -2268,10 +2339,8 @@
   document.getElementById('build-save-template')?.addEventListener('click', async () => {
     const prompt = document.getElementById('build-prompt').value.trim();
     if (!prompt) { SLOP.toast('Write a prompt first.', true); return; }
-    let name = window.prompt('Template name?');
-    if (name === null) return; // cancelled
-    name = name.trim();
-    if (!name) { SLOP.toast('Name the template first.', true); return; }
+    // The 2026-12-09 ruling: the prompt IS the template's name — no dialog.
+    const name = prompt;
     const ovs = [...document.querySelectorAll('#pane-workshop .ov-card')];
     const overrides = {};
     if (ovs[0]?.classList.contains('expanded')) overrides.moderationLevel = ovs[0].querySelector('select').value;
@@ -2292,22 +2361,6 @@
     }
   });
 
-  document.getElementById('template-save').addEventListener('click', async () => {
-    const name = document.getElementById('template-name').value.trim();
-    if (!name) { SLOP.toast('Name the template first.', true); return; }
-    const prompt = document.getElementById('build-prompt').value.trim();
-    const ovs = [...document.querySelectorAll('#pane-workshop .ov-card')];
-    const overrides = {};
-    if (ovs[0]?.classList.contains('expanded')) overrides.moderationLevel = ovs[0].querySelector('select').value;
-    if (ovs[1]?.classList.contains('expanded')) overrides.model = ovs[1].querySelector('select').value;
-    if (ovs[2]?.classList.contains('expanded')) overrides.agentNotes = ovs[2].querySelector('textarea').value;
-    if (ovs[3]?.classList.contains('expanded')) overrides.maxSeconds = Number(ovs[3].querySelector('input').value) || 60;
-    try {
-      const res = await fetch('/slop/api/slop/templates', {
-        method: 'POST', credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, prompt, overrides }),
-      });
       if (!res.ok) throw new Error((await res.json()).error || `${res.status}`);
       SLOP.toast(`template "${name}" saved`);
       await loadTemplates();

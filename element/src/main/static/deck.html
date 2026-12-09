@@ -60,6 +60,26 @@
   .item .rev { border: 1px solid rgba(255, 0, 153, .5); background: rgba(255, 0, 153, .12); color: #fff; border-radius: 999px; padding: .18rem .75rem; font-size: .78rem; font-weight: 600; cursor: pointer; flex: none; }
   .item .rev:hover { background: rgba(255, 0, 153, .3); }
   .reg-search { border: 1px solid var(--line); background: transparent; color: #fff; border-radius: 8px; padding: .25rem .6rem; font: inherit; font-size: .8rem; width: 130px; margin-left: auto; }
+  .ovq-clear {
+    margin-left: auto; border: 1px solid rgba(255, 92, 122, .4); background: transparent; color: #ff5c7a;
+    border-radius: 999px; padding: .1rem .6rem; font-size: .68rem; font-weight: 600; cursor: pointer; float: right;
+  }
+  .ovq-clear:hover { color: #fff; border-color: #ff5c7a; background: rgba(255, 59, 92, .18); }
+  /* The deck's Create Slop modal (the 2026-12-09 ruling): the workshop's
+     authoring inputs in a deck-local dialog */
+  .deck-create-modal {
+    width: min(560px, calc(100vw - 3rem)); max-height: calc(100vh - 4rem); overflow-y: auto;
+    background: linear-gradient(180deg, var(--panel, #141a45) 0%, #0a0f2c 100%);
+    border: 1px solid var(--line); border-radius: 14px;
+    padding: 1.1rem 1.2rem;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, .5);
+  }
+  .deck-create-modal label.f { display: block; color: var(--muted); font-size: .78rem; margin-bottom: .3rem; }
+  .deck-create-modal input.dset, .deck-create-modal select.dset, .deck-create-modal textarea.dset {
+    width: 100%; border: 1px solid var(--line); background: rgba(10, 15, 44, .5); color: #fff;
+    border-radius: 10px; padding: .5rem .7rem; font: inherit; margin-bottom: .8rem;
+  }
+  .deck-create-modal textarea.dset { min-height: 80px; resize: vertical; }
   /* The deck's inline preview pane (the 2026-12-09 ruling): the modal that
      reviews pending slops without the workshop */
   .deck-review-modal {
@@ -115,6 +135,7 @@
   </div>
   <div class="right">
     <span class="count" id="counts"></span>
+    <button class="drv-btn" id="deck-create-btn" style="margin-right:.6rem" title="author and queue a new slop">+ Create Slop</button>
     <a class="back" href="dashboard.html">← dashboard</a>
   </div>
 </header>
@@ -131,7 +152,7 @@
   </section>
 
   <section class="card" id="pane-playback">
-    <h3>Playback Queue <span class="count" id="play-count"></span></h3>
+    <h3>Playback Queue <span class="count" id="play-count"></span> <button class="ovq-clear" id="deck-cancel-all" title="cancel ALL playback immediately">✕ cancel all</button></h3>
     <div class="list" id="playback-list"></div>
   </section>
 </main>

@@ -39,6 +39,9 @@ function renderRegistry(entries) {
   // The search filter (the 2026-12-09 ruling): title/name match, live.
   const q = (registrySearch.value || '').trim().toLowerCase();
   let shown = entries.filter((e) => !q || (e.title || '').toLowerCase().includes(q) || (e.name || '').toLowerCase().includes(q));
+  // REJECTED slops never appear in the deck registry (the 2026-12-09
+  // ruling) — they're glassed in the dashboard, invisible here.
+  shown = shown.filter((e) => (e.moderation || 'APPROVED') !== 'REJECTED');
   // Pending first (the 2026-12-09 ruling): quick access to review.
   shown = [...shown].sort((a, b) => (a.pending === b.pending) ? 0 : (a.pending ? -1 : 1));
   el('reg-count').textContent = `· ${shown.length}`;
@@ -51,7 +54,7 @@ function renderRegistry(entries) {
     // rejected and suspended entries get none.
     const ready = !e.pending && !e.suspended && (e.moderation || 'APPROVED') !== 'REJECTED';
     d.innerHTML = `
-      <div class="t"><b>${esc(e.title || short(e))}</b><span>by ${esc(e.author || 'unknown')} · ${esc(e.name)}</span></div>
+      <div class="t"><b>${esc(e.title || short(e))}</b><span>by ${esc(e.author || 'unknown')} · cd ${e.cooldownSeconds ?? 60}s${e.slopCommand === false ? ' · !slop off' : ''}</span></div>
       ${e.pending ? `<button class="rev" data-review="${esc(e.name)}" title="review in the preview pane">⚖ review</button>` : ''}
       ${!e.pending && e.moderation === 'REJECTED' ? '<span class="st pill rejected">rejected</span>' : ''}
       ${e.suspended ? '<span class="st pill rejected">suspended</span>' : ''}
@@ -325,6 +328,80 @@ function SLOPDeckToast(text, bad = false) {
   host.appendChild(t);
   setTimeout(() => t.remove(), 4200);
 }
+
+// The cancel-all button (the 2026-12-09 ruling): IMMEDIATELY cancel ALL
+// playback — the confirmation standard on the click.
+document.getElementById('deck-cancel-all')?.addEventListener('click', (e) => {
+  const btn = e.currentTarget;
+  if (btn.dataset.asking === '1') {
+    window.slopSureReset(btn);
+    fetch(`${BASE}/slop/plays/cancel-all`, { method: 'POST', credentials: 'include' })
+      .then(() => SLOPDeckToast('All playback cancelled.'))
+      .catch((err) => SLOPDeckToast('Cancel failed: ' + err.message, true));
+    return;
+  }
+  window.slopSure(btn);
+});
+
+// ---------- The deck's Create Slop modal (the 2026-12-09 ruling) ----------
+// The workshop's authoring surface, deck-local: the prompt + the same
+// per-build override inputs, submitted through the same generate route.
+document.getElementById('deck-create-btn')?.addEventListener('click', () => {
+  const backdrop = document.createElement('div');
+  backdrop.className = 'confirm-backdrop';
+  backdrop.innerHTML = `
+    <div class="deck-create-modal">
+      <div class="drv-head">
+        <h4>Create Slop</h4>
+        <button class="drv-x" data-dc-close title="close">✕</button>
+      </div>
+      <label class="f">Prompt</label>
+      <textarea class="dset" id="dc-prompt" placeholder="e.g. a raccoon DJ drops a beat when someone follows"></textarea>
+      <label class="f">Moderation tier</label>
+      <select class="dset" id="dc-mod">
+        <option value="">— inherit from settings —</option>
+        <option value="kid">Kid Friendly</option>
+        <option value="teen">Teen</option>
+        <option value="adult">Adult</option>
+        <option value="anything">Anything Goes</option>
+      </select>
+      <label class="f">Agent notes (optional)</label>
+      <textarea class="dset" id="dc-notes" placeholder="e.g. lean into late-night chat in-jokes"></textarea>
+      <label class="f">Max seconds</label>
+      <input class="dset" id="dc-max" type="text" inputmode="numeric" placeholder="60">
+      <div style="display:flex; justify-content:flex-end; gap:.5rem; margin-top:.4rem;">
+        <button class="drv-btn ghost" data-dc-cancel>Cancel</button>
+        <button class="drv-btn" data-dc-send>Send to build</button>
+      </div>
+    </div>`;
+  document.body.appendChild(backdrop);
+  const close = () => backdrop.remove();
+  backdrop.querySelector('[data-dc-close]').addEventListener('click', close);
+  backdrop.querySelector('[data-dc-cancel]').addEventListener('click', close);
+  backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
+  backdrop.querySelector('[data-dc-send]').addEventListener('click', async () => {
+    const prompt = document.getElementById('dc-prompt').value.trim();
+    if (!prompt) { SLOPDeckToast('Write a prompt first.', true); return; }
+    const body = { text: prompt };
+    const mod = document.getElementById('dc-mod').value;
+    const notes = document.getElementById('dc-notes').value.trim();
+    const maxS = parseInt(document.getElementById('dc-max').value, 10);
+    if (mod) body.moderationLevel = mod;
+    if (notes) body.agentNotes = notes;
+    if (maxS > 0) body.maxSeconds = maxS;
+    try {
+      const res = await fetch(`${BASE}/slop/generate`, {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error((await res.json()).error || `${res.status}`);
+      SLOPDeckToast('Build queued.');
+      close();
+      tick();
+    } catch (e) { SLOPDeckToast('The build was rejected: ' + e.message, true); }
+  });
+});
 
 render(PLACEHOLDER);
 tick();

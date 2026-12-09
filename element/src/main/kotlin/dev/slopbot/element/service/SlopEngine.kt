@@ -98,6 +98,9 @@ data class CurrentPlay(
     var via: String = "",
     var redeem: QueueItem? = null,
     var triggerEvent: SlopTriggerEvent? = null,
+    /** The FIRST play of this slop in its approved state — the fanfare
+     *  ("New Slop Unlocked", the 2026-12-09 ruling) rides the bundle. */
+    var firstPlay: Boolean = false,
 )
 
 /** The generation slot — one build at a time. `lastActivity` rides the
@@ -430,6 +433,11 @@ class SlopEngine @Inject constructor(
             }
             events.broadcast("stageclear", emptyMap())
         }
+        // The first-play flag at REQUEST time (the 2026-12-09 ruling): the
+        // immediate dispatch path bypasses play()'s gating, so the flag and
+        // the counted bump are computed here identically.
+        val firstCountedImmediate = entry.playCount == 0L && streamLive && entry.moderation == Slop.MODERATION_APPROVED
+        if (streamLive && entry.moderation == Slop.MODERATION_APPROVED) slopDao.bumpPlay(name)
         if (paused) {
             // Frozen pipeline: the immediate lines up in front instead of forcing
             // through the pause — the streamer's freeze outranks any trigger.
@@ -444,6 +452,7 @@ class SlopEngine @Inject constructor(
                     author = entry.author,
                     via = via,
                     triggerEvent = triggerEvent,
+                    firstPlay = firstCountedImmediate,
                 ),
             )
             events.broadcast(
@@ -453,7 +462,7 @@ class SlopEngine @Inject constructor(
             events.broadcast("note", mapOf("text" to "${entry.title} queued — playback is paused"))
             return true
         }
-        startPlay(entry, via, chained = false, redeem = null, triggerEvent = triggerEvent)
+        startPlay(entry, via, chained = false, redeem = null, triggerEvent = triggerEvent, firstPlay = firstCountedImmediate)
         return true
     }
 
@@ -488,7 +497,14 @@ class SlopEngine @Inject constructor(
             events.broadcast("note", mapOf("text" to "no slop named $name"))
             return false
         }
-        slopDao.bumpPlay(name) // play statistics ride in the record (ticket 03)
+        // The play-count ruling (the 2026-12-09): a play COUNTS only when
+        // the streamer is LIVE and the slop is APPROVED. The first such
+        // counted play of a freshly approved slop sets the firstPlay flag —
+        // the bundle carries it and the overlay renders the fanfare.
+        val firstCountedPlay = entry.playCount == 0L && streamLive && entry.moderation == Slop.MODERATION_APPROVED
+        if (streamLive && entry.moderation == Slop.MODERATION_APPROVED) {
+            slopDao.bumpPlay(name) // play statistics ride in the record (ticket 03)
+        }
         if (entry.suspended) {
             events.broadcast("note", mapOf("text" to "${entry.title} is suspended by the streamer"))
             return false
@@ -542,6 +558,7 @@ class SlopEngine @Inject constructor(
                     chained = chained,
                     redeem = redeem,
                     triggerEvent = triggerEvent,
+                    firstPlay = firstCountedPlay,
                 ),
             )
             if (paused) {
@@ -556,7 +573,7 @@ class SlopEngine @Inject constructor(
             }
             return true
         }
-        startPlay(entry, via, chained, redeem, triggerEvent)
+        startPlay(entry, via, chained, redeem, triggerEvent, firstCountedPlay)
         return true
     }
 
@@ -565,6 +582,23 @@ class SlopEngine @Inject constructor(
      * (remembered), queued plays freeze. Resume restarts the interrupted slop
      * from the beginning, then the queue continues.
      */
+    /**
+     * The IMMEDIATE cancel-all (the 2026-12-09 ruling): the current slop
+     * leaves the stage NOW (the overlay's fuse dies with it), the upcoming
+     * queue drains entirely, and a paused resume (if any) is forgotten.
+     */
+    fun cancelAllPlays(): Boolean {
+        val had = currentPlay != null || playQueue.isNotEmpty() || pausedPlay != null
+        currentPlay?.let { playEnded(it.name, it.playId) }
+        currentPlay = null
+        pausedPlay = null
+        playQueue.clear()
+        events.broadcast("stageclear", emptyMap())
+        events.broadcast("plays", mapOf("current" to null, "upcoming" to emptyList<CurrentPlay>(), "paused" to paused, "pausedPlay" to null))
+        events.broadcast("note", mapOf("text" to "all playback cancelled"))
+        return had
+    }
+
     fun setPaused(value: Boolean): Boolean {
         paused = value
         if (paused) {
@@ -649,14 +683,14 @@ class SlopEngine @Inject constructor(
             val next = playQueue.removeFirst()
             val entry = registered[next.name] ?: continue
             if (entry.suspended) continue
-            startPlay(entry, next.via, next.chained, next.redeem, next.triggerEvent)
+            startPlay(entry, next.via, next.chained, next.redeem, next.triggerEvent, next.firstPlay)
             return true
         }
         events.broadcast("plays", mapOf("current" to null, "upcoming" to playQueue.toList()))
         return false
     }
 
-    fun startPlay(entry: RegistryEntry, via: String, chained: Boolean, redeem: QueueItem?, triggerEvent: SlopTriggerEvent?) {
+    fun startPlay(entry: RegistryEntry, via: String, chained: Boolean, redeem: QueueItem?, triggerEvent: SlopTriggerEvent?, firstPlay: Boolean = false) {
         currentPlay = CurrentPlay(
             playId = newPlayId(),
             name = entry.name,
@@ -667,6 +701,7 @@ class SlopEngine @Inject constructor(
             via = via,
             redeem = redeem,
             triggerEvent = triggerEvent,
+            firstPlay = firstPlay,
         )
         if (redeem != null) {
             // A built slop taking the stage is the moment it "airs".
@@ -1110,6 +1145,10 @@ class SlopEngine @Inject constructor(
             "name" to name,
             "chained" to chained,
             "playId" to playId,
+            // The FIRST counted play of a freshly approved slop (the
+            // 2026-12-09 ruling): the overlay renders the "New Slop
+            // Unlocked" fanfare with stars.
+            "firstPlay" to (play?.firstPlay == true),
             "codeBase64" to Base64.getEncoder().encodeToString(code.toByteArray(Charsets.UTF_8)),
             "assets" to assets,
             "maxSeconds" to config.maxSlopSeconds(),
