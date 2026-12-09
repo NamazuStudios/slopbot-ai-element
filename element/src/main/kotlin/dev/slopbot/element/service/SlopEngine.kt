@@ -130,7 +130,6 @@ class SlopEngine @Inject constructor(
     private val commerceProvider: jakarta.inject.Provider<SlopCommerce>,
     private val commerceScopes: SlopCommerceScopes,
     private val userDao: dev.getelements.elements.sdk.dao.UserDao,
-    private val templateDao: dev.slopbot.element.dao.SlopTemplateDao,
 ) : SlopEngineService {
 
     /** The fresh commerce ops for this call — constructed inside the system scope (the platform's providers demand SUPERUSER at construction). */
@@ -1703,40 +1702,9 @@ class SlopEngine @Inject constructor(
         return mapOf("ok" to ok)
     }
 
-    // --- the workshop templates (was "drafts" — the designer's rename) ---
-
-    /** The streamer's templates, newest first. */
-    fun templatesFor(streamer: String): List<Map<String, Any?>> =
-        templateDao.findByStreamer(streamer).map { t ->
-            mapOf(
-                "name" to t.name,
-                "prompt" to t.prompt,
-                "overrides" to t.overrides,
-                "updatedAt" to t.updatedAt,
-            )
-        }
-
-    /** Upsert a template. */
-    fun saveTemplate(streamer: String, name: String, prompt: String, overrides: Map<String, Any?>): Map<String, Any?> {
-        if (name.isEmpty()) return mapOf("ok" to false, "error" to "name is required")
-        val existing = templateDao.find(streamer, name)
-        val t = existing ?: dev.slopbot.element.model.SlopTemplate().apply {
-            this.streamer = streamer
-            this.name = name
-            createdAt = now()
-        }
-        t.prompt = prompt
-        t.overrides = overrides
-        t.updatedAt = now()
-        templateDao.put(t)
-        events.broadcast("note", mapOf("text" to "template \"${name}\" saved"))
-        return mapOf("ok" to true, "name" to name)
-    }
-
-    fun deleteTemplate(streamer: String, name: String): Map<String, Any?> {
-        templateDao.delete(streamer, name)
-        return mapOf("ok" to true)
-    }
+    // The workshop templates feature was REMOVED outright (the 2026-12-09
+    // ruling) — the REST routes, these engine functions, and the workshop
+    // UI are all gone.
 
     /** The credit-back for a cancelled/failed item (the mulligan's mechanics, best-effort).
      *  The 2026-12-09 economy fix: it lands ONLY when the item was actually

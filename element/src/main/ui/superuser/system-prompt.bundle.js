@@ -112,4 +112,4 @@
   // Without this the panel lists the section but never mounts it.
   window.__elementsPlugins = window.__elementsPlugins || { register: function() {} };
   window.__elementsPlugins.register("slopbot-ai-system-prompt", SystemPromptPlugin);
-})();
+})(window.React);

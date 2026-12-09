@@ -302,7 +302,7 @@ document.getElementById('deck-cancel-all')?.addEventListener('click', (e) => {
   if (btn.dataset.asking === '1') {
     window.slopSureReset(btn);
     fetch(`${BASE}/slop/plays/cancel-all`, { method: 'POST', credentials: 'include' })
-      .then(() => SLOPDeckToast('All playback stopped.'))
+      .then(async () => { SLOPDeckToast('All playback stopped.'); await tick(); })
       .catch((err) => SLOPDeckToast('Stop failed: ' + err.message, true));
     return;
   }
@@ -317,7 +317,7 @@ document.getElementById('playback-list')?.addEventListener('click', (e) => {
   if (btn.dataset.asking === '1') {
     window.slopSureReset(btn);
     fetch(`${BASE}/slop/plays/stop`, { method: 'POST', credentials: 'include' })
-      .then(() => SLOPDeckToast('Stopped.'))
+      .then(async () => { SLOPDeckToast('Stopped.'); await tick(); })
       .catch((err) => SLOPDeckToast('Stop failed: ' + err.message, true));
     return;
   }

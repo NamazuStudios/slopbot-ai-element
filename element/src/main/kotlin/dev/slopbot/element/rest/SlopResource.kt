@@ -443,7 +443,7 @@ class SlopResource {
         return Response.ok(mapOf("ok" to engine.approvePending(name))).build()
     }
 
-    // --- the workshop's queue controls + the templates --------------------
+    // --- the workshop's queue controls --------------------------------------
 
     /** Stop/delete a build (a queued item leaves; a generating one fails + credits back). */
     @POST
@@ -462,34 +462,9 @@ class SlopResource {
         return Response.ok(engine.regenerateItem(id, body?.get("prompt")?.toString())).build()
     }
 
-    /** The streamer's templates (the saved prompts + the overrides). */
-    @GET
-    @Path("/templates")
-    fun templates(@Context request: jakarta.servlet.http.HttpServletRequest): Response {
-        val user = auth.requireStreamerOrSuperuser(request)
-        return Response.ok(engine.templatesFor(user.name ?: "")).build()
-    }
-
-    /** Save a template (the name + the prompt + the overrides; upsert). */
-    @POST
-    @Path("/templates")
-    @Consumes(MediaType.APPLICATION_JSON)
-    fun saveTemplate(body: Map<String, Any?>?, @Context request: jakarta.servlet.http.HttpServletRequest): Response {
-        val user = auth.requireStreamerOrSuperuser(request)
-        val name = body?.get("name")?.toString()?.trim()
-            ?: throw WebApplicationException(Response.status(400).entity(mapOf("error" to "name is required")).build())
-        val prompt = body["prompt"]?.toString() ?: ""
-        @Suppress("UNCHECKED_CAST")
-        val overrides = (body["overrides"] as? Map<String, Any?>) ?: emptyMap()
-        return Response.ok(engine.saveTemplate(user.name ?: "", name, prompt, overrides)).build()
-    }
-
-    @DELETE
-    @Path("/templates/{name}")
-    fun deleteTemplate(@PathParam("name") name: String, @Context request: jakarta.servlet.http.HttpServletRequest): Response {
-        val user = auth.requireStreamerOrSuperuser(request)
-        return Response.ok(engine.deleteTemplate(user.name ?: "", name)).build()
-    }
+    // The templates feature was REMOVED outright (the 2026-12-09 ruling:
+    // "remove the template feature altogether in workshop") — the REST
+    // routes, the engine surface, and the workshop UI are all gone.
 
     @POST
     @Path("/regenerate/{name}")

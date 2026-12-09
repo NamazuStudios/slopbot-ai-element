@@ -31,7 +31,7 @@ class PromptForTest {
     private fun engine() = SlopEngine(
         InMemorySlopDao(), NopAssetDao(), NopHistoryDao(), SlopEvents(),
         SlopConfig(TestCommerce.configProvider()),
-        TestCommerce.provider(), TestCommerce.scopes(), TestCommerce.userDao, TestCommerce.templateDao,
+        TestCommerce.provider(), TestCommerce.scopes(), TestCommerce.userDao,
     )
 
     private fun doc(name: String, vararg remarks: Remark): Slop {
@@ -49,7 +49,7 @@ class PromptForTest {
         val e = SlopEngine(
             dao, NopAssetDao(), NopHistoryDao(), SlopEvents(),
             SlopConfig(TestCommerce.configProvider()),
-            TestCommerce.provider(), TestCommerce.scopes(), TestCommerce.userDao, TestCommerce.templateDao,
+            TestCommerce.provider(), TestCommerce.scopes(), TestCommerce.userDao,
         )
         fun seeded(name: String, vararg remarks: Remark): Slop {
             val d = doc(name, *remarks)

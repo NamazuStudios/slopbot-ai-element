@@ -492,7 +492,9 @@ aside.collapsed .drawer-queues {
 .ovq-head .ovq-stop {
       margin-left: auto; text-transform: none; letter-spacing: 0;
     border: 1px solid rgba(255, 92, 122, .45); background: transparent; color: #ff5c7a;
-    border-radius: 8px; padding: .08rem .5rem; font-size: .72rem; line-height: 1; cursor: pointer;
+    border-radius: 6px; width: 1.55rem; height: 1.55rem; padding: 0; flex: none;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: .8rem; line-height: 1; cursor: pointer;
 }
 .ovq-head .ovq-stop:hover {
    color: #fff; border-color: #ff5c7a; background: rgba(255, 59, 92, .18);
@@ -621,7 +623,6 @@ aside.collapsed .drawer-queues {
           <input class="set-input" style="width:100%" id="build-prompt" placeholder="e.g. a raccoon DJ drops a beat when someone follows">
           <div style="margin-top:.9rem; display:flex; gap:.6rem;">
             <button class="btn" id="send-build">Send to build</button>
-            <button class="btn ghost" id="build-save-template" title="save the prompt and overrides as a named template">Save as Template</button>
           </div>
         </div>
 
@@ -691,14 +692,6 @@ aside.collapsed .drawer-queues {
         <div class="card">
           <h3>Build queue</h3>
           <div id="build-queue-body" style="color:var(--muted); font-size:.88rem;">Nothing building. Slops you send land here with live progress.</div>
-        </div>
-
-        <div class="card">
-          <h3>Templates</h3>
-          <!-- The 2026-12-09 ruling: the name box + Save button are GONE —
-               a template's name IS its prompt (saved via the "Save as
-               Template" button beside Send to build). -->
-          <div id="templates-body" style="color:var(--muted); font-size:.88rem;">No templates yet. Author a prompt, then save it here to reuse it.</div>
         </div>
 
       </div>
@@ -1376,13 +1369,16 @@ aside.collapsed .drawer-queues {
     if (row) { SlopPane.open(row.dataset.queueReview); return; }
     // The ■ Stop (the 2026-12-09 ruling: a simple Stop button represented by
     // a square): IMMEDIATELY stop ALL playback — the current leaves the
-    // stage and the queue drains (the confirmation standard).
+    // stage and the queue drains (the confirmation standard). The snapshot
+    // reloads on success — the drawer has no SSE, so without this the
+    // queue rows sat stale for the whole 10s poll cycle ("doesn't seem to
+    // remove slops when stopping").
     const cancelAll = e.target.closest('[data-cancel-all]');
     if (cancelAll) {
       if (cancelAll.dataset.asking === '1') {
         window.slopSureReset(cancelAll);
         SLOP.api('/slop/api/slop/plays/cancel-all', { method: 'POST' })
-          .then(() => SLOP.toast('All playback stopped.'))
+          .then(async () => { SLOP.toast('All playback stopped.'); await loadSnapshot(); })
           .catch((err) => SLOP.toast('Stop failed: ' + err.message, true));
         return;
       }
@@ -1396,7 +1392,7 @@ aside.collapsed .drawer-queues {
       if (stopOne.dataset.asking === '1') {
         window.slopSureReset(stopOne);
         SLOP.api('/slop/api/slop/plays/stop', { method: 'POST' })
-          .then(() => SLOP.toast('Stopped.'))
+          .then(async () => { SLOP.toast('Stopped.'); await loadSnapshot(); })
           .catch((err) => SLOP.toast('Stop failed: ' + err.message, true));
         return;
       }
@@ -1589,7 +1585,7 @@ aside.collapsed .drawer-queues {
     sendBtn.disabled = false; // queued and visible — submissions re-open
   });
 
-  // ---------- the workshop: the build cards + the templates -------------
+  // ---------- the workshop: the build cards ------------
   function escapeHtml(s) {
     return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
@@ -1656,84 +1652,6 @@ aside.collapsed .drawer-queues {
     }
   });
 
-  // ---------- the templates: save / load / delete ----------
-  async function loadTemplates() {
-    const body = document.getElementById('templates-body');
-    if (!body) return;
-    try {
-      const res = await fetch('/slop/api/slop/templates', { credentials: 'include' });
-      if (!res.ok) throw new Error(`${res.status}`);
-      const list = await res.json();
-      if (!list.length) { body.innerHTML = 'No templates yet. Author a prompt, then save it here to reuse it.'; return; }
-      body.innerHTML = list.map((t) => `<div class="build-line" style="cursor:default">
-        <span class="what">${escapeHtml(t.name)}</span>
-        <button class="btn ghost" style="padding:.2rem .6rem" data-tload="${escapeHtml(t.name)}">load</button>
-        <button class="btn ghost" style="padding:.2rem .6rem" data-tdel="${escapeHtml(t.name)}" title="delete">×</button>
-      </div>`).join('');
-    } catch (e) {
-      body.innerHTML = 'The templates could not load: ' + escapeHtml(e.message);
-    }
-  }
-
-  // "Save as Template" beside "Send to build" (the 2026-12-09 ruling): the
-  // SAME save flow as the Templates panel — it prompts for a name in place
-  // (no panel round-trip), saves the prompt + active overrides, then
-  // refreshes the panel's list.
-  document.getElementById('build-save-template')?.addEventListener('click', async () => {
-    const prompt = document.getElementById('build-prompt').value.trim();
-    if (!prompt) { SLOP.toast('Write a prompt first.', true); return; }
-    // The 2026-12-09 ruling: the prompt IS the template's name — no dialog.
-    const name = prompt;
-    const ovs = [...document.querySelectorAll('#pane-workshop .ov-card')];
-    const overrides = {};
-    if (ovs[0]?.classList.contains('expanded')) overrides.moderationLevel = ovs[0].querySelector('select').value;
-    if (ovs[1]?.classList.contains('expanded')) overrides.model = ovs[1].querySelector('select').value;
-    if (ovs[2]?.classList.contains('expanded')) overrides.agentNotes = ovs[2].querySelector('textarea').value;
-    if (ovs[3]?.classList.contains('expanded')) overrides.maxSeconds = Number(ovs[3].querySelector('input').value) || 60;
-    try {
-      const res = await fetch('/slop/api/slop/templates', {
-        method: 'POST', credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, prompt, overrides }),
-      });
-      if (!res.ok) throw new Error((await res.json()).error || `${res.status}`);
-      SLOP.toast(`template "${name}" saved`);
-      await loadTemplates();
-    } catch (e) {
-      SLOP.toast('save failed: ' + e.message, true);
-    }
-  });
-
-  document.getElementById('templates-body').addEventListener('click', async (e) => {
-    const load = e.target.closest('[data-tload]');
-    if (load) {
-      // The template's saved prompt + overrides fill the workshop.
-      try {
-        const res = await fetch('/slop/api/slop/templates', { credentials: 'include' });
-        const list = await res.json();
-        const t = list.find((x) => x.name === load.dataset.tload);
-        if (!t) return;
-        document.getElementById('build-prompt').value = t.prompt ?? '';
-        // The overrides: apply to the toggle cards (the saved ones expand + fill).
-        const ovs = [...document.querySelectorAll('#pane-workshop .ov-card')];
-        const apply = (i, key, setter) => { if (t.overrides?.[key] != null) { ovs[i]?.classList.add('expanded'); setter(t.overrides[key]); } };
-        apply(0, 'moderationLevel', (v) => ovs[0].querySelector('select').value = v);
-        apply(1, 'model', (v) => ovs[1].querySelector('select').value = v);
-        apply(2, 'agentNotes', (v) => ovs[2].querySelector('textarea').value = v);
-        apply(3, 'maxSeconds', (v) => ovs[3].querySelector('input').value = v);
-        SLOP.toast(`template "${t.name}" loaded`);
-      } catch (err) { SLOP.toast('load failed: ' + err.message, true); }
-      return;
-    }
-    const del = e.target.closest('[data-tdel]');
-    if (del) {
-      try {
-        await fetch(`/slop/api/slop/templates/${encodeURIComponent(del.dataset.tdel)}`, { method: 'DELETE', credentials: 'include' });
-        await loadTemplates();
-      } catch (err) { SLOP.toast('delete failed: ' + err.message, true); }
-    }
-  });
-  loadTemplates();
 
   // The status vocabulary (the designer's ruling — "The Workshop Page —
   // Design"): the display labels, properly capitalized, keyed by the
@@ -2120,8 +2038,18 @@ aside.collapsed .drawer-queues {
       if (!res.ok) return;
       const p = await res.json();
       const el = document.getElementById('balances');
-      const parts = [`Slops: ${p.wallet} Remaining`];
-      if (p.quotaMax > 0) parts.push(`Subscription — ${p.quota}/${p.quotaMax} Monthly Quota`);
+      // The 2026-12-09 decrement ruling: the primary figure is what builds
+      // actually consume — the burn eats the expiring Plan quota FIRST, then
+      // the paid wallet, so "Slops remaining" is the COMBINED count and it
+      // visibly goes DOWN toward zero on every build while either stack has
+      // credit. The split line shows where the credit lives.
+      const parts = [];
+      if ((p.quotaMax ?? 0) > 0) {
+        parts.push(`Slops: ${(p.quota ?? 0) + (p.wallet ?? 0)} Remaining`);
+        parts.push(`Plan ${p.quota}/${p.quotaMax} · Paid ${p.wallet}`);
+      } else {
+        parts.push(`Slops: ${p.wallet} Remaining`);
+      }
       el.textContent = parts.join(' · ');
     } catch (_) {}
   }
