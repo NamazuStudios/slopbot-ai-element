@@ -104,7 +104,11 @@ body::before {
 /* The choice menu: a small popover under the control; Esc or an outside
    click closes it; one open at a time. */
 .reactions-ctl .react-menu { position: absolute; top: calc(100% + .3rem); right: 0; z-index: 30; display: flex; gap: .35rem; padding: .4rem; background: var(--panel, #141a45); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 14px 40px rgba(0,0,0,.45); }
-.reactions-ctl .react-menu .react-btn { padding: .28rem .6rem; font-size: .78rem; white-space: nowrap; }
+/* THE load-bearing rule: `display: flex` above overrides the hidden
+   attribute's UA display:none — without this, the menu renders ALWAYS
+   VISIBLE and the expand toggle does nothing (seen live, 2026-12-10). */
+.reactions-ctl .react-menu[hidden] { display: none !important; }
+.reactions-ctl .react-menu .react-btn { padding: .28rem .6rem; font-size: .82rem; white-space: nowrap; }
 .reactions-ctl .react-menu .react-btn.on { border-color: var(--pink); color: var(--pink-soft); background: rgba(255, 0, 153, .10); }
 .reactions-ctl .react-menu .react-btn:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
 /* The pill (cards' corner) and the button (pane/share header) flavors. */

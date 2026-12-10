@@ -139,9 +139,11 @@ window.SLOP = (() => {
       const menu = EMOTES.map((em) => {
         const n = c[em.key];
         const on = mine === em.key;
+        // Icon + count only (the designer's ruling, 2026-12-10) — the word
+        // rides the aria-label, never the visible button.
         return `<button type="button" class="btn react-btn${on ? ' on' : ''}" data-emote="${em.key}"
           aria-label="${em.label}, ${n} reaction${n === 1 ? '' : 's'}${on ? ', your reaction' : ''}"
-          title="${on ? 'click to clear your reaction' : em.label.toLowerCase() + ' this slop'}">${em.glyph} ${em.label} <b>${n}</b></button>`;
+          title="${on ? 'click to clear your ' + em.label.toLowerCase() : em.label.toLowerCase() + ' this slop'}">${em.glyph} <b>${n}</b></button>`;
       }).join('');
       el.innerHTML =
         `<span class="react-body" role="button" tabindex="0"

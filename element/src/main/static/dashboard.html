@@ -941,7 +941,15 @@ aside.collapsed .drawer-queues {
         || same(e.streamer.login, ME.name) || same(e.streamer.displayName, ME.name)
         || same(e.streamer.login, ME.displayName) || same(e.streamer.displayName, ME.displayName))
       : reg;
-    return mine.map((e) => ({
+    return mine.map((e) => {
+      // Ownership per entry (the designer's ruling, 2026-12-10: trash and
+      // moderation disable on slops the viewer does not own) — a superuser
+      // sees foreign registry entries; their trash stays present but inert.
+      const same = (a, b) => String(a ?? '').toLowerCase() === String(b ?? '').toLowerCase();
+      const own = !e.streamer
+        || same(e.streamer.login, ME?.name) || same(e.streamer.login, ME?.displayName)
+        || same(e.streamer.displayName, ME?.name) || same(e.streamer.displayName, ME?.displayName);
+      return {
       name: e.name,
       title: e.title || e.name,
       by: e.author || 'anonymous',
@@ -977,15 +985,16 @@ aside.collapsed .drawer-queues {
       // the record's cache, and the viewer's own emote off the snapshot copy.
       reactions: { like: e.reactionLike ?? 0, laugh: e.reactionLaugh ?? 0, love: e.reactionLove ?? 0 },
       mineEmote: e.mineEmote ?? null,
-      // The unified card (the designer's ruling, 2026-12-10: public cards and
-      // My Slops are IDENTICAL — one anatomy, one set of settings; only the
-      // affordances differ by relationship). Own registry slops: managed here.
-      own: true,
+      // The unified card (the designer's rulings, 2026-12-10): public cards
+      // and My Slops are IDENTICAL — one anatomy, one set of settings; the
+      // affordances differ by relationship, and OWNERSHIP gates the trash.
+      own,
       bookmarkable: false,      // the owner never bookmarks their own record
       bookmarked: false,
       bound: false,
       tags: [],
-    }));
+      };
+    });
   }
 
   function currentSlops() { return liveEntries() || PLACEHOLDER_SLOPS; }
@@ -1137,39 +1146,56 @@ aside.collapsed .drawer-queues {
       const pillClickable = Boolean(c.own) && (c.stateKind === 'pending' || c.rejected);
       el.className = 'card slop-card' + (disabled ? ' is-disabled' : '') + (blurred ? ' nsfw' : '') + (glassed ? ' is-rejected' : '');
       el.dataset.publicCard = c.own ? '' : c.name;
-      // The upper-right corner cluster (the designer's rulings): the
-      // reaction control (one tap likes; the chevron/right-click opens the
-      // three-emote choice) plus the bookmark toggle where bookmarkable.
-      const corner = `<div class="card-corner">${SLOP.reactions.html(c.name, 'pill', c.reactions, c.mineEmote)}${c.bookmarkable ? SLOP.bookmark.html(c.name, c.bookmarked) : ''}</div>`;
+      // The cards' last look (the designer's ruling, 2026-12-10: the corner
+      // cluster was the wrong space) — the like control sits INLINE in the
+      // actions row, before play / settings / trash (or preview / assign).
+      const like = SLOP.reactions.html(c.name, 'pill', c.reactions, c.mineEmote);
       const vis = c.visibility === 'PUBLIC' ? '<span class="pill ready" title="listed in the public gallery">public</span>' : c.visibility === 'UNLISTED' ? '<span class="pill pending" title="reachable only through its share link">unlisted</span>' : '';
       const usage = c.assignmentCount ? ` · used on ${c.assignmentCount} channel${c.assignmentCount === 1 ? '' : 's'}` : '';
-      const byline = `by ${escapeHtml(c.by)} · from ${escapeHtml(c.owner)}<br>★ ${c.qualifiedPlays ?? 0} plays${c.qualifiedPlays7d ? ` · ${c.qualifiedPlays7d} this week` : ''}${usage}${c.buildSeconds ? ` · built in ${c.buildSeconds}s` : ''}${c.cooldownSeconds != null ? ` · cd ${c.cooldownSeconds}s` : ''}`;
+      const fromLine = c.own ? '' : ` · from ${escapeHtml(c.owner)}`;
+      const byline = `by ${escapeHtml(c.by)}${fromLine}<br>★ ${c.qualifiedPlays ?? 0} plays${c.qualifiedPlays7d ? ` · ${c.qualifiedPlays7d} this week` : ''}${usage}${c.buildSeconds ? ` · built in ${c.buildSeconds}s` : ''}${c.cooldownSeconds != null ? ` · cd ${c.cooldownSeconds}s` : ''}`;
       const pills = `<span class="pill ${disabled ? 'disabled' : c.stateKind}${pillClickable ? ' clickable' : ''}"${pillClickable ? ` data-pill="${escapeHtml(c.name)}" title="open the preview pane"` : ''}>${disabled ? 'disabled' : c.state}</span>${vis}${c.nsfw ? '<span class="pill rejected">nsfw</span>' : ''}${c.bound ? '<span class="pill ready" title="you hold a trigger assignment — it plays on your stream through its triggers">on my stream</span>' : ''}${c.bookmarked ? '<span class="pill">bookmarked</span>' : ''}`;
+      // Trash is DISABLED on slops the viewer does not own (the designer's
+      // ruling) — present but inert, with the reason on the title.
+      const delBtn = `<button class="btn ghost" style="padding:.3rem .6rem" data-del="${escapeHtml(c.name)}" title="${c.own ? 'delete' : 'not yours — only the owner deletes this slop'}"${c.own ? '' : ' disabled'}>🗑</button>`;
       const actions = c.own
-        ? `<span style="display:flex; gap:.4rem;">
+        ? `<span style="display:flex; gap:.4rem; align-items:center;">
+            ${like}
             ${c.stateKind === 'ready' ? `<button class="btn ghost" style="padding:.3rem .6rem" data-play="${escapeHtml(c.short)}" title="play now">▶</button>` : ''}
             <button class="btn ghost" style="padding:.3rem .6rem" data-gear="${escapeHtml(c.name)}" title="Preview + triggers">⚙</button>
-            <button class="btn ghost" style="padding:.3rem .6rem" data-del="${escapeHtml(c.name)}" title="delete">🗑</button>
+            ${delBtn}
           </span>`
-        : `<span style="display:flex; gap:.4rem;">
+        : `<span style="display:flex; gap:.4rem; align-items:center;">
+            ${like}
             <button class="btn ghost" style="padding:.3rem .7rem" data-public-preview="${escapeHtml(c.name)}" title="open the share page with a playable preview">▶ preview</button>
+            <button class="btn ghost" style="padding:.3rem .7rem" data-public-bookmark="${escapeHtml(c.name)}" title="${c.bookmarked ? 'remove the bookmark' : 'save it to your list — it cannot play until you assign triggers'}">${c.bookmarked ? '★ saved' : '☆ save'}</button>
             <button class="btn" style="padding:.3rem .7rem" data-public-assign="${escapeHtml(c.name)}" title="assign triggers — the only way it plays on your stream">${c.bound ? '⚡ edit triggers' : '⚡ assign triggers'}</button>
           </span>`;
-      el.innerHTML = `${corner}
-        <div class="slop-inner"><h4>${escapeHtml(c.title)}</h4><div class="by" title="rating = qualified plays; the week count is the gallery's default sort">${byline}</div>
+      el.innerHTML = `<div class="slop-inner"><h4>${escapeHtml(c.title)}</h4><div class="by" title="rating = qualified plays; the week count is the gallery's default sort">${byline}</div>
         <div class="row" style="margin-top:.3rem">${pills}</div>
         <div class="row" style="margin-top:.5rem">${actions}</div></div>
-        ${glassed ? `<div class="glass" data-title="${escapeHtml(c.name)}"><span class="tag">✕ Rejected</span><span class="ask"><b data-glass-del="${escapeHtml(c.name)}" class="del" title="delete this slop">🗑 delete</b></span><em>click to reveal · re-approvable</em></div>` : ''}
+        ${glassed ? `<div class="glass" data-title="${escapeHtml(c.name)}"><span class="tag">✕ Rejected</span>${c.own ? `<span class="ask"><b data-glass-del="${escapeHtml(c.name)}" class="del" title="delete this slop">🗑 delete</b></span>` : ''}<em>click to reveal · re-approvable</em></div>` : ''}
         ${blurred ? `<div class="glass" data-title="${escapeHtml(c.name)}"><span class="tag">🔒 NSFW</span><em>click to reveal</em></div>` : ''}`;
       grid.appendChild(el);
     }
-    // The corner clusters — one binder for the grid, whatever the tab.
+    // The inline reaction controls — one binder for the grid, whatever the tab.
     SLOP.reactions.bind(grid);
-    SLOP.bookmark.bind(grid);
     for (const b of grid.querySelectorAll('[data-public-preview]')) {
       b.addEventListener('click', () => {
         const card = galleryState.items.find((x) => x.name === b.dataset.publicPreview);
         window.open((card && card.shareUrl) || `/share.html?s=${encodeURIComponent(b.dataset.publicPreview)}`, '_blank');
+      });
+    }
+    // The bookmark toggle rides the row's save button again (the corner is gone).
+    for (const b of grid.querySelectorAll('[data-public-bookmark]')) {
+      b.addEventListener('click', async () => {
+        const name = b.dataset.publicBookmark;
+        const card = galleryState.items.find((c) => c.name === name);
+        try {
+          await SLOP.api(`/slop/api/slop/bindings/${encodeURIComponent(name)}`, { method: 'PUT', body: { bookmarked: !card?.bookmarked } });
+          SLOP.toast(card?.bookmarked ? 'Bookmark removed.' : 'Saved — assign triggers to make it play on your stream.');
+          await loadPublic();
+        } catch (e) { SLOP.toast('Could not save: ' + e.message, true); }
       });
     }
     for (const b of grid.querySelectorAll('[data-public-assign]')) {
