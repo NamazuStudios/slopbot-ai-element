@@ -51,6 +51,11 @@ class SlopbotDatabaseProvider @Inject constructor(
                 map(SlopAudit::class.java)
                 map(SlopModification::class.java)
                 map(dev.slopbot.element.model.PodLease::class.java)
+                // The public-slops design (pass 1): the credit trail, rollups,
+                // and the binding schema.
+                map(dev.slopbot.element.model.SlopPlay::class.java)
+                map(dev.slopbot.element.model.SlopPlayDay::class.java)
+                map(dev.slopbot.element.model.SlopBinding::class.java)
             }
             datastore.ensureIndexes()
             val created = SlopbotDatabase(datastore)

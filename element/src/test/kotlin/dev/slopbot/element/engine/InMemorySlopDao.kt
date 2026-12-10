@@ -42,6 +42,14 @@ class InMemorySlopDao : SlopDao {
         if (slop.streamer == null) slop.streamer = Participant(id = null, login = streamerLogin, displayName = null)
         slop.playCount = previous?.playCount ?: 0
         slop.lastPlayedAt = previous?.lastPlayedAt
+        slop.visibility = previous?.visibility ?: slop.visibility
+        slop.publishedAt = previous?.publishedAt ?: slop.publishedAt
+        slop.shareToken = previous?.shareToken ?: slop.shareToken
+        slop.qualifiedPlays = previous?.qualifiedPlays ?: 0
+        slop.qualifiedPlays7d = previous?.qualifiedPlays7d ?: 0
+        slop.qualifiedPlays30d = previous?.qualifiedPlays30d ?: 0
+        slop.lastQualifiedAt = previous?.lastQualifiedAt
+        slop.assignmentCount = previous?.assignmentCount ?: 0
         slop.source = store.put(slop.name, "text/javascript", slop.name, source.toByteArray(Charsets.UTF_8))
         slops[slop.name] = slop
         return slop
@@ -63,6 +71,9 @@ class InMemorySlopDao : SlopDao {
         patch.owner?.let { slop.streamer = it; touched = true }
         patch.creator?.let { slop.creator = it; touched = true }
         patch.hidden?.let { slop.hidden = it; touched = true }
+        patch.visibility?.let { slop.visibility = it; touched = true }
+        patch.publishedAt?.let { slop.publishedAt = it; touched = true }
+        patch.shareToken?.let { slop.shareToken = it; touched = true }
         return if (touched) slop else null
     }
 
@@ -71,6 +82,39 @@ class InMemorySlopDao : SlopDao {
         slop.playCount += 1
         slop.lastPlayedAt = System.currentTimeMillis()
         return true
+    }
+
+    // --- the qualified-play credit trail (the public-slops design, pass 1) ------
+
+    /** Every recorded play event — the tests' audit trail. */
+    val plays = java.util.concurrent.CopyOnWriteArrayList<dev.slopbot.element.model.SlopPlay>()
+
+    /** The daily rollups, (slopId|day) → count. */
+    val playDays = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    override fun recordPlay(play: dev.slopbot.element.model.SlopPlay) {
+        plays.add(play)
+    }
+
+    override fun hasQualifiedPlay(name: String, channel: String, actorLogin: String, sinceMs: Long): Boolean =
+        plays.any {
+            it.slopName == name && it.channel == channel && it.actorLogin == actorLogin &&
+                it.qualified && it.timestamp >= sinceMs
+        }
+
+    override fun creditQualifiedPlay(name: String, day: String, atMs: Long) {
+        val slop = slops[name] ?: return
+        slop.qualifiedPlays += 1
+        slop.lastQualifiedAt = atMs
+        val slopId = slop.id.toHexString()
+        playDays.merge("$slopId|$day", 1L, Long::plus)
+        slop.qualifiedPlays7d = qualifiedPlaysSince(name, java.time.LocalDate.parse(day).minusDays(6).toString())
+        slop.qualifiedPlays30d = qualifiedPlaysSince(name, java.time.LocalDate.parse(day).minusDays(29).toString())
+    }
+
+    override fun qualifiedPlaysSince(name: String, sinceDay: String): Long {
+        val slopId = slops[name]?.id?.toHexString() ?: return 0
+        return playDays.filterKeys { it.startsWith("$slopId|") && it.substringAfter('|') >= sinceDay }.values.sum()
     }
 
     override fun setTriggerKey(name: String, key: String?): Boolean {

@@ -15,6 +15,7 @@ import dev.slopbot.element.model.BuildMetrics
 import dev.slopbot.element.engine.CooldownRegistry
 import dev.slopbot.element.engine.FirstEverTracker
 import dev.slopbot.element.engine.FloodCap
+import dev.slopbot.element.engine.QualifiedPlays
 import dev.slopbot.element.engine.RegistryEntry
 import dev.slopbot.element.engine.SlopBouncer
 import dev.slopbot.element.engine.SlopConfig
@@ -27,6 +28,7 @@ import dev.slopbot.element.model.Participant
 import dev.slopbot.element.model.Remark
 import dev.slopbot.element.model.Slop
 import dev.slopbot.element.model.SlopAsset
+import dev.slopbot.element.model.SlopPlay
 import dev.slopbot.element.model.Trigger
 import jakarta.inject.Inject
 import jakarta.inject.Singleton
@@ -106,6 +108,17 @@ data class CurrentPlay(
     /** The FIRST play of this slop in its approved state — the fanfare
      *  ("New Slop Unlocked", the 2026-12-09 ruling) rides the bundle. */
     var firstPlay: Boolean = false,
+    /** The event the QUALIFIED-PLAY credit is evaluated against. For a
+     *  trigger play this is the dispatch event; a cameo inherits its parent's
+     *  event (the design's rule); manual/resume plays carry null. Kept apart
+     *  from [triggerEvent] so a cameo never receives the parent's event in
+     *  its runtime `ctx.trigger`. */
+    var creditEvent: SlopTriggerEvent? = null,
+    /** Whether this play already finalized its credit decision (a bundle fetch
+     *  and the end report both finalize; the first one wins). */
+    var creditFinalized: Boolean = false,
+    /** Whether the finalized decision credited (carried across a pause/resume). */
+    var credited: Boolean = false,
 )
 
 /** The generation slot — one build at a time. `lastActivity` rides the
@@ -276,6 +289,12 @@ class SlopEngine @Inject constructor(
             createdAt = doc.timestamp,
             playCount = doc.playCount,
             buildSeconds = doc.buildMetrics?.totalSeconds,
+            visibility = doc.visibility,
+            publishedAt = doc.publishedAt,
+            qualifiedPlays = doc.qualifiedPlays,
+            qualifiedPlays7d = doc.qualifiedPlays7d,
+            lastQualifiedAt = doc.lastQualifiedAt,
+            assignmentCount = doc.assignmentCount,
         )
         registered[doc.name] = entry
         sourceCache[doc.name] = code
@@ -457,6 +476,7 @@ class SlopEngine @Inject constructor(
                     via = via,
                     triggerEvent = triggerEvent,
                     firstPlay = firstCountedImmediate,
+                    creditEvent = triggerEvent,
                 ),
             )
             events.broadcast(
@@ -506,6 +526,9 @@ class SlopEngine @Inject constructor(
         // counted play of a freshly approved slop sets the firstPlay flag —
         // the bundle carries it and the overlay renders the fanfare.
         val firstCountedPlay = entry.playCount == 0L && streamLive && entry.moderation == Slop.MODERATION_APPROVED
+        // A cameo inherits its parent play's credit event (the qualified-play
+        // rule) — captured now, while the parent is still the current play.
+        val inheritedCredit = if (chained) currentPlay?.creditEvent else null
         if (streamLive && entry.moderation == Slop.MODERATION_APPROVED) {
             slopDao.bumpPlay(name) // play statistics ride in the record (ticket 03)
         }
@@ -563,6 +586,7 @@ class SlopEngine @Inject constructor(
                     redeem = redeem,
                     triggerEvent = triggerEvent,
                     firstPlay = firstCountedPlay,
+                    creditEvent = triggerEvent ?: inheritedCredit,
                 ),
             )
             if (paused) {
@@ -577,7 +601,7 @@ class SlopEngine @Inject constructor(
             }
             return true
         }
-        startPlay(entry, via, chained, redeem, triggerEvent, firstCountedPlay)
+        startPlay(entry, via, chained, redeem, triggerEvent, firstCountedPlay, creditEvent = triggerEvent ?: inheritedCredit)
         return true
     }
 
@@ -682,7 +706,13 @@ class SlopEngine @Inject constructor(
             )
             events.broadcast("note", mapOf("text" to "slop playback resumed"))
             val resumeEntry = resume?.let { registered[it.name] }
-            if (resumeEntry != null) startPlay(resumeEntry, "resume", chained = false, redeem = null, triggerEvent = null)
+            if (resumeEntry != null) {
+                startPlay(resumeEntry, "resume", chained = false, redeem = null, triggerEvent = null, creditEvent = resume?.creditEvent)
+                currentPlay?.let {
+                    it.creditFinalized = resume?.creditFinalized == true
+                    it.credited = resume?.credited == true
+                }
+            }
         }
         return true
     }
@@ -728,6 +758,7 @@ class SlopEngine @Inject constructor(
         // A replay of the same slop collides by name — the report must carry the
         // play instance id of the stage it describes.
         if (!playId.isNullOrEmpty() && busy.playId != playId) return false
+        finalizeCredit(busy) // the end report: the play ran on the stage
         currentPlay = null
         cancelPlayWatchdog()
         events.broadcast("plays", mapOf("current" to null, "upcoming" to playQueue.toList(), "paused" to paused, "pausedPlay" to pausedPlay))
@@ -744,14 +775,18 @@ class SlopEngine @Inject constructor(
             val next = playQueue.removeFirst()
             val entry = registered[next.name] ?: continue
             if (entry.suspended) continue
-            startPlay(entry, next.via, next.chained, next.redeem, next.triggerEvent, next.firstPlay)
+            startPlay(entry, next.via, next.chained, next.redeem, next.triggerEvent, next.firstPlay, creditEvent = next.creditEvent)
+            currentPlay?.let {
+                it.creditFinalized = next.creditFinalized
+                it.credited = next.credited
+            }
             return true
         }
         events.broadcast("plays", mapOf("current" to null, "upcoming" to playQueue.toList()))
         return false
     }
 
-    fun startPlay(entry: RegistryEntry, via: String, chained: Boolean, redeem: QueueItem?, triggerEvent: SlopTriggerEvent?, firstPlay: Boolean = false) {
+    fun startPlay(entry: RegistryEntry, via: String, chained: Boolean, redeem: QueueItem?, triggerEvent: SlopTriggerEvent?, firstPlay: Boolean = false, creditEvent: SlopTriggerEvent? = triggerEvent) {
         currentPlay = CurrentPlay(
             playId = newPlayId(),
             name = entry.name,
@@ -763,6 +798,7 @@ class SlopEngine @Inject constructor(
             redeem = redeem,
             triggerEvent = triggerEvent,
             firstPlay = firstPlay,
+            creditEvent = creditEvent,
         )
         if (redeem != null) {
             // A built slop taking the stage is the moment it "airs".
@@ -784,6 +820,56 @@ class SlopEngine @Inject constructor(
     }
 
     private fun newPlayId(): String = "play-${now().toString(36)}-${seq.getAndIncrement()}"
+
+    // --- the qualified-play credit trail (the public-slops design, pass 1) -------------
+
+    /**
+     * Finalizes a play's credit decision — the first of the overlay's
+     * presentation signals (the bundle fetch for THIS play, or the end report)
+     * runs it exactly once. A queued play cancelled before either signal is
+     * never recorded at all: it never happened on stream.
+     */
+    private fun finalizeCredit(play: CurrentPlay) {
+        if (play.creditFinalized) return
+        play.creditFinalized = true
+        val entry = registered[play.name] ?: return
+        val at = now()
+        val channel = entry.streamer?.login
+        val actor = play.creditEvent?.login
+        val deduped = if (channel != null && actor != null && actor.isNotBlank()) {
+            slopDao.hasQualifiedPlay(play.name, channel, actor, at - QualifiedPlays.DEFAULT_WINDOW_MS)
+        } else false
+        val decision = QualifiedPlays.evaluate(
+            actorLogin = actor,
+            channelStreamerLogin = channel,
+            broadcaster = play.creditEvent?.broadcaster == true,
+            synthetic = play.creditEvent?.synthetic == true,
+            live = streamLive,
+            deduped = deduped,
+        )
+        // The append-only trail: every presented/ended play lands here.
+        slopDao.recordPlay(
+            SlopPlay().apply {
+                slopId = entry.id
+                slopName = play.name
+                this.channel = channel ?: ""
+                this.actorLogin = actor
+                triggerType = play.creditEvent?.type ?: play.via
+                this.via = play.via
+                viaBinding = false
+                timestamp = at
+                qualified = decision.qualified
+                reason = decision.reason
+            },
+        )
+        if (decision.qualified) {
+            slopDao.creditQualifiedPlay(play.name, QualifiedPlays.dayOf(at), at)
+            entry.qualifiedPlays += 1
+            entry.qualifiedPlays7d += 1
+            entry.lastQualifiedAt = at
+        }
+        play.credited = decision.qualified
+    }
 
     // --- cooldowns ----------------------------------------------------------------
 
@@ -1139,6 +1225,10 @@ class SlopEngine @Inject constructor(
         // The triggering event (if any) rides along for a specific playId —
         // strict match: a preview or unknown play gets no trigger context.
         val play = if (currentPlay != null && !playId.isNullOrEmpty() && currentPlay?.playId == playId) currentPlay else null
+        // The overlay pulling the bundle for THIS play is the presentation
+        // signal — the qualified-play credit finalizes here; the end report is
+        // the fallback for a play whose bundle came from a cache.
+        if (play != null) finalizeCredit(play)
         val trigger = triggerEventForSlop(play?.triggerEvent)
 
         var total = 0
@@ -1317,6 +1407,9 @@ class SlopEngine @Inject constructor(
         playCount = entry.playCount,
         createdAt = entry.createdAt,
         summary = entry.summary,
+        visibility = entry.visibility,
+        qualifiedPlays = entry.qualifiedPlays,
+        qualifiedPlays7d = entry.qualifiedPlays7d,
     )
 
     private fun toPlayItem(play: CurrentPlay): PlayItem = PlayItem(

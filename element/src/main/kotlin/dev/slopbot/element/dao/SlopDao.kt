@@ -30,6 +30,11 @@ data class SlopPatch(
     val metrics: BuildMetrics? = null,
     /** The soft-delete flag (the 2026-12-07 ruling): hidden, retained. */
     val hidden: Boolean? = null,
+    /** The public-slops design (pass 1): the visibility state, the publish
+     *  timestamp, and the UNLISTED share token. Owner/superuser writes only. */
+    val visibility: String? = null,
+    val publishedAt: Long? = null,
+    val shareToken: String? = null,
 )
 
 /**
@@ -74,6 +79,26 @@ interface SlopDao {
 
     /** `$inc` play statistics (`store.bumpPlay`). */
     fun bumpPlay(name: String): Boolean
+
+    // --- the qualified-play credit trail (the public-slops design, pass 1) ------
+
+    /** Appends a play event — every presented/ended stage play lands here,
+     *  qualified or not (the unqualified ones carry their reason). */
+    fun recordPlay(play: dev.slopbot.element.model.SlopPlay)
+
+    /** True when [actorLogin] already has a QUALIFIED play of this slop on
+     *  [channel] at or after [sinceMs] — the per-user dedupe window. */
+    fun hasQualifiedPlay(name: String, channel: String, actorLogin: String, sinceMs: Long): Boolean
+
+    /**
+     * Credits a qualified play: bumps the slop's lifetime counter and
+     * `lastQualifiedAt`, upserts the day's rollup, and recomputes the rolling
+     * 7-day / 30-day windows from the rollups.
+     */
+    fun creditQualifiedPlay(name: String, day: String, atMs: Long)
+
+    /** The sum of a slop's daily rollups on or after [sinceDay] (`yyyy-MM-dd`). */
+    fun qualifiedPlaysSince(name: String, sinceDay: String): Long
 
     /**
      * Deletes the record, its source bytes, and its own (non-shared) assets.

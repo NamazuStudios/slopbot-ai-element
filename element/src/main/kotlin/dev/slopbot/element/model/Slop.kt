@@ -84,10 +84,48 @@ class Slop {
      *  saved; retired when the last http trigger goes. */
     var triggerKey: String? = null
 
+    // --- the public-slops design (GREENLIT 2026-12-10, pass 1) -----------------
+
+    /** The visibility enum — the third axis next to moderation and suspension:
+     *  `PRIVATE` (default) lives only in the owner's library, `PUBLIC` sits in
+     *  the public gallery, `UNLISTED` is reachable only through its share link.
+     *  Set by the owner (or a superuser) — never by the agent. */
+    var visibility: String = VISIBILITY_PRIVATE
+
+    /** The first time the slop left PRIVATE — drives the "New" sort. */
+    var publishedAt: Long? = null
+
+    /** The UNLISTED share link's token (16 URL-safe chars, unique, sparse) —
+     *  shown only to the owner; retired when the slop returns to PRIVATE. */
+    @Indexed(options = IndexOptions(unique = true, sparse = true))
+    var shareToken: String? = null
+
+    /** The lifetime count of QUALIFIED plays (the rating basis) — a play
+     *  credited only when an identified non-streamer chat user caused it, on a
+     *  live stream, and the overlay actually presented it. The raw [playCount]
+     *  stays the unqualified statistic. */
+    var qualifiedPlays: Long = 0
+
+    /** Rolling windows, maintained from the daily rollups (`slop_play_days`). */
+    var qualifiedPlays7d: Long = 0
+    var qualifiedPlays30d: Long = 0
+
+    /** The last credited (qualified) play. */
+    var lastQualifiedAt: Long? = null
+
+    /** The number of channels with an active trigger assignment on this slop —
+     *  the owner-facing usage readout ("used on N channels"). Maintained by the
+     *  binding lifecycle (pass 3). */
+    var assignmentCount: Int = 0
+
     companion object {
         const val MODERATION_PENDING = "PENDING"
         const val MODERATION_APPROVED = "APPROVED"
         const val MODERATION_REJECTED = "REJECTED"
         const val MODERATION_SUSPENDED = "SUSPENDED"
+
+        const val VISIBILITY_PRIVATE = "PRIVATE"
+        const val VISIBILITY_PUBLIC = "PUBLIC"
+        const val VISIBILITY_UNLISTED = "UNLISTED"
     }
 }

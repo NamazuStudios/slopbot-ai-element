@@ -18,6 +18,12 @@ data class SlopSummary(
     var playCount: Long = 0,
     var createdAt: Long? = null,
     var summary: String? = null,
+    /** The public-slops design (GREENLIT 2026-12-10): `PRIVATE`/`PUBLIC`/`UNLISTED`. */
+    var visibility: String = "PRIVATE",
+    /** The rating basis — the lifetime qualified-play count. Raw [playCount]
+     *  stays the unqualified statistic. */
+    var qualifiedPlays: Long = 0,
+    var qualifiedPlays7d: Long = 0,
 )
 
 /**

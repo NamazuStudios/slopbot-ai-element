@@ -36,4 +36,15 @@ data class RegistryEntry(
      * generation time, in seconds. The cost/tokens are admin-only and never
      * ride this entry. */
     var buildSeconds: Int? = null,
+
+    // --- the public-slops design (GREENLIT 2026-12-10, pass 1) -----------------
+    /** `PRIVATE` | `PUBLIC` | `UNLISTED`. */
+    var visibility: String = "PRIVATE",
+    var publishedAt: Long? = null,
+    /** The lifetime qualified-play count — the rating basis. */
+    var qualifiedPlays: Long = 0,
+    var qualifiedPlays7d: Long = 0,
+    var lastQualifiedAt: Long? = null,
+    /** Channels with an active trigger assignment (owner-facing usage). */
+    var assignmentCount: Int = 0,
 )

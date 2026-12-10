@@ -75,6 +75,16 @@ class StandardSlopDao @Inject constructor(
         // JS: playCount: previous?.playCount ?? 0; lastPlayedAt: previous?.lastPlayedAt ?? null
         slop.playCount = previous?.playCount ?: 0
         slop.lastPlayedAt = previous?.lastPlayedAt
+        // The public-slops fields ride the record through re-puts (an update
+        // re-puts the loaded doc; a fresh object keeps the defaults).
+        slop.visibility = previous?.visibility ?: slop.visibility
+        slop.publishedAt = previous?.publishedAt ?: slop.publishedAt
+        slop.shareToken = previous?.shareToken ?: slop.shareToken
+        slop.qualifiedPlays = previous?.qualifiedPlays ?: 0
+        slop.qualifiedPlays7d = previous?.qualifiedPlays7d ?: 0
+        slop.qualifiedPlays30d = previous?.qualifiedPlays30d ?: 0
+        slop.lastQualifiedAt = previous?.lastQualifiedAt
+        slop.assignmentCount = previous?.assignmentCount ?: 0
         slop.source = sourceRef
 
         datastore.save(slop)
@@ -99,6 +109,9 @@ class StandardSlopDao @Inject constructor(
         patch.creator?.let { slop.creator = it; touched = true }
         patch.metrics?.let { slop.buildMetrics = it; touched = true }
         patch.hidden?.let { slop.hidden = it; touched = true }
+        patch.visibility?.let { slop.visibility = it; touched = true }
+        patch.publishedAt?.let { slop.publishedAt = it; touched = true }
+        patch.shareToken?.let { slop.shareToken = it; touched = true }
         if (!touched) return null
         datastore.save(slop)
         return slop
@@ -111,6 +124,61 @@ class StandardSlopDao @Inject constructor(
         datastore.save(slop)
         return true
     }
+
+    // --- the qualified-play credit trail (pass 1) ---------------------------------
+
+    override fun recordPlay(play: dev.slopbot.element.model.SlopPlay) {
+        datastore.save(play)
+    }
+
+    override fun hasQualifiedPlay(name: String, channel: String, actorLogin: String, sinceMs: Long): Boolean {
+        val slop = findByName(name) ?: return false
+        return datastore.find(dev.slopbot.element.model.SlopPlay::class.java)
+            .filter(
+                Filters.eq("slopId", slop.id.toHexString()),
+                Filters.eq("channel", channel),
+                Filters.eq("actorLogin", actorLogin),
+                Filters.eq("qualified", true),
+                Filters.gte("timestamp", sinceMs),
+            )
+            .firstOrNull() != null
+    }
+
+    override fun creditQualifiedPlay(name: String, day: String, atMs: Long) {
+        val slop = findByName(name) ?: return
+        val slopId = slop.id.toHexString()
+        slop.qualifiedPlays += 1
+        slop.lastQualifiedAt = atMs
+        // The day's rollup (upsert) — the source for the rolling windows.
+        val rollup = datastore.find(dev.slopbot.element.model.SlopPlayDay::class.java)
+            .filter(Filters.eq("slopId", slopId), Filters.eq("day", day))
+            .firstOrNull() ?: dev.slopbot.element.model.SlopPlayDay().apply {
+            this.slopId = slopId
+            this.day = day
+        }
+        rollup.qualified += 1
+        datastore.save(rollup)
+        // Recompute the windows from the rollups (≤ 30 documents — never the events).
+        slop.qualifiedPlays7d = rollupsSince(slopId, dayMinus(day, 6))
+        slop.qualifiedPlays30d = rollupsSince(slopId, dayMinus(day, 29))
+        datastore.save(slop)
+    }
+
+    override fun qualifiedPlaysSince(name: String, sinceDay: String): Long {
+        val slop = findByName(name) ?: return 0
+        return rollupsSince(slop.id.toHexString(), sinceDay)
+    }
+
+    private fun rollupsSince(slopId: String, sinceDay: String): Long =
+        datastore.find(dev.slopbot.element.model.SlopPlayDay::class.java)
+            .filter(Filters.eq("slopId", slopId), Filters.gte("day", sinceDay))
+            .iterator()
+            .toList()
+            .sumOf { it.qualified }
+
+    /** `day` minus [days], as `yyyy-MM-dd` (ISO dates order lexicographically). */
+    private fun dayMinus(day: String, days: Int): String =
+        java.time.LocalDate.parse(day).minusDays(days.toLong()).toString()
 
     override fun setTriggerKey(name: String, key: String?): Boolean {
         val slop = findByName(name) ?: return false

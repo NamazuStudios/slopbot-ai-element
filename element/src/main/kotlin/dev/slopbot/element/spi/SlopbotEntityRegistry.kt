@@ -28,5 +28,10 @@ class SlopbotEntityRegistry : EntityRegistry {
         SlopPlan::class.java,
         SlopTemplate::class.java,
         dev.slopbot.element.model.SlopConfigDoc::class.java,
+        // The public-slops design (pass 1): the credit trail, its rollups, and
+        // the trigger-assignment schema (bindings are wired in pass 3).
+        dev.slopbot.element.model.SlopPlay::class.java,
+        dev.slopbot.element.model.SlopPlayDay::class.java,
+        dev.slopbot.element.model.SlopBinding::class.java,
     )
 }
