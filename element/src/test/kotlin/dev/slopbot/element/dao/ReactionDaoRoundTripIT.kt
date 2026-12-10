@@ -76,7 +76,8 @@ class ReactionDaoRoundTripIT {
         val doc = dao.find(slopId, "user-1")!!
         assertEquals(SlopReaction.EMOTE_LIKE, doc.emote)
         assertEquals("viewerone", doc.userLogin)
-        assertEquals(1L, doc.createdAt)
+        assertTrue(doc.createdAt > 0)   // the cast stamps the wall clock
+        assertTrue(doc.updatedAt >= doc.createdAt)
 
         // Idempotent re-cast — equal previous, no transition.
         assertEquals(SlopReaction.EMOTE_LIKE, dao.cast(slopId, slop.name, "user-1", "viewerone", SlopReaction.EMOTE_LIKE))
@@ -92,16 +93,19 @@ class ReactionDaoRoundTripIT {
         )
         assertEquals(SlopReaction.EMOTE_LOVE, dao.find(slopId, "user-1")!!.emote)
 
-        // Clear — the removed emote rides back; a second clear is a no-op.
-        assertEquals(SlopReaction.EMOTE_LOVE, dao.clear(slopId, "user-1"))
-        assertNull(dao.clear(slopId, "user-1"))
+        // Clear — the removed emote rides back; the caller applies the -1.
+        val removed = dao.clear(slopId, "user-1")
+        assertEquals(SlopReaction.EMOTE_LOVE, removed)
+        assertTrue(deltas.applyReactionDelta(slop.name, ReactionDelta.ofRemoval(removed!!), 3L))
+        assertNull(dao.clear(slopId, "user-1")) // the second clear is a no-op
 
-        // The cache followed every delta: +1 like, -1 like, +1 love, -1 love.
+        // The cache followed every delta: +1 like, -1 like (switch), +1 love,
+        // -1 love (clear) — and the last APPLIED stamp was the clear's.
         val after = database.datastore.find(Slop::class.java).filter(Filters.eq("name", slop.name)).first()!!
         assertEquals(0L, after.reactionLike)
         assertEquals(0L, after.reactionLove)
         assertEquals(0L, after.reactionLike + after.reactionLaugh + after.reactionLove)
-        assertEquals(2L, after.lastReactedAt) // the last APPLIED transition (the clear applied none)
+        assertEquals(3L, after.lastReactedAt) // the clear's stamp; the second clear applied none
     }
 
     @Test

@@ -1,6 +1,9 @@
 package dev.slopbot.element.dao
 
+import com.mongodb.client.model.FindOneAndUpdateOptions
+import com.mongodb.client.model.Filters as MongoFilters
 import com.mongodb.client.model.ReturnDocument
+import com.mongodb.client.model.Updates
 import dev.morphia.query.filters.Filters
 import dev.slopbot.element.model.ReactionTally
 import dev.slopbot.element.model.SlopReaction
@@ -10,11 +13,19 @@ import jakarta.inject.Singleton
 
 /**
  * The standard [SlopReactionDao] — Morphia against the element's `slopbot`
- * database. The cast is a single `findAndModify` upsert that returns the
- * document BEFORE the update (null on insert), so the previous-emote state
- * the counter delta needs comes back from the same server round trip — the
+ * database. The cast is a single atomic upsert that returns the document
+ * BEFORE the update (null on insert), so the previous-emote state the
+ * counter delta needs comes back from the same server round trip — the
  * document lock serializes concurrent casts and the caller's derived delta
  * can never double-count a race.
+ *
+ * NB: the cast and the clear ride the RAW driver on the mapped collection
+ * (`findOneAndUpdate` / `findOneAndDelete`). Morphia 2.4's
+ * `Datastore.findAndModify(Query, UpdateOperations, …)` overload turned out
+ * to be the LEGACY API — it throws `UnsupportedOperationException` at
+ * runtime, seen live on the test instance 2026-12-10. The raw calls are the
+ * same semantics with none of that risk, and they match the counter write's
+ * raw `$inc` in [StandardSlopDao.applyReactionDelta].
  */
 @Singleton
 class StandardSlopReactionDao @Inject constructor(
@@ -43,34 +54,37 @@ class StandardSlopReactionDao @Inject constructor(
         emote: String,
     ): String? {
         val now = System.currentTimeMillis()
-        val query = datastore.find(SlopReaction::class.java)
-            .filter(Filters.eq("slopId", slopId), Filters.eq("userId", userId))
-        val ops = datastore.createUpdateOperations(SlopReaction::class.java)
-            .set("emote", emote)
-            .set("slopName", slopName)
-            .set("userLogin", userLogin)
-            .set("updatedAt", now)
-            .setOnInsert("createdAt", now)
         // BEFORE + upsert: the returned document is the PREVIOUS state —
         // null on the first cast, the old emote on a switch, the same emote
         // on an idempotent re-cast. One round trip, no read-then-write race.
-        // (The builder's inherited methods return the ModifyOptions
-        // supertype, so the chain is applied, not assigned.)
-        val options = dev.morphia.FindAndModifyOptions().apply {
-            returnDocument(ReturnDocument.BEFORE)
-            upsert(true)
-        }
-        val previous = datastore.findAndModify(query, ops, options)
+        val previous = datastore.getCollection(SlopReaction::class.java).findOneAndUpdate(
+            MongoFilters.and(
+                MongoFilters.eq("slopId", slopId),
+                MongoFilters.eq("userId", userId),
+            ),
+            Updates.combine(
+                Updates.set("emote", emote),
+                Updates.set("slopName", slopName),
+                Updates.set("userLogin", userLogin),
+                Updates.set("updatedAt", now),
+                Updates.setOnInsert("createdAt", now),
+            ),
+            FindOneAndUpdateOptions()
+                .returnDocument(ReturnDocument.BEFORE)
+                .upsert(true),
+        )
         return previous?.emote
     }
 
     override fun clear(slopId: String, userId: String): String? {
-        // findAndDelete returns the removed document — the removed emote rides
-        // back on the same delete, so the -1 delta is exact; null = nothing to
-        // clear (the idempotent no-op).
-        val removed = datastore.findAndDelete(
-            datastore.find(SlopReaction::class.java)
-                .filter(Filters.eq("slopId", slopId), Filters.eq("userId", userId)),
+        // findOneAndDelete returns the removed document — the removed emote
+        // rides back on the same delete, so the -1 delta is exact; null =
+        // nothing to clear (the idempotent no-op).
+        val removed = datastore.getCollection(SlopReaction::class.java).findOneAndDelete(
+            MongoFilters.and(
+                MongoFilters.eq("slopId", slopId),
+                MongoFilters.eq("userId", userId),
+            ),
         )
         return removed?.emote
     }
