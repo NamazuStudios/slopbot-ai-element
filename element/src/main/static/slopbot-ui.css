@@ -89,6 +89,19 @@ body::before {
 .pill.pending  { background: rgba(255, 200, 87, .15); color: var(--warn); }
 .pill.rejected { background: rgba(255, 77, 179, .18); color: var(--pink-soft); }
 
+/* ---- the reaction pill + row (the slop-reactions design, 2026-12-10) ---- */
+/* The pill: the leading emote's glyph + the shared total. Clicking casts the
+   leading emote (or clears it when it is already yours). Ties resolve
+   Like → Laugh → Love. Sits OUTSIDE the NSFW/rejected glass by construction. */
+.reactions-pill { cursor: pointer; user-select: none; border: 1px solid transparent; }
+.reactions-pill:hover { border-color: var(--pink); color: #fff; }
+.reactions-pill.mine { border-color: var(--pink); color: var(--pink-soft); }
+.reactions-pill:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
+.reactions-row { display: flex; gap: .4rem; flex-wrap: wrap; margin-top: .5rem; }
+.react-btn { padding: .3rem .7rem; font-size: .8rem; }
+.react-btn.on { border-color: var(--pink); color: var(--pink-soft); background: rgba(255, 0, 153, .10); }
+.react-btn:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
+
 /* ---- the quick inline "sure?" (destructive buttons) ---- */
 .sure-ask { display: inline-flex; align-items: center; gap: .45rem; white-space: nowrap; font-size: .8rem; font-weight: 700; color: var(--muted); }
 .sure-ask b { cursor: pointer; padding: .15rem .7rem; border: 1px solid var(--line); border-radius: 999px; font-weight: 700; font-size: .78rem; color: var(--muted); }

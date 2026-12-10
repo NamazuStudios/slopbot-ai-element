@@ -69,6 +69,10 @@
           <h1>${esc(card.title || card.name)}</h1>
           <div class="by">by ${esc(card.author || 'anonymous')} · from ${esc(owner)}${card.buildSeconds ? ` · built in ${card.buildSeconds}s` : ''}</div>
           <div class="rating">★ <b>${card.rating ?? 0}</b> plays${card.momentum7d ? ` · ${card.momentum7d} this week` : ''}</div>
+          <div class="reactions-row" data-reactions="${esc(card.name)}" data-role="row"
+               data-like="${card.reactions?.like ?? 0}" data-laugh="${card.reactions?.laugh ?? 0}"
+               data-love="${card.reactions?.love ?? 0}" data-mine="${esc(card.mineEmote ?? '')}"
+               aria-label="reactions — Like, Laugh or Love; one per person"></div>
           <div class="row" style="margin-top:.6rem">${card.nsfw ? '<span class="pill nsfw">nsfw</span>' : ''}${(card.tags || []).map((t) => `<span class="pill">${esc(t)}</span>`).join('')}</div>
           ${card.summary ? `<p class="muted">${esc(card.summary)}</p>` : ''}
           <div class="stage" data-stage>
@@ -87,6 +91,9 @@
           </div>
         </div>`;
       content.querySelector('[data-login]')?.addEventListener('click', login);
+      // The reaction row (the slop-reactions design): anonymous sees the
+      // tally, clicking starts the Twitch login — the bookmark pattern.
+      SLOP.reactions.bind(content, { onAnonymous: login });
       content.querySelector('[data-bookmark]')?.addEventListener('click', async (e) => {
         try { await SLOP.api(`/slop/api/slop/bindings/${encodeURIComponent(card.name)}`, { method: 'PUT', body: { bookmarked: !card.bookmarked } }); location.reload(); }
         catch (err) { SLOP.toast('Could not save: ' + err.message, true); }

@@ -971,13 +971,17 @@ aside.collapsed .drawer-queues {
       qualifiedPlays7d: e.qualifiedPlays7d ?? 0,
       assignmentCount: e.assignmentCount ?? 0,
       visibility: e.visibility || 'PRIVATE',
+      // The slop-reactions design (GREENLIT 2026-12-10): the shared tally off
+      // the record's cache, and the viewer's own emote off the snapshot copy.
+      reactions: { like: e.reactionLike ?? 0, laugh: e.reactionLaugh ?? 0, love: e.reactionLove ?? 0 },
+      mineEmote: e.mineEmote ?? null,
     }));
   }
 
   function currentSlops() { return liveEntries() || PLACEHOLDER_SLOPS; }
 
   const PUBLIC_SORTS = {
-    popular7: 'Popular', popular30: '30 days', allTime: 'All time', new: 'New', az: 'A-Z',
+    popular7: 'Popular', popular30: '30 days', allTime: 'All time', new: 'New', az: 'A-Z', liked: 'Liked',
   };
   const MINE_SORTS = { oldest: 'Oldest', newest: 'Newest', az: 'A-Z' };
   const galleryState = { tab: 'mine', scope: 'all', sort: 'popular7', items: [], total: 0 };
@@ -1038,7 +1042,7 @@ aside.collapsed .drawer-queues {
       el.dataset.publicCard = c.name;
       el.innerHTML = `<div class="slop-inner"><h4>${escapeHtml(c.title || c.name)}</h4>
         <div class="by" title="rating = qualified plays; the week count is the gallery's default sort">by ${escapeHtml(c.author || 'anonymous')} · from ${escapeHtml(owner)}<br>★ ${c.rating ?? 0} plays${c.momentum7d ? ` · ${c.momentum7d} this week` : ''}${c.buildSeconds ? ` · built in ${c.buildSeconds}s` : ''}</div>
-        <div class="row" style="margin-top:.3rem">${c.visibility === 'UNLISTED' ? '<span class="pill pending">unlisted</span>' : ''}${c.nsfw ? '<span class="pill rejected">nsfw</span>' : ''}${c.bound ? '<span class="pill ready" title="you hold a trigger assignment — it plays on your stream through its triggers">on my stream</span>' : ''}${c.bookmarked ? '<span class="pill">bookmarked</span>' : ''}</div>
+        <div class="row" style="margin-top:.3rem">${c.visibility === 'UNLISTED' ? '<span class="pill pending">unlisted</span>' : ''}${c.nsfw ? '<span class="pill rejected">nsfw</span>' : ''}${c.bound ? '<span class="pill ready" title="you hold a trigger assignment — it plays on your stream through its triggers">on my stream</span>' : ''}${c.bookmarked ? '<span class="pill">bookmarked</span>' : ''}${SLOP.reactions.html(c.name, 'pill', c.reactions, c.mineEmote)}</div>
         ${tags ? `<div class="row" style="margin-top:.3rem; gap:.3rem">${tags}</div>` : ''}
         <div class="row" style="margin-top:.5rem">
           <button class="btn ghost" style="padding:.3rem .7rem" data-public-preview="${escapeHtml(c.name)}" title="open the share page with a playable preview">▶ preview</button>
@@ -1048,6 +1052,8 @@ aside.collapsed .drawer-queues {
         ${blurred ? `<div class="glass" data-title="${escapeHtml(c.name)}"><span class="tag">🔒 NSFW</span><em>click to reveal</em></div>` : ''}`;
       grid.appendChild(el);
     }
+    // The reaction pills on the public cards — one binder for the grid.
+    SLOP.reactions.bind(grid);
     for (const b of grid.querySelectorAll('[data-public-preview]')) {
       b.addEventListener('click', () => window.open((galleryState.items.find((c) => c.name === b.dataset.publicPreview)?.shareUrl) || `/share.html?s=${encodeURIComponent(b.dataset.publicPreview)}`, '_blank'));
     }
@@ -1191,6 +1197,7 @@ aside.collapsed .drawer-queues {
       const usage = s.assignmentCount ? ` · used on ${s.assignmentCount} channel${s.assignmentCount === 1 ? '' : 's'}` : '';
       el.innerHTML = `<div class="slop-inner"><h4>${s.title}</h4><div class="by" title="qualified plays — chat users other than you, on stream, actually presented">by ${s.by} · ${s.qualifiedPlays} plays${s.qualifiedPlays7d ? ` (+${s.qualifiedPlays7d} this week)` : ''}${usage}${s.buildSeconds ? ` · built in ${s.buildSeconds}s` : ''} · cd ${s.cooldownSeconds}s</div>
         <div class="row"><span class="pill ${disabled ? 'disabled' : s.stateKind}${pillClickable ? ' clickable' : ''}"${pillClickable ? ` data-pill="${s.name}" title="open the preview pane"` : ''}>${disabled ? 'disabled' : s.state}</span>${vis}${s.nsfw ? '<span class="pill rejected">nsfw</span>' : ''}
+          ${SLOP.reactions.html(s.name, 'pill', s.reactions, s.mineEmote)}
           <span style="display:flex; gap:.4rem;">
             ${s.stateKind === 'ready' ? `<button class="btn ghost" style="padding:.3rem .6rem" data-play="${s.short}" title="play now">▶</button>` : ''}
             <button class="btn ghost" style="padding:.3rem .6rem" data-gear="${s.name}" title="Preview + triggers">⚙</button>
@@ -1200,6 +1207,9 @@ aside.collapsed .drawer-queues {
         ${blurred ? `<div class="glass" data-title="${s.name}"><span class="tag">🔒 NSFW</span><em>click to reveal</em></div>` : ''}`;
       grid.appendChild(el);
     }
+    // The reaction pills (outside the glass — the metadata row, never the
+    // media): one binder for the whole grid.
+    SLOP.reactions.bind(grid);
   }
 
   async function loadSnapshot() {
