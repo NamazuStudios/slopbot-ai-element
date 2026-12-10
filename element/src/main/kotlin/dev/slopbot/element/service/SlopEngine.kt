@@ -1668,6 +1668,46 @@ class SlopEngine @Inject constructor(
         return mapOf("ok" to removed)
     }
 
+    // --- admin authority (pass 5) — SUPERUSER is comprehensive --------------------------
+    //
+    // The designer's ruling (2026-12-10): an admin can do anything an admin
+    // needs on any slop — set its state, publish or unpublish it, delete or
+    // restore it, archived/deleted records included. Every action is audited
+    // by the resource layer with the acting identity.
+
+    /**
+     * Admin delete: any slop, archived or not — the soft delete (hidden,
+     * retained, never erased), pulled from the public surface on the way out.
+     */
+    fun adminDelete(name: String): Map<String, Any?> {
+        val doc = slopDao.findByName(name) ?: return mapOf("ok" to false, "error" to "no such slop")
+        pullFromPublic(name, "admin delete")
+        registered.remove(name)
+        sourceCache.remove(name)
+        cooldowns.remove(name)
+        slopDao.update(name, SlopPatch(hidden = true))
+        events.broadcast("registry", mapOf("registered" to registered.values.toList()))
+        return mapOf("ok" to true, "name" to name, "hidden" to true)
+    }
+
+    /**
+     * Admin restore: an archived/deleted slop comes back — unhidden, PRIVATE
+     * (never silently re-published), re-registered. Its bindings and bookmarks
+     * were cleared by the owner-unpublish path; a restore is a clean slate.
+     */
+    fun adminRestore(name: String): Map<String, Any?> {
+        val doc = slopDao.findByName(name) ?: return mapOf("ok" to false, "error" to "no such slop")
+        slopDao.update(name, SlopPatch(hidden = false, visibility = Slop.VISIBILITY_PRIVATE))
+        slopDao.setShareToken(name, null)
+        val fresh = slopDao.findByName(name) ?: return mapOf("ok" to false, "error" to "no such slop")
+        if (!doc.hidden) {
+            // Already visible — restoring is idempotent; just normalize the state.
+        }
+        register(fresh)
+        events.broadcast("registry", mapOf("registered" to registered.values.toList()))
+        return mapOf("ok" to true, "name" to name, "visibility" to Slop.VISIBILITY_PRIVATE)
+    }
+
     /** The owner-facing usage count: channels whose binding can actually fire. */
     private fun refreshAssignmentCount(name: String) {
         val doc = slopDao.findByName(name) ?: return

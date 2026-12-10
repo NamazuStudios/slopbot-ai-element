@@ -82,6 +82,7 @@
             ` : `
               <button class="btn primary" data-login>Log in with Twitch to use this on your stream</button>
             `}
+            ${ME ? '<button class="btn" data-report title="report this slop to the moderators">⚑ Report</button>' : ''}
             <span class="muted">It plays on your stream only through the triggers you assign — it stays ${esc(owner)}'s slop.</span>
           </div>
         </div>`;
@@ -89,6 +90,11 @@
       content.querySelector('[data-bookmark]')?.addEventListener('click', async (e) => {
         try { await SLOP.api(`/slop/api/slop/bindings/${encodeURIComponent(card.name)}`, { method: 'PUT', body: { bookmarked: !card.bookmarked } }); location.reload(); }
         catch (err) { SLOP.toast('Could not save: ' + err.message, true); }
+      });
+      content.querySelector('[data-report]')?.addEventListener('click', async (e) => {
+        if (e.target.dataset.armed !== '1') { e.target.dataset.armed = '1'; e.target.textContent = 'sure?'; setTimeout(() => { e.target.dataset.armed = ''; e.target.textContent = '⚑ Report'; }, 2000); return; }
+        try { await SLOP.api(`/slop/api/slop/report/${encodeURIComponent(card.name)}`, { body: { reason: 'share-page report' } }); SLOP.toast('Reported — a moderator will review it.'); }
+        catch (err) { SLOP.toast('Report failed: ' + err.message, true); }
       });
       const stage = content.querySelector('[data-stage]');
       stage.querySelector('[data-play]').addEventListener('click', async () => {

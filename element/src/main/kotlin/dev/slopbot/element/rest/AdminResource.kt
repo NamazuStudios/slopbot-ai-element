@@ -147,6 +147,51 @@ class AdminResource {
     fun remove(@PathParam("name") name: String, @HeaderParam(SlopAuth.ACTING_IDENTITY_HEADER) actingAs: String?): Response =
         moderationAction(name, "remove", actingAs) { engine.deleteSlop(it) }
 
+    /** Admin delete — ANY slop, archived/deleted included (the comprehensive
+     *  SUPERUSER ruling). The soft delete: hidden, retained, never erased. */
+    @POST
+    @Path("/{name}/delete")
+    fun adminDelete(@PathParam("name") name: String, @HeaderParam(SlopAuth.ACTING_IDENTITY_HEADER) actingAs: String?): Response {
+        val user = auth.requireSuperuser()
+        val result = engine.adminDelete(name)
+        if (result["ok"] != true) return Response.status(404).entity(result).build()
+        audit(
+            actor = user.name,
+            actingAs = actingAs?.trim()?.lowercase() ?: engine.registryEntry(name)?.streamer?.login?.lowercase(),
+            action = "admin-delete",
+            target = name,
+            payload = null,
+        )
+        return Response.ok(result).build()
+    }
+
+    /** Admin restore — an archived/deleted slop comes back PRIVATE. */
+    @POST
+    @Path("/{name}/restore")
+    fun adminRestore(@PathParam("name") name: String, @HeaderParam(SlopAuth.ACTING_IDENTITY_HEADER) actingAs: String?): Response {
+        val user = auth.requireSuperuser()
+        val result = engine.adminRestore(name)
+        if (result["ok"] != true) return Response.status(404).entity(result).build()
+        audit(
+            actor = user.name,
+            actingAs = actingAs?.trim()?.lowercase(),
+            action = "admin-restore",
+            target = name,
+            payload = null,
+        )
+        return Response.ok(result).build()
+    }
+
+    /** The report queue: every share-page report, newest first — the superuser
+     *  works them with the existing verdict actions (a verdict auto-unpublishes). */
+    @GET
+    @Path("/reports")
+    fun reports(@HeaderParam(SlopAuth.ACTING_IDENTITY_HEADER) actingAs: String?): Response {
+        auth.requireSuperuser()
+        val rows = auditDao.list().filter { it.action == "report" }.take(100)
+        return Response.ok(rows).build()
+    }
+
     /** The admin visibility lever (the public-slops design): a SUPERUSER sets
      *  ANY slop's visibility to any state — the platform's moderation pull and
      *  restore path alike. Audited with the acting identity. */

@@ -689,6 +689,26 @@ class SlopResource {
     }
 
 
+    /** Report a public slop from its share page — files into the superuser
+     *  queue (an audit row); the queue's verdict actions apply from there. */
+    @POST
+    @Path("/report/{name}")
+    @Consumes(MediaType.APPLICATION_JSON)
+    fun report(@PathParam("name") name: String, body: Map<String, Any?>?, @Context request: jakarta.servlet.http.HttpServletRequest): Response {
+        val user = auth.requireAuthenticated(request)
+        if (engine.registryEntry(name) == null && engine.publicCard(name) == null) {
+            return Response.status(404).entity(mapOf("error" to "no such slop")).build()
+        }
+        auditor.record(
+            actor = user.name,
+            actingAs = null,
+            action = "report",
+            target = name,
+            payload = mapOf("reason" to body?.get("reason")?.toString(), "via" to "share-page"),
+        )
+        return Response.ok(mapOf("ok" to true)).build()
+    }
+
     // --- trigger assignments (pass 3) — using a public slop on this channel ----------
 
     /** My bindings and bookmarks, each with the slop's card data. */
