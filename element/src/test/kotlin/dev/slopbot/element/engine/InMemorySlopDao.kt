@@ -75,6 +75,7 @@ class InMemorySlopDao : SlopDao {
         patch.visibility?.let { slop.visibility = it; touched = true }
         patch.publishedAt?.let { slop.publishedAt = it; touched = true }
         patch.shareToken?.let { slop.shareToken = it; touched = true }
+        patch.assignmentCount?.let { slop.assignmentCount = it; touched = true }
         return if (touched) slop else null
     }
 
@@ -140,6 +141,24 @@ class InMemorySlopDao : SlopDao {
         bindings.removeAll(doomed.toSet())
         return doomed.size
     }
+
+    override fun listBindings(channel: String): List<dev.slopbot.element.model.SlopBinding> =
+        bindings.filter { it.channel == channel }.sortedBy { it.slopName }
+
+    override fun findBinding(channel: String, slopName: String): dev.slopbot.element.model.SlopBinding? =
+        bindings.firstOrNull { it.channel == channel && it.slopName == slopName }
+
+    override fun putBinding(binding: dev.slopbot.element.model.SlopBinding): dev.slopbot.element.model.SlopBinding {
+        bindings.removeAll { it.channel == binding.channel && it.slopName == binding.slopName }
+        bindings.add(binding)
+        return binding
+    }
+
+    override fun deleteBinding(channel: String, slopName: String): Boolean =
+        bindings.removeIf { it.channel == channel && it.slopName == slopName }
+
+    override fun activeAssignments(slopId: String): List<dev.slopbot.element.model.SlopBinding> =
+        bindings.filter { it.slopId == slopId && it.enabled && it.triggers.isNotEmpty() }
 
     override fun setTriggerKey(name: String, key: String?): Boolean {
         val slop = slops[name] ?: return false

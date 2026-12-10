@@ -112,6 +112,7 @@ class StandardSlopDao @Inject constructor(
         patch.visibility?.let { slop.visibility = it; touched = true }
         patch.publishedAt?.let { slop.publishedAt = it; touched = true }
         patch.shareToken?.let { slop.shareToken = it; touched = true }
+        patch.assignmentCount?.let { slop.assignmentCount = it; touched = true }
         if (!touched) return null
         datastore.save(slop)
         return slop
@@ -213,6 +214,39 @@ class StandardSlopDao @Inject constructor(
         bindings.forEach { datastore.delete(it) }
         return bindings.size
     }
+
+    private fun bindingKey(channel: String, slopName: String) =
+        Filters.and(Filters.eq("channel", channel), Filters.eq("slopName", slopName))
+
+    override fun listBindings(channel: String): List<dev.slopbot.element.model.SlopBinding> =
+        datastore.find(dev.slopbot.element.model.SlopBinding::class.java)
+            .filter(Filters.eq("channel", channel))
+            .iterator()
+            .toList()
+            .sortedBy { it.slopName }
+
+    override fun findBinding(channel: String, slopName: String): dev.slopbot.element.model.SlopBinding? =
+        datastore.find(dev.slopbot.element.model.SlopBinding::class.java)
+            .filter(bindingKey(channel, slopName))
+            .firstOrNull()
+
+    override fun putBinding(binding: dev.slopbot.element.model.SlopBinding): dev.slopbot.element.model.SlopBinding {
+        datastore.save(binding)
+        return binding
+    }
+
+    override fun deleteBinding(channel: String, slopName: String): Boolean {
+        val existing = findBinding(channel, slopName) ?: return false
+        datastore.delete(existing)
+        return true
+    }
+
+    override fun activeAssignments(slopId: String): List<dev.slopbot.element.model.SlopBinding> =
+        datastore.find(dev.slopbot.element.model.SlopBinding::class.java)
+            .filter(Filters.eq("slopId", slopId), Filters.eq("enabled", true))
+            .iterator()
+            .toList()
+            .filter { it.triggers.isNotEmpty() }
 
     override fun setTriggerKey(name: String, key: String?): Boolean {
         val slop = findByName(name) ?: return false

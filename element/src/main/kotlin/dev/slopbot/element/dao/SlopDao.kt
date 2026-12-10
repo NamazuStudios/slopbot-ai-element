@@ -35,6 +35,8 @@ data class SlopPatch(
     val visibility: String? = null,
     val publishedAt: Long? = null,
     val shareToken: String? = null,
+    /** The owner-facing usage count — maintained by the binding lifecycle. */
+    val assignmentCount: Int? = null,
 )
 
 /**
@@ -115,6 +117,19 @@ interface SlopDao {
      *  unpublish (the designer's ruling: clearing them; a platform verdict
      *  leaves bindings in place, inert). Returns the number removed. */
     fun deleteBindingsForSlop(slopId: String): Int
+
+    /** A channel's trigger assignments and bookmarks (pass 3). */
+    fun listBindings(channel: String): List<dev.slopbot.element.model.SlopBinding>
+
+    /** The one binding of (channel, slop) — there is never a second. */
+    fun findBinding(channel: String, slopName: String): dev.slopbot.element.model.SlopBinding?
+
+    fun putBinding(binding: dev.slopbot.element.model.SlopBinding): dev.slopbot.element.model.SlopBinding
+
+    fun deleteBinding(channel: String, slopName: String): Boolean
+
+    /** Bindings on a slop that can actually fire (enabled, with triggers). */
+    fun activeAssignments(slopId: String): List<dev.slopbot.element.model.SlopBinding>
 
     /**
      * Deletes the record, its source bytes, and its own (non-shared) assets.

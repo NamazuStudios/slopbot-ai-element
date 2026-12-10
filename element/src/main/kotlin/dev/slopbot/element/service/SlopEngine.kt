@@ -119,6 +119,8 @@ data class CurrentPlay(
     var creditFinalized: Boolean = false,
     /** Whether the finalized decision credited (carried across a pause/resume). */
     var credited: Boolean = false,
+    /** The play rode a public-slop trigger assignment (the using channel's binding). */
+    var viaBinding: Boolean = false,
 )
 
 /** The generation slot — one build at a time. `lastActivity` rides the
@@ -238,6 +240,9 @@ class SlopEngine @Inject constructor(
     private val seq = AtomicLong(0)
 
     val cooldowns = CooldownRegistry(this::now)
+    /** Cooldowns of trigger ASSIGNMENTS — keyed `channel/slop`, isolated per
+     *  channel so one channel's plays never cool the slop elsewhere. */
+    val bindingCooldowns = CooldownRegistry(this::now)
     val seenUsers = FirstEverTracker()
     val floodCap = FloodCap(this::now)
 
@@ -384,9 +389,14 @@ class SlopEngine @Inject constructor(
         if (event.synthetic.not() && (event.type == "follow" || event.type == "chat")) {
             if (!event.first && seenUsers.markSeen(event.type, event.userId)) event.first = true
         }
-        val candidates = mutableListOf<Pair<RegistryEntry, Trigger>>()
+        class Candidate(val entry: RegistryEntry, val trigger: Trigger, val binding: dev.slopbot.element.model.SlopBinding?)
+        val candidates = mutableListOf<Candidate>()
+        // The playing channel scopes everything: its OWN slops fire from their
+        // record triggers, other channels' public slops only from bindings.
+        val channel = playingChannel()
         for (entry in registered.values) {
             if (!eligibleForTrigger(entry)) continue
+            if (channel != null && !entry.streamer?.login.equals(channel, ignoreCase = true)) continue
             // A cooled-down slop is invisible to triggers — unless the matched
             // trigger explicitly bypasses the cooldown (#5).
             val cooled = cooldowns.onCooldown(entry.name)
@@ -396,23 +406,61 @@ class SlopEngine @Inject constructor(
                 if (cooled && !trigger.bypassCooldown) return@find false
                 true
             }
-            if (matched != null) candidates.add(entry to matched)
+            if (matched != null) candidates.add(Candidate(entry, matched, null))
+        }
+        // The playing channel's trigger ASSIGNMENTS on public slops — the only
+        // way a public slop plays here (no manual play, no !slop hit, no copy).
+        if (channel != null) {
+            for (binding in slopDao.listBindings(channel)) {
+                if (!binding.enabled || binding.triggers.isEmpty()) continue
+                val entry = registered[binding.slopName] ?: continue
+                if (entry.visibility == Slop.VISIBILITY_PRIVATE || !eligibleForTrigger(entry)) continue
+                val key = bindingKey(channel, binding.slopName)
+                bindingCooldowns.setDuration(key, binding.cooldownSeconds)
+                val cooled = bindingCooldowns.onCooldown(key)
+                val matched = binding.triggers.find { trigger ->
+                    if (!TriggerEngine.triggerAllowed(trigger, config.allowedTriggers())) return@find false
+                    if (!TriggerEngine.triggerMatches(trigger, event)) return@find false
+                    if (cooled && !trigger.bypassCooldown) return@find false
+                    true
+                }
+                if (matched != null) candidates.add(Candidate(entry, matched, binding))
+            }
         }
         if (candidates.isEmpty()) return false
         if (!floodCap.take(config.triggerDispatchesPerMinute(), this::noteBroadcast)) return false
         val pick = candidates[random.nextInt(candidates.size)]
         val via = "trigger: ${event.type}"
-        val played = if (pick.second.dispatch == "immediate") {
-            playImmediate(pick.first.name, via, event)
+        val played = if (pick.trigger.dispatch == "immediate") {
+            playImmediate(pick.entry.name, via, event, viaBinding = pick.binding != null)
         } else {
-            play(pick.first.name, via, chained = false, redeem = null, triggerEvent = event)
+            play(pick.entry.name, via, chained = false, redeem = null, triggerEvent = event, viaBinding = pick.binding != null)
         }
         if (played) {
             // The play arms the cooldown window (unless this trigger bypasses it).
-            if (!pick.second.bypassCooldown) cooldowns.arm(pick.first.name)
+            if (!pick.trigger.bypassCooldown) {
+                if (pick.binding != null) {
+                    channel?.let { bindingCooldowns.arm(bindingKey(it, pick.entry.name)) }
+                } else {
+                    cooldowns.arm(pick.entry.name)
+                }
+            }
             broadcastCooldowns()
         }
         return played
+    }
+
+    private fun bindingKey(channel: String, slopName: String) = "$channel/$slopName"
+
+    /**
+     * The channel this engine is playing — the configured `channel`, else the
+     * one tenant among the registered slops. Trigger assignments are scoped to
+     * it: a binding belongs to the channel that saved it.
+     */
+    fun playingChannel(): String? {
+        val configured = config.snapshot()["channel"]?.toString()?.trim().orEmpty()
+        if (configured.isNotEmpty()) return configured
+        return registered.values.mapNotNull { it.streamer?.login }.distinct().singleOrNull()
     }
 
     private fun noteBroadcast(text: String) {
@@ -423,8 +471,12 @@ class SlopEngine @Inject constructor(
      * Immediate dispatch (issue #4): the triggered slop takes the stage NOW —
      * the current one stops and goes back to the FRONT of the queue.
      */
-    fun playImmediate(name: String, via: String, triggerEvent: SlopTriggerEvent?): Boolean {
+    fun playImmediate(name: String, via: String, triggerEvent: SlopTriggerEvent?, viaBinding: Boolean = false): Boolean {
         val entry = registered[name] ?: return false
+        if (!viaBinding && !manualPlayAllowed(name)) {
+            events.broadcast("note", mapOf("text" to "${entry.title} plays here only through its triggers"))
+            return false
+        }
         if (entry.suspended) {
             events.broadcast("note", mapOf("text" to "${entry.title} is suspended by the streamer"))
             return false
@@ -477,6 +529,7 @@ class SlopEngine @Inject constructor(
                     triggerEvent = triggerEvent,
                     firstPlay = firstCountedImmediate,
                     creditEvent = triggerEvent,
+                    viaBinding = viaBinding,
                 ),
             )
             events.broadcast(
@@ -486,7 +539,7 @@ class SlopEngine @Inject constructor(
             events.broadcast("note", mapOf("text" to "${entry.title} queued — playback is paused"))
             return true
         }
-        startPlay(entry, via, chained = false, redeem = null, triggerEvent = triggerEvent, firstPlay = firstCountedImmediate)
+        startPlay(entry, via, chained = false, redeem = null, triggerEvent = triggerEvent, firstPlay = firstCountedImmediate, viaBinding = viaBinding)
         return true
     }
 
@@ -515,10 +568,17 @@ class SlopEngine @Inject constructor(
         chained: Boolean,
         redeem: QueueItem?,
         triggerEvent: SlopTriggerEvent?,
+        viaBinding: Boolean = false,
     ): Boolean {
         val entry = registered[name]
         if (entry == null) {
             events.broadcast("note", mapOf("text" to "no slop named $name"))
+            return false
+        }
+        // The trigger-only gate: a public slop assigned to this channel plays
+        // ONLY through its binding triggers — never from the deck or `!slop`.
+        if (!viaBinding && !manualPlayAllowed(name)) {
+            events.broadcast("note", mapOf("text" to "${entry.title} plays here only through its triggers"))
             return false
         }
         // The play-count ruling (the 2026-12-09): a play COUNTS only when
@@ -587,6 +647,7 @@ class SlopEngine @Inject constructor(
                     triggerEvent = triggerEvent,
                     firstPlay = firstCountedPlay,
                     creditEvent = triggerEvent ?: inheritedCredit,
+                    viaBinding = viaBinding,
                 ),
             )
             if (paused) {
@@ -601,7 +662,7 @@ class SlopEngine @Inject constructor(
             }
             return true
         }
-        startPlay(entry, via, chained, redeem, triggerEvent, firstCountedPlay, creditEvent = triggerEvent ?: inheritedCredit)
+        startPlay(entry, via, chained, redeem, triggerEvent, firstCountedPlay, creditEvent = triggerEvent ?: inheritedCredit, viaBinding = viaBinding)
         return true
     }
 
@@ -707,7 +768,7 @@ class SlopEngine @Inject constructor(
             events.broadcast("note", mapOf("text" to "slop playback resumed"))
             val resumeEntry = resume?.let { registered[it.name] }
             if (resumeEntry != null) {
-                startPlay(resumeEntry, "resume", chained = false, redeem = null, triggerEvent = null, creditEvent = resume?.creditEvent)
+                startPlay(resumeEntry, "resume", chained = false, redeem = null, triggerEvent = null, creditEvent = resume?.creditEvent, viaBinding = resume?.viaBinding == true)
                 currentPlay?.let {
                     it.creditFinalized = resume?.creditFinalized == true
                     it.credited = resume?.credited == true
@@ -775,7 +836,7 @@ class SlopEngine @Inject constructor(
             val next = playQueue.removeFirst()
             val entry = registered[next.name] ?: continue
             if (entry.suspended) continue
-            startPlay(entry, next.via, next.chained, next.redeem, next.triggerEvent, next.firstPlay, creditEvent = next.creditEvent)
+            startPlay(entry, next.via, next.chained, next.redeem, next.triggerEvent, next.firstPlay, creditEvent = next.creditEvent, viaBinding = next.viaBinding)
             currentPlay?.let {
                 it.creditFinalized = next.creditFinalized
                 it.credited = next.credited
@@ -786,7 +847,7 @@ class SlopEngine @Inject constructor(
         return false
     }
 
-    fun startPlay(entry: RegistryEntry, via: String, chained: Boolean, redeem: QueueItem?, triggerEvent: SlopTriggerEvent?, firstPlay: Boolean = false, creditEvent: SlopTriggerEvent? = triggerEvent) {
+    fun startPlay(entry: RegistryEntry, via: String, chained: Boolean, redeem: QueueItem?, triggerEvent: SlopTriggerEvent?, firstPlay: Boolean = false, creditEvent: SlopTriggerEvent? = triggerEvent, viaBinding: Boolean = false) {
         currentPlay = CurrentPlay(
             playId = newPlayId(),
             name = entry.name,
@@ -799,6 +860,7 @@ class SlopEngine @Inject constructor(
             triggerEvent = triggerEvent,
             firstPlay = firstPlay,
             creditEvent = creditEvent,
+            viaBinding = viaBinding,
         )
         if (redeem != null) {
             // A built slop taking the stage is the moment it "airs".
@@ -834,7 +896,9 @@ class SlopEngine @Inject constructor(
         play.creditFinalized = true
         val entry = registered[play.name] ?: return
         val at = now()
-        val channel = entry.streamer?.login
+        // A bound public slop plays on the USING channel — that streamer is the
+        // one excluded as actor, and that channel is recorded on the credit.
+        val channel = if (play.viaBinding) (playingChannel() ?: entry.streamer?.login) else entry.streamer?.login
         val actor = play.creditEvent?.login
         val deduped = if (channel != null && actor != null && actor.isNotBlank()) {
             slopDao.hasQualifiedPlay(play.name, channel, actor, at - QualifiedPlays.DEFAULT_WINDOW_MS)
@@ -856,7 +920,7 @@ class SlopEngine @Inject constructor(
                 this.actorLogin = actor
                 triggerType = play.creditEvent?.type ?: play.via
                 this.via = play.via
-                viaBinding = false
+                this.viaBinding = play.viaBinding
                 timestamp = at
                 qualified = decision.qualified
                 reason = decision.reason
@@ -1415,7 +1479,9 @@ class SlopEngine @Inject constructor(
     /** The card shape shared by the gallery, the share page, and the public
      *  card route — public fields only: never the source, never a share token,
      *  never a trigger key. */
-    private fun publicCard(doc: Slop): Map<String, Any?> = mapOf(
+    private fun publicCard(doc: Slop, channel: String? = null): Map<String, Any?> {
+        val binding = channel?.let { slopDao.findBinding(it, doc.name) }
+        return mapOf(
         "name" to doc.name,
         "title" to doc.displayName,
         "author" to (doc.metadata.author ?: doc.creator?.login ?: "anonymous"),
@@ -1433,10 +1499,11 @@ class SlopEngine @Inject constructor(
         "controls" to doc.metadata.controls,
         "buildSeconds" to doc.buildMetrics?.totalSeconds,
         "previewUrl" to "/slop/api/slop/bundle/${doc.name}",
-        // Pass 3 fills these per requester from the trigger assignments.
-        "bound" to false,
-        "bookmarked" to false,
+        // Per-requester, from this channel's trigger assignment.
+        "bound" to (binding?.enabled == true && binding.triggers.isNotEmpty()),
+        "bookmarked" to (binding?.bookmarked == true),
     )
+    }
 
     /**
      * The open public gallery — every PUBLIC slop, filtered and ranked. The
@@ -1452,6 +1519,7 @@ class SlopEngine @Inject constructor(
         scope: String? = null,
         cursor: Int = 0,
         limit: Int = 24,
+        channel: String? = null,
     ): Map<String, Any?> {
         var docs = slopDao.listPublic().asSequence()
         val query = q?.trim()?.lowercase().orEmpty()
@@ -1469,9 +1537,18 @@ class SlopEngine @Inject constructor(
             docs = docs.filter { it.metadata.moderationLevel.equals(moderationLevel.trim(), ignoreCase = true) }
         }
         if (!nsfw) docs = docs.filter { !it.nsfw }
-        // `available` / `bookmarked` read the requester's trigger assignments —
-        // pass 3 populates them; until then those scopes degrade to empty.
-        val scoped = if (scope == "available" || scope == "bookmarked") emptySequence() else docs
+        // `available` = this channel has a firing trigger assignment;
+        // `bookmarked` = this channel saved it. Anonymous → empty.
+        val scoped = when (scope) {
+            "available", "bookmarked" -> {
+                val ch = channel ?: return mapOf("items" to emptyList<Any>(), "sort" to (sort ?: "popular7"), "total" to 0, "nextCursor" to null)
+                val wanted = slopDao.listBindings(ch)
+                    .filter { b -> if (scope == "available") b.enabled && b.triggers.isNotEmpty() else b.bookmarked }
+                    .map { it.slopName }.toSet()
+                docs.filter { it.name in wanted }
+            }
+            else -> docs
+        }
         val sorted: List<Slop> = when (sort) {
             "popular30" -> scoped.sortedWith(compareByDescending<Slop> { it.qualifiedPlays30d }.thenByDescending { it.publishedAt ?: 0L }.thenBy { it.name }).toList()
             "allTime" -> scoped.sortedWith(compareByDescending<Slop> { it.qualifiedPlays }.thenByDescending { it.publishedAt ?: 0L }.thenBy { it.name }).toList()
@@ -1482,11 +1559,115 @@ class SlopEngine @Inject constructor(
         val page = sorted.drop(cursor).take(limit.coerceIn(1, 100))
         val next = cursor + page.size
         return mapOf(
-            "items" to page.map { publicCard(it) },
+            "items" to page.map { publicCard(it, channel) },
             "sort" to (sort ?: "popular7"),
             "total" to sorted.size,
             "nextCursor" to if (next < sorted.size) next else null,
         )
+    }
+
+    // --- trigger assignments — using a public slop (pass 3) ----------------------------
+    //
+    // There is no import. A public slop plays on another channel ONLY through
+    // the triggers that channel saved on a binding: no copy, no alias, no
+    // manual play, no `!slop` hit. One binding per (channel, slop) — no variants.
+
+    /**
+     * The trigger-only gate. A slop owned by another channel can play here only
+     * through its binding triggers; the owner's own slops play as always. (When
+     * the engine cannot tell its channel — more than one tenant registered and
+     * no configured channel — the legacy behavior stands.)
+     */
+    fun manualPlayAllowed(name: String): Boolean {
+        val entry = registered[name] ?: return false
+        val channel = playingChannel() ?: return true
+        return entry.streamer?.login.equals(channel, ignoreCase = true)
+    }
+
+    /** The names `!slop` and the deck may resolve — bound public slops are excluded. */
+    fun searchableNames(): Set<String> = registered.keys.filter { manualPlayAllowed(it) }.toSet()
+
+    /** A channel's bindings, each with the slop's card data. */
+    fun bindings(channel: String): List<Map<String, Any?>> =
+        slopDao.listBindings(channel).map { binding ->
+            val card = slopDao.findByName(binding.slopName)?.let { publicCard(it, channel) } ?: emptyMap()
+            card + mapOf(
+                "binding" to mapOf(
+                    "enabled" to binding.enabled,
+                    "bookmarked" to binding.bookmarked,
+                    "cooldownSeconds" to binding.cooldownSeconds,
+                    "triggers" to binding.triggers,
+                    "updatedAt" to binding.updatedAt,
+                ),
+            )
+        }
+
+    /**
+     * Create or edit the channel's binding on a public slop. The triggers are
+     * the streamer's own (source `streamer` — authoritative), validated by the
+     * shared normalizer; the cooldown clamps to 0–86400. An own slop cannot be
+     * assigned (edit its own triggers instead); a private slop cannot.
+     */
+    fun upsertBinding(
+        channel: String,
+        name: String,
+        triggersRaw: List<*>?,
+        cooldownSeconds: Any?,
+        enabled: Any?,
+        bookmarked: Any?,
+    ): Map<String, Any?> {
+        val entry = registered[name]
+        val doc = slopDao.findByName(name)
+        if (entry == null || doc == null) return mapOf("ok" to false, "error" to "no such slop")
+        if (doc.visibility == Slop.VISIBILITY_PRIVATE) return mapOf("ok" to false, "error" to "this slop is not available")
+        if (doc.streamer?.login.equals(channel, ignoreCase = true)) {
+            return mapOf("ok" to false, "error" to "this is your own slop — edit its triggers instead")
+        }
+        val triggers = mutableListOf<Trigger>()
+        if (triggersRaw != null) {
+            for (i in triggersRaw.indices) {
+                val t = TriggerEngine.normalizeTrigger(triggersRaw[i], i, "streamer") ?: continue
+                triggers.add(t)
+            }
+        }
+        val existing = slopDao.findBinding(channel, name)
+        val binding = existing ?: dev.slopbot.element.model.SlopBinding().apply {
+            this.channel = channel
+            slopId = doc.id.toHexString()
+            slopName = name
+            createdAt = now()
+        }
+        if (triggersRaw != null) binding.triggers = triggers.take(TriggerEngine.MAX_TRIGGERS_PER_SLOP).toMutableList()
+        if (cooldownSeconds != null) binding.cooldownSeconds = TriggerEngine.numberOrZero(cooldownSeconds).toInt().coerceIn(0, 86400)
+        if (enabled != null) binding.enabled = TriggerEngine.truthy(enabled)
+        if (bookmarked != null) binding.bookmarked = TriggerEngine.truthy(bookmarked)
+        binding.updatedAt = now()
+        slopDao.putBinding(binding)
+        refreshAssignmentCount(name)
+        return mapOf("ok" to true, "binding" to mapOf(
+            "enabled" to binding.enabled,
+            "bookmarked" to binding.bookmarked,
+            "cooldownSeconds" to binding.cooldownSeconds,
+            "triggers" to binding.triggers,
+        ))
+    }
+
+    /** Remove the channel's binding — the slop stops playing here. */
+    fun removeBinding(channel: String, name: String): Map<String, Any?> {
+        val removed = slopDao.deleteBinding(channel, name)
+        if (removed) {
+            refreshAssignmentCount(name)
+            bindingCooldowns.remove(bindingKey(channel, name))
+        }
+        return mapOf("ok" to removed)
+    }
+
+    /** The owner-facing usage count: channels whose binding can actually fire. */
+    private fun refreshAssignmentCount(name: String) {
+        val doc = slopDao.findByName(name) ?: return
+        val count = slopDao.activeAssignments(doc.id.toHexString()).map { it.channel }.distinct().size
+        slopDao.update(name, SlopPatch(assignmentCount = count))
+        registered[name]?.assignmentCount = count
     }
 
     // --- snapshot ------------------------------------------------------------------

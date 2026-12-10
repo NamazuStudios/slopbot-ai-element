@@ -14,6 +14,7 @@ import jakarta.ws.rs.DELETE
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.OPTIONS
 import jakarta.ws.rs.POST
+import jakarta.ws.rs.PUT
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
@@ -203,7 +204,8 @@ class SlopResource {
     private fun matchSlopNames(asked: String): List<String> {
         val query = asked.lowercase().trim().replace(Regex("""\.js$"""), "")
         if (query.isEmpty()) return emptyList()
-        val names = engine.registryNames().sorted()
+        // Bound public slops play only through their triggers — never by search.
+        val names = engine.searchableNames().sorted()
         val exact = "$query.js"
         if (names.contains(exact)) return listOf(exact)
         val exactShort = names.filter { n ->
@@ -662,6 +664,7 @@ class SlopResource {
         @QueryParam("scope") scope: String?,
         @QueryParam("cursor") cursorRaw: String?,
         @QueryParam("limit") limitRaw: String?,
+        @Context request: jakarta.servlet.http.HttpServletRequest?,
     ): Response {
         val result = engine.publicGallery(
             sort = sort,
@@ -672,7 +675,56 @@ class SlopResource {
             scope = scope,
             cursor = cursorRaw?.toIntOrNull() ?: 0,
             limit = limitRaw?.toIntOrNull() ?: 24,
+            channel = auth.currentUser(request)?.name, // anonymous → the public scopes only
         )
+        return Response.ok(result).build()
+    }
+
+
+    // --- trigger assignments (pass 3) — using a public slop on this channel ----------
+
+    /** My bindings and bookmarks, each with the slop's card data. */
+    @GET
+    @Path("/bindings")
+    fun bindings(@Context request: jakarta.servlet.http.HttpServletRequest): Response {
+        val user = auth.requireAuthenticated(request)
+        return Response.ok(mapOf("bindings" to engine.bindings(user.name ?: ""))).build()
+    }
+
+    /** Create or edit my binding on a public slop — the only "import" there is. */
+    @PUT
+    @Path("/bindings/{name}")
+    @Consumes(MediaType.APPLICATION_JSON)
+    fun upsertBinding(
+        @PathParam("name") name: String,
+        body: Map<String, Any?>?,
+        @Context request: jakarta.servlet.http.HttpServletRequest,
+    ): Response {
+        val user = auth.requireAuthenticated(request)
+        val result = engine.upsertBinding(
+            channel = user.name ?: "",
+            name = name,
+            triggersRaw = body?.get("triggers") as? List<*>,
+            cooldownSeconds = body?.get("cooldownSeconds"),
+            enabled = body?.get("enabled"),
+            bookmarked = body?.get("bookmarked"),
+        )
+        if (result["ok"] != true) return Response.status(409).entity(result).build()
+        auditor.record(
+            actor = user.name, actingAs = null, action = "assign", target = name,
+            payload = mapOf("bookmarked" to result["binding"].let { (it as Map<*, *>)["bookmarked"] }),
+        )
+        return Response.ok(result).build()
+    }
+
+    /** Remove my binding — the slop stops playing on this channel. */
+    @DELETE
+    @Path("/bindings/{name}")
+    fun removeBinding(@PathParam("name") name: String, @Context request: jakarta.servlet.http.HttpServletRequest): Response {
+        val user = auth.requireAuthenticated(request)
+        val result = engine.removeBinding(user.name ?: "", name)
+        if (result["ok"] != true) return Response.status(404).entity(result).build()
+        auditor.record(actor = user.name, actingAs = null, action = "unassign", target = name, payload = null)
         return Response.ok(result).build()
     }
 
