@@ -794,20 +794,17 @@ class SlopResource {
 
     /** The engine's reaction error slug → the HTTP status. */
     private fun reactionStatus(result: Map<String, Any?>): Response = when (result["error"]) {
-        "unknown emote" -> Response.status(400).entity(result).build()
         "no such slop" -> Response.status(404).entity(result).build()
         "not reactable" -> Response.status(403).entity(result).build()
         "slow down" -> Response.status(429).entity(result).build()
         else -> Response.ok(result).build()
     }
 
-    /** Cast or switch my reaction — `{ "emote": "laugh" }`, case-insensitive. */
-    @PUT
+    /** Set my heart — one per user per slop; idempotent (no body). */
+    @POST
     @Path("/{name}/reaction")
-    @Consumes(MediaType.APPLICATION_JSON)
-    fun putReaction(
+    fun postReaction(
         @PathParam("name") name: String,
-        body: Map<String, Any?>?,
         @Context request: jakarta.servlet.http.HttpServletRequest,
     ): Response {
         val user = auth.requireAuthenticated(request)
@@ -816,7 +813,7 @@ class SlopResource {
             login = user.name,
             superuser = auth.isSuperuser(user),
         )
-        return reactionStatus(engine.react(name, actor, body?.get("emote")?.toString()))
+        return reactionStatus(engine.react(name, actor))
     }
 
     /** Clear my reaction — idempotent (already-clear answers 200). */

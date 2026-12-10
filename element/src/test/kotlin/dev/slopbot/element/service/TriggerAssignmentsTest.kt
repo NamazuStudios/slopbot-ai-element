@@ -68,11 +68,15 @@ class TriggerAssignmentsTest {
         val h = Harness()
         h.playing(using)
         val name = h.seed(owner)
-        // Private slops cannot be assigned.
+        // A hidden (soft-deleted) slop cannot be assigned.
+        h.dao.update(name, SlopPatch(hidden = true))
         assertEquals("this slop is not available", h.engine.upsertBinding(using, name, listOf(mapOf("type" to "chat", "patterns" to listOf("boom"))), null, null, null)["error"])
+        h.dao.update(name, SlopPatch(hidden = false))
         h.engine.setVisibility(name, Slop.VISIBILITY_PUBLIC)
-        // The owner cannot assign their own slop.
-        assertEquals("this is your own slop — edit its triggers instead", h.engine.upsertBinding(owner, name, null, null, null, true)["error"])
+        // The owner CAN now assign/bookmark their own slop (the unified-trigger
+        // ruling, 2026-12-10: the owner is a channel — the guard is retired).
+        val ownBm = h.engine.upsertBinding(owner, name, null, null, null, true)
+        assertEquals(true, ownBm["ok"])
         // A bookmark alone: saved, cannot play, not counted.
         val bookmark = h.engine.upsertBinding(using, name, null, null, null, true)
         assertEquals(true, bookmark["ok"])
@@ -166,7 +170,7 @@ class TriggerAssignmentsTest {
     }
 
     @Test
-    fun `a verdict leaves the binding inert and unpublish clears it`() {
+    fun `a verdict leaves the binding inert and unlisting preserves it`() {
         val h = Harness()
         h.playing(using)
         val name = h.seed(owner)
@@ -182,9 +186,10 @@ class TriggerAssignmentsTest {
         h.engine.register(h.dao.findByName(name)!!)
         h.engine.setVisibility(name, Slop.VISIBILITY_PUBLIC)
         assertTrue(h.engine.dispatchTrigger(h.boom("viewer1")))
-        // Unpublish clears.
-        h.engine.setVisibility(name, Slop.VISIBILITY_PRIVATE)
-        assertTrue(h.dao.listBindings(using).isEmpty())
+        // Unlisting PRESERVES (confirmed 2026-12-10): the permalink still
+        // resolves, only list membership changes — the binding stands.
+        h.engine.setVisibility(name, Slop.VISIBILITY_UNLISTED)
+        assertEquals(1, h.dao.listBindings(using).size)
     }
 
     @Test

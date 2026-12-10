@@ -980,11 +980,11 @@ aside.collapsed .drawer-queues {
       qualifiedPlays7d: e.qualifiedPlays7d ?? 0,
       qualifiedPlays30d: e.qualifiedPlays30d ?? 0,
       assignmentCount: e.assignmentCount ?? 0,
-      visibility: e.visibility || 'PRIVATE',
+      visibility: e.visibility || 'UNLISTED',
       // The slop-reactions design (GREENLIT 2026-12-10): the shared tally off
       // the record's cache, and the viewer's own emote off the snapshot copy.
-      reactions: { like: e.reactionLike ?? 0, laugh: e.reactionLaugh ?? 0, love: e.reactionLove ?? 0 },
-      mineEmote: e.mineEmote ?? null,
+      hearts: e.reactionCount ?? 0,
+      mine: e.mine ?? false,
       // The unified card (the designer's rulings, 2026-12-10): public cards
       // and My Slops are IDENTICAL — one anatomy, one set of settings; the
       // affordances differ by relationship, and OWNERSHIP gates the trash.
@@ -1070,8 +1070,8 @@ aside.collapsed .drawer-queues {
         qualifiedPlays30d: c.momentum30d ?? 0,
         assignmentCount: null,
         visibility: c.visibility || 'PUBLIC',
-        reactions: c.reactions ?? { like: 0, laugh: 0, love: 0 },
-        mineEmote: c.mineEmote ?? null,
+        hearts: (c.hearts?.count ?? c.hearts ?? 0),
+        mine: Boolean(c.mine),
         own: false,
         bookmarkable: true,          // public/unlisted and not the viewer's
         bookmarked: Boolean(c.bookmarked),
@@ -1109,10 +1109,7 @@ aside.collapsed .drawer-queues {
         popular7: (a, b) => (b.qualifiedPlays7d - a.qualifiedPlays7d) * (galleryState.dir === 'asc' ? -1 : 1),
         popular30: (a, b) => (b.qualifiedPlays30d - a.qualifiedPlays30d) * (galleryState.dir === 'asc' ? -1 : 1),
         views: (a, b) => (b.qualifiedPlays - a.qualifiedPlays) * (galleryState.dir === 'asc' ? -1 : 1),
-        liked: (a, b) => {
-          const t = (x) => (x.reactions.like + x.reactions.laugh + x.reactions.love);
-          return (t(b) - t(a)) * (galleryState.dir === 'asc' ? -1 : 1);
-        },
+        liked: (a, b) => (b.hearts - a.hearts) * (galleryState.dir === 'asc' ? -1 : 1),
         created: (a, b) => (a.created - b.created) * dirMul,
         title: (a, b) => a.title.localeCompare(b.title) * dirMul,
       }[galleryState.sort] || (() => 0);
@@ -1149,7 +1146,7 @@ aside.collapsed .drawer-queues {
       // The cards' last look (the designer's ruling, 2026-12-10: the corner
       // cluster was the wrong space) — the like control sits INLINE in the
       // actions row, before play / settings / trash (or preview / assign).
-      const like = SLOP.reactions.html(c.name, 'pill', c.reactions, c.mineEmote);
+      const like = SLOP.heart.html(c.name, 'row', c.hearts, c.mine);
       const vis = c.visibility === 'PUBLIC' ? '<span class="pill ready" title="listed in the public gallery">public</span>' : c.visibility === 'UNLISTED' ? '<span class="pill pending" title="reachable only through its share link">unlisted</span>' : '';
       const usage = c.assignmentCount ? ` · used on ${c.assignmentCount} channel${c.assignmentCount === 1 ? '' : 's'}` : '';
       const fromLine = c.own ? '' : ` · from ${escapeHtml(c.owner)}`;
@@ -1178,8 +1175,8 @@ aside.collapsed .drawer-queues {
         ${blurred ? `<div class="glass" data-title="${escapeHtml(c.name)}"><span class="tag">🔒 NSFW</span><em>click to reveal</em></div>` : ''}`;
       grid.appendChild(el);
     }
-    // The inline reaction controls — one binder for the grid, whatever the tab.
-    SLOP.reactions.bind(grid);
+    // The inline heart toggles — one binder for the grid, whatever the tab.
+    SLOP.heart.bind(grid);
     for (const b of grid.querySelectorAll('[data-public-preview]')) {
       b.addEventListener('click', () => {
         const card = galleryState.items.find((x) => x.name === b.dataset.publicPreview);

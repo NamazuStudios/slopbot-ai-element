@@ -128,10 +128,12 @@ class SlopEngineTest {
         assertTrue(h.engine.play(name, "deck"))
         assertFalse(h.engine.cooldowns.onCooldown(name))
 
-        // A trigger play arms.
+        // A trigger play arms the CHANNEL binding cooldown (per-channel, never
+        // a slop property — the unified-trigger ruling, 2026-12-10).
+        val key = "savorysailor/$name"
         assertTrue(h.engine.dispatchTrigger(SlopTriggerEvent(type = "chat", text = "boom!", userId = "u1")))
-        assertTrue(h.engine.cooldowns.onCooldown(name))
-        assertTrue(h.engine.cooldowns.of(name).until > System.currentTimeMillis())
+        assertTrue(h.engine.bindingCooldowns.onCooldown(key))
+        assertTrue(h.engine.bindingCooldowns.of(key).until > System.currentTimeMillis())
 
         // While cooling, the trigger no longer fires it...
         assertFalse(h.engine.dispatchTrigger(SlopTriggerEvent(type = "chat", text = "boom!", userId = "u2")))
@@ -148,11 +150,12 @@ class SlopEngineTest {
             ),
             cooldownSeconds = 60,
         )
+        val key = "savorysailor/$name"
         assertTrue(h.engine.dispatchTrigger(SlopTriggerEvent(type = "chat", text = "boom", userId = "u1")))
-        assertTrue(h.engine.cooldowns.onCooldown(name))
+        assertTrue(h.engine.bindingCooldowns.onCooldown(key))
         // The bypass trigger fires THROUGH the window — and re-arms it (a trigger play).
         assertTrue(h.engine.dispatchTrigger(SlopTriggerEvent(type = "chat", text = "hurry", userId = "u2")))
-        val untilAfter = h.engine.cooldowns.of(name).until
+        val untilAfter = h.engine.bindingCooldowns.of(key).until
         assertTrue(untilAfter > System.currentTimeMillis())
     }
 
@@ -161,9 +164,12 @@ class SlopEngineTest {
         val h = Harness()
         val name = h.seed("", triggers = listOf(mapOf("type" to "chat", "patterns" to listOf("boom"))), cooldownSeconds = 60)
         h.engine.dispatchTrigger(SlopTriggerEvent(type = "chat", text = "boom", userId = "u1"))
-        assertTrue(h.engine.cooldowns.onCooldown(name))
+        // The unified-trigger ruling: the trigger arms the CHANNEL's binding
+        // cooldown ("owner/name") — the record cooldown is never a slop property.
+        val key = "savorysailor/$name"
+        assertTrue(h.engine.bindingCooldowns.onCooldown(key))
         assertTrue(h.engine.cooldownClear(name))
-        assertFalse(h.engine.cooldowns.onCooldown(name))
+        assertFalse(h.engine.bindingCooldowns.onCooldown(key))
         assertTrue(h.notes.any { it.contains("cooldown cleared") })
     }
 
@@ -171,11 +177,12 @@ class SlopEngineTest {
     fun `cooldown duration changes never retro-actively cool`() {
         val h = Harness()
         val name = h.seed("", triggers = listOf(mapOf("type" to "chat", "patterns" to listOf("boom"))), cooldownSeconds = 0)
+        val key = "savorysailor/$name"
         h.engine.dispatchTrigger(SlopTriggerEvent(type = "chat", text = "boom", userId = "u1"))
-        assertFalse(h.engine.cooldowns.onCooldown(name)) // duration was 0 at play time
+        assertFalse(h.engine.bindingCooldowns.onCooldown(key)) // duration was 0 at play time
         // A later save WITH a duration doesn't cool the already-played slop.
         h.engine.setTriggers(name, listOf(mapOf("type" to "chat", "patterns" to listOf("boom"))), 30, null)
-        assertFalse(h.engine.cooldowns.onCooldown(name))
+        assertFalse(h.engine.bindingCooldowns.onCooldown(key))
     }
 
     // --- the flood cap -----------------------------------------------------------------

@@ -1,13 +1,13 @@
 package dev.slopbot.element.engine
 
 import dev.slopbot.element.dao.SlopReactionDao
-import dev.slopbot.element.model.ReactionTally
+import dev.slopbot.element.model.Slop
 import dev.slopbot.element.model.SlopReaction
 
 /**
  * The in-memory reaction DAO — the engine tests' store double. Mirrors the
- * findAndModify semantics of the standard DAO (the cast returns the PREVIOUS
- * emote; the clear returns the removed one) without MongoDB.
+ * hearts semantics of the standard DAO (the set returns false when the heart
+ * already stood; the clear returns true only when one was removed).
  */
 class InMemorySlopReactionDao : SlopReactionDao {
 
@@ -17,37 +17,34 @@ class InMemorySlopReactionDao : SlopReactionDao {
 
     override fun find(slopId: String, userId: String): SlopReaction? = docs[key(slopId, userId)]
 
-    override fun cast(slopId: String, slopName: String, userId: String, userLogin: String, emote: String): String? {
+    override fun heart(slopId: String, slopName: String, userId: String, userLogin: String): Boolean {
         val now = System.currentTimeMillis()
-        val previous = docs[key(slopId, userId)]
-        docs[key(slopId, userId)] = SlopReaction().apply {
+        val k = key(slopId, userId)
+        val previous = docs[k]
+        docs[k] = SlopReaction().apply {
             this.slopId = slopId
             this.slopName = slopName
             this.userId = userId
             this.userLogin = userLogin
-            this.emote = emote
             createdAt = previous?.createdAt ?: now
             updatedAt = now
         }
-        return previous?.emote
+        return previous == null
     }
 
-    override fun clear(slopId: String, userId: String): String? = docs.remove(key(slopId, userId))?.emote
+    override fun clear(slopId: String, userId: String): Boolean = docs.remove(key(slopId, userId)) != null
 
-    override fun mineFor(slopIds: Collection<String>, userId: String): Map<String, String> =
-        docs.values.filter { it.userId == userId && it.slopId in slopIds }.associate { it.slopId to it.emote }
+    override fun mineFor(slopIds: Collection<String>, userId: String): Set<String> =
+        docs.values.filter { it.userId == userId && it.slopId in slopIds }.map { it.slopId }.toSet()
 
-    override fun tally(slopId: String): ReactionTally {
-        var like = 0L
-        var laugh = 0L
-        var love = 0L
-        for (r in docs.values.filter { it.slopId == slopId }) {
-            when (r.emote) {
-                SlopReaction.EMOTE_LIKE -> like += 1
-                SlopReaction.EMOTE_LAUGH -> laugh += 1
-                else -> love += 1
-            }
+    override fun tally(slopId: String): Long = docs.values.count { it.slopId == slopId }.toLong()
+
+    override fun repairAll(slops: List<Slop>): Int {
+        var repaired = 0
+        for (slop in slops) {
+            val trueCount = tally(slop.id.toHexString())
+            if (slop.reactionCount != trueCount) { slop.reactionCount = trueCount; repaired += 1 }
         }
-        return ReactionTally(like = like, laugh = laugh, love = love)
+        return repaired
     }
 }

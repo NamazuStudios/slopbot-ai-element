@@ -221,11 +221,11 @@ class QualifiedPlayCreditTest {
     }
 
     @Test
-    fun `existing slops read PRIVATE with zero qualified counts — and the patch writes the new fields`() {
+    fun `existing slops read UNLISTED with zero qualified counts — and the patch writes the new fields`() {
         val h = Harness()
         val name = h.seedTriggers()
         val doc = h.dao.findByName(name)!!
-        assertEquals(Slop.VISIBILITY_PRIVATE, doc.visibility)
+        assertEquals(Slop.VISIBILITY_UNLISTED, doc.visibility)  // the two-state default (2026-12-10)
         assertEquals(0L, doc.qualifiedPlays)
         assertNull(doc.publishedAt)
         assertNull(doc.shareToken)

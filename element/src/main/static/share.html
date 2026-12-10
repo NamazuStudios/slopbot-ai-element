@@ -69,9 +69,9 @@
         <div class="card">
           <h1>${esc(card.title || card.name)}</h1>
           <div class="by">by ${esc(card.author || 'anonymous')} · from ${esc(owner)}${card.buildSeconds ? ` · built in ${card.buildSeconds}s` : ''}</div>
-          <div class="rating">★ <b>${card.rating ?? 0}</b> plays${card.momentum7d ? ` · ${card.momentum7d} this week` : ''}</div>
+          <div class="rating">★ <b>${card.rating ?? 0}</b> plays${card.momentum7d ? ` · ${card.momentum7d} this week` : ''} · ${card.visibility === 'PUBLIC' ? '<b>Public</b> — available for everyone to use' : 'Unlisted — reachable only through this link'}</div>
           <div class="card-corner share-corner">
-            ${SLOP.reactions.html(card.name, 'button', card.reactions ?? { like: 0, laugh: 0, love: 0 }, card.mineEmote ?? null)}
+            ${SLOP.heart.html(card.name, 'hdr', card.hearts?.count ?? card.hearts ?? 0, Boolean(card.mine))}
             ${ME ? SLOP.bookmark.html(card.name, Boolean(card.bookmarked)) : ''}
           </div>
           <div class="row" style="margin-top:.6rem">${card.nsfw ? '<span class="pill nsfw">nsfw</span>' : ''}${(card.tags || []).map((t) => `<span class="pill">${esc(t)}</span>`).join('')}</div>
@@ -95,7 +95,7 @@
       // The corner cluster (the designer's ruling): the reaction button plus
       // the bookmark toggle for the signed-in; anonymous sees the tally and
       // any cast or bookmark click starts the Twitch login.
-      SLOP.reactions.bind(content, { onAnonymous: login });
+      SLOP.heart.bind(content, { onAnonymous: login });
       SLOP.bookmark.bind(content, { onAnonymous: login });
       content.querySelector('[data-bookmark]')?.addEventListener('click', async (e) => {
         try { await SLOP.api(`/slop/api/slop/bindings/${encodeURIComponent(card.name)}`, { method: 'PUT', body: { bookmarked: !card.bookmarked } }); location.reload(); }

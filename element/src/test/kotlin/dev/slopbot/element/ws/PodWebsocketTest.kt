@@ -96,9 +96,12 @@ class PodWebsocketTest {
     fun `a forwarded chat line runs the trigger loop and dispatches`() {
         val h = Harness()
         val created = h.seedPending("Boom Slop")
+        // The unified-trigger ruling (2026-12-10): the channel's binding is the
+        // live trigger list — save one before the dispatch can fire.
+        h.engine.setTriggers(created, listOf<Any?>(mapOf("type" to "chat", "patterns" to listOf("!boom-slop"))), 0, null)
         h.approve(created)
 
-        // The pod forwards a chat line — the default activation trigger
+        // The pod forwards a chat line — the channel's binding trigger
         // ("!boom-slop", word-matched) fires.
         val results = h.protocol.handlePodFrame("""{"type":"chat","text":"hey !boom-slop","userId":"u1","login":"viewer"}""")
         assertEquals(1, results.size)
@@ -112,6 +115,7 @@ class PodWebsocketTest {
     fun `a coalesced frame batch runs every event`() {
         val h = Harness()
         val created = h.seedPending("Batch Slop")
+        h.engine.setTriggers(created, listOf<Any?>(mapOf("type" to "chat", "patterns" to listOf("!batch-slop"))), 0, null)
         h.approve(created)
 
         val results = h.protocol.handlePodFrame(
@@ -150,9 +154,10 @@ class PodWebsocketTest {
         h.engine.setTriggers(created, listOf<Any?>(mapOf("type" to "chat", "patterns" to listOf("boom"))), 60, null)
         h.approve(created)
 
+        val key = "savorysailor/$created"
         val first = h.protocol.handlePodFrame("""{"type":"chat","text":"boom","userId":"u1"}""")
         assertEquals(true, first[0]["dispatched"])
-        assertTrue(h.engine.cooldowns.onCooldown(created))
+        assertTrue(h.engine.bindingCooldowns.onCooldown(key))
         val second = h.protocol.handlePodFrame("""{"type":"chat","text":"boom","userId":"u2"}""")
         assertEquals(false, second[0]["dispatched"])
 

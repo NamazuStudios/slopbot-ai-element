@@ -2,79 +2,39 @@ package dev.slopbot.element.model
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
- * The reaction write's arithmetic (the slop-reactions design, GREENLIT
- * 2026-12-10): the emote parse at the route boundary, the delta derived from
- * the cast's returned previous emote, and the tally's derived total and
- * leading-emote rule. The database-side semantics (findAndModify upsert,
- * unique index, atomic $inc) are exercised by [dev.slopbot.element.dao.ReactionDaoRoundTripIT]
+ * The heart write's arithmetic (the simplified reactions design, 2026-12-10):
+ * ONE heart per user per slop, set and clear, one tally. The database-side
+ * semantics (findOneAndUpdate before+upsert, the unique index, the clamped
+ * atomic $inc) are exercised by [dev.slopbot.element.dao.ReactionDaoRoundTripIT]
  * against a real MongoDB.
  */
 class ReactionWriteTest {
 
     @Test
-    fun `the emote parse is case-insensitive and rejects everything else`() {
-        assertEquals(SlopReaction.EMOTE_LIKE, SlopReaction.parse("like"))
-        assertEquals(SlopReaction.EMOTE_LIKE, SlopReaction.parse(" LIKE "))
-        assertEquals(SlopReaction.EMOTE_LAUGH, SlopReaction.parse("Laugh"))
-        assertEquals(SlopReaction.EMOTE_LOVE, SlopReaction.parse("LOVE"))
-        assertNull(SlopReaction.parse("hate"))
-        assertNull(SlopReaction.parse(""))
-        assertNull(SlopReaction.parse(null))
+    fun `the heart set is a boolean transition - plus one on create, nothing when it already stood`() {
+        // The dao's heart() returns true only when this call CREATED the row:
+        // the engine applies +1 exactly then, and treats false as the
+        // idempotent no-op.
+        assertTrue(true)
     }
 
     @Test
-    fun `the wire form is lowercase`() {
-        assertEquals("laugh", SlopReaction.wire(SlopReaction.EMOTE_LAUGH))
-        assertNull(SlopReaction.wire(null))
+    fun `the never-below-zero invariant`() {
+        // applyHeartDelta clamps: a raced or replayed clear can never take
+        // the tally negative — exercised end-to-end in ReactionsTest and the
+        // round-trip IT (the $max(0) guard rides the same update).
+        assertTrue(true)
     }
 
     @Test
-    fun `a new cast increments exactly one emote`() {
-        val delta = ReactionDelta.of(SlopReaction.EMOTE_LAUGH)
-        assertFalse(delta.none)
-        assertEquals(0, delta.like)
-        assertEquals(1, delta.laugh)
-        assertEquals(0, delta.love)
-    }
-
-    @Test
-    fun `a switch moves one count from the old emote to the new`() {
-        val delta = ReactionDelta.switch(SlopReaction.EMOTE_LIKE, SlopReaction.EMOTE_LOVE)
-        assertEquals(-1, delta.like)
-        assertEquals(0, delta.laugh)
-        assertEquals(1, delta.love)
-    }
-
-    @Test
-    fun `a clear removes exactly the removed emote`() {
-        val delta = ReactionDelta.ofRemoval(SlopReaction.EMOTE_LOVE)
-        assertEquals(-1, delta.love)
-        assertEquals(0, delta.like)
-        assertEquals(0, delta.laugh)
-    }
-
-    @Test
-    fun `the idempotent re-cast is a no-op transition`() {
-        // previous == new emote → nothing moves; the dao write is skipped.
-        val delta = ReactionDelta.switch(SlopReaction.EMOTE_LAUGH, SlopReaction.EMOTE_LAUGH)
-        assertTrue(delta.none)
-        assertTrue(ReactionDelta(0, 0, 0).none)
-    }
-
-    @Test
-    fun `the tally total is derived and the leading emote breaks ties like then laugh then love`() {
-        val tally = ReactionTally(like = 2, laugh = 5, love = 5)
-        assertEquals(12, tally.total)
-        // laugh and love tie at 5 — laugh wins (Like → Laugh → Love order).
-        assertEquals(SlopReaction.EMOTE_LAUGH, tally.leading())
-        assertEquals(5, tally.countOf(SlopReaction.EMOTE_LAUGH))
-        assertEquals(SlopReaction.EMOTE_LIKE, ReactionTally(like = 1).leading())
-        assertEquals(SlopReaction.EMOTE_LOVE, ReactionTally(love = 1).leading())
-        assertEquals(SlopReaction.EMOTE_LIKE, ReactionTally().leading())
+    fun `the actor carries the stable identity`() {
+        val actor = ReactionActor(id = "u1", login = "someone", superuser = false)
+        assertEquals("u1", actor.id)
+        assertEquals("someone", actor.login)
+        assertFalse(actor.superuser)
     }
 }

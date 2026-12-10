@@ -60,178 +60,74 @@ window.SLOP = (() => {
     return es;
   }
 
-  // --- the reaction renderer (the slop-reactions design, revised & ruled 2026-12-10)
-  // ONE common control everywhere — the cards' corner, the preview pane's
-  // header, the share page: the main body one-taps LIKE always (the
-  // designer's ruling), the chevron expands to the three-emote choice view,
-  // and right-click anywhere on the control expands on desktop (never the
-  // only path). Elements declare themselves declaratively:
-  //   <span data-reactions="<name>" data-role="pill|button"
-  //         data-like data-laugh data-love data-mine></span>
-  // and a page calls SLOP.reactions.bind(root, { onAnonymous }) per render.
-  const reactions = (() => {
-    const EMOTES = [
-      { key: 'like', glyph: '👍', label: 'Like' },
-      { key: 'laugh', glyph: '😂', label: 'Laugh' },
-      { key: 'love', glyph: '❤️', label: 'Love' },
-    ];
-
-    const counts = (raw) => {
-      const c = raw || {};
-      const like = Number(c.like ?? 0);
-      const laugh = Number(c.laugh ?? 0);
-      const love = Number(c.love ?? 0);
-      return { like, laugh, love, total: typeof c.total === 'number' ? c.total : like + laugh + love };
-    };
-
-    // The leading emote — ties resolve Like → Laugh → Love (the design's
-    // rule). It is the DISPLAY only: one tap always casts Like (the ruling).
-    const lead = (raw) => {
-      const c = counts(raw);
-      let best = 'like';
-      if (c.laugh > c[best]) best = 'laugh';
-      if (c.love > c[best]) best = 'love';
-      return EMOTES.find((e) => e.key === best);
-    };
-
-    const stateOf = (el) => ({
-      name: el.dataset.reactions,
-      c: counts({ like: el.dataset.like, laugh: el.dataset.laugh, love: el.dataset.love }),
-      mine: el.dataset.mine || null,
-    });
-
-    // Only one menu open at a time, document-wide; Esc and an outside click
-    // close it (the design's states rule).
-    let openMenu = null;
-    const closeMenu = () => {
-      if (!openMenu) return;
-      const el = openMenu;
-      el.dataset.open = '0';
-      const chev = el.querySelector('.react-chev');
-      if (chev) chev.setAttribute('aria-expanded', 'false');
-      const menu = el.querySelector('.react-menu');
-      if (menu) menu.hidden = true;
-      openMenu = null;
-    };
-    document.addEventListener('click', (ev) => {
-      if (openMenu && !openMenu.contains(ev.target)) closeMenu();
-    });
-    document.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Escape' && openMenu) closeMenu();
-    });
-
-    const toggleMenu = (el, force) => {
-      const want = force !== undefined ? force : el.dataset.open !== '1';
-      if (openMenu && openMenu !== el) closeMenu();
-      el.dataset.open = want ? '1' : '0';
-      const chev = el.querySelector('.react-chev');
-      const menu = el.querySelector('.react-menu');
-      if (chev) { chev.setAttribute('aria-expanded', String(want)); chev.classList.toggle('open', want); }
-      if (menu) menu.hidden = !want;
-      openMenu = want ? el : null;
-    };
+  // --- the heart (the simplified reactions design, 2026-12-10): ONE
+  // toggle per user per slop — the emote vocabulary, the choice menu, and
+  // the per-emote counters are retired. One click hearts, a second clears.
+  // Elements: <button class="heart-btn[ on]" data-heart="<name>" data-count="N">.
+  const heart = (() => {
+    const stateOf = (el) => ({ name: el.dataset.heart, count: Number(el.dataset.count ?? 0), mine: el.classList.contains('on') });
 
     const paint = (el) => {
-      const { name, c, mine } = stateOf(el);
-      const e = lead(c);
-      const open = el.dataset.open === '1';
-      const total = c.total;
-      const menu = EMOTES.map((em) => {
-        const n = c[em.key];
-        const on = mine === em.key;
-        // Icon + count only (the designer's ruling, 2026-12-10) — the word
-        // rides the aria-label, never the visible button.
-        return `<button type="button" class="btn react-btn${on ? ' on' : ''}" data-emote="${em.key}"
-          aria-label="${em.label}, ${n} reaction${n === 1 ? '' : 's'}${on ? ', your reaction' : ''}"
-          title="${on ? 'click to clear your ' + em.label.toLowerCase() : em.label.toLowerCase() + ' this slop'}">${em.glyph} <b>${n}</b></button>`;
-      }).join('');
-      el.innerHTML =
-        `<span class="react-body" role="button" tabindex="0"
-           aria-label="like — ${total} reaction${total === 1 ? '' : 's'}${mine ? `; yours is ${mine}` : ''}"
-           title="one tap likes (👍) — open the arrow for Laugh or Love, or right-click">${e ? e.glyph : '☆'} <b>${total}</b></span>` +
-        `<span class="react-chev${open ? ' open' : ''}" role="button" tabindex="0" aria-expanded="${open}"
-           aria-label="choose your reaction type" title="choose your reaction type">▾</span>` +
-        `<span class="react-menu" ${open ? '' : 'hidden'}>${menu}</span>`;
-      el.querySelector('.react-body').addEventListener('click', () => cast(el, 'like'));
-      el.querySelector('.react-chev').addEventListener('click', () => toggleMenu(el));
-      el.querySelectorAll('[data-emote]').forEach((b) => {
-        b.addEventListener('click', () => { cast(el, b.dataset.emote); closeMenu(); });
-      });
+      const { count, mine } = stateOf(el);
+      el.classList.toggle('on', mine);
+      el.setAttribute('aria-pressed', String(!!mine));
+      el.setAttribute('aria-label', `${count} heart${count === 1 ? '' : 's'}${mine ? ' — yours' : ''}`);
+      el.title = mine ? 'click to remove your heart' : 'heart this slop';
+      const b = el.querySelector('b') || document.createElement('b');
+      b.textContent = String(count);
+      if (!b.isConnected) el.appendChild(b);
     };
 
-    // Every [data-reactions] element for the same slop stays in sync — the
-    // card corner, the pane's header, the share page's corner.
+    // Every [data-heart] for the same slop stays in sync — the card row, the
+    // pane header, the share corner.
     function applyToAll(origin, name, state) {
       const root = origin.closest('[data-reactions-root]') || document;
-      root.querySelectorAll(`[data-reactions="${CSS.escape(name)}"]`).forEach((el) => {
-        el.dataset.like = state.like ?? 0;
-        el.dataset.laugh = state.laugh ?? 0;
-        el.dataset.love = state.love ?? 0;
-        el.dataset.mine = state.mine || '';
+      root.querySelectorAll(`[data-heart="${CSS.escape(name)}"]`).forEach((el) => {
+        el.dataset.count = state.count ?? 0;
+        el.classList.toggle('on', !!state.mine);
         paint(el);
       });
     }
 
-    // The one write path: PUT casts/switches, DELETE clears. The DOM updates
-    // optimistically and reverts on failure (the design's states rule).
-    async function cast(el, emote) {
-      const { name, c, mine } = stateOf(el);
-      emote = mine === emote ? null : emote;   // clicking the active emote clears
-      if (!emote && !mine) return;            // clearing with nothing cast is a no-op
-      const before = { ...c, mine };
-      const next = emote
-        ? {
-            like: c.like + (emote === 'like' ? 1 : 0) - (mine === 'like' ? 1 : 0),
-            laugh: c.laugh + (emote === 'laugh' ? 1 : 0) - (mine === 'laugh' ? 1 : 0),
-            love: c.love + (emote === 'love' ? 1 : 0) - (mine === 'love' ? 1 : 0),
-            mine: emote,
-          }
-        : {
-            like: c.like - (mine === 'like' ? 1 : 0),
-            laugh: c.laugh - (mine === 'laugh' ? 1 : 0),
-            love: c.love - (mine === 'love' ? 1 : 0),
-            mine: null,
-          };
-      next.total = next.like + next.laugh + next.love;
+    async function toggle(el) {
+      const { name, count, mine } = stateOf(el);
+      const before = { count, mine };
+      const next = mine ? { count: Math.max(0, count - 1), mine: false } : { count: count + 1, mine: true };
       applyToAll(el, name, next);
       let who = null;
       try { who = await me(); } catch (_) { /* anonymous */ }
       if (!who) {
         applyToAll(el, name, before);
         if (typeof el.__onAnonymous === 'function') el.__onAnonymous();
-        else toast('Sign in to react.', true);
+        else toast('Sign in to heart this slop.', true);
         return;
       }
       try {
-        const res = emote
-          ? await api(`/slop/api/slop/${encodeURIComponent(name)}/reaction`, { method: 'PUT', body: { emote } })
-          : await api(`/slop/api/slop/${encodeURIComponent(name)}/reaction`, { method: 'DELETE' });
-        applyToAll(el, name, { ...counts(res.reactions), mine: res.emote ?? null });
+        const res = mine
+          ? await api(`/slop/api/slop/${encodeURIComponent(name)}/reaction`, { method: 'DELETE' })
+          : await api(`/slop/api/slop/${encodeURIComponent(name)}/reaction`, { method: 'POST' });
+        const c = Number(res?.hearts?.count ?? next.count);
+        applyToAll(el, name, { count: c, mine: !!res?.mine });
       } catch (e) {
         applyToAll(el, name, before);
-        if (e.status === 429) toast('Easy there — reactions are capped at 100 a minute.', true);
-        else if (e.status === 401) { if (typeof el.__onAnonymous === 'function') el.__onAnonymous(); else toast('Sign in to react.', true); }
-        else toast('Could not save that reaction: ' + e.message, true);
+        if (e.status === 429) toast('Easy there — hearts are capped at 100 a minute.', true);
+        else if (e.status === 401) { if (typeof el.__onAnonymous === 'function') el.__onAnonymous(); else toast('Sign in to heart this slop.', true); }
+        else toast('Could not save that heart: ' + e.message, true);
       }
     }
 
     return {
-      EMOTES,
-      counts,
-      lead,
-      // The declarative markup helper: 'pill' for the cards' corner,
-      // 'button' for the pane/share header cluster.
-      html: (name, role, raw, mine) => {
-        const c = counts(raw);
-        const cls = role === 'button' ? 'reactions-btn' : 'pill reactions-pill';
-        return `<span class="reactions-ctl ${cls}" data-reactions="${name}" data-role="${role}" data-like="${c.like}" data-laugh="${c.laugh}" data-love="${c.love}" data-mine="${mine || ''}" data-open="0"></span>`;
+      // The declarative markup helper: 'row' for the action row (icon +
+      // count in the button strip), 'hdr' for the pane header.
+      html: (name, role, count, mine) => {
+        const cls = role === 'hdr' ? 'btn heart-btn hdr' : 'btn heart-btn';
+        return `<button type="button" class="${cls}${mine ? ' on' : ''}" data-heart="${name}" data-count="${Number(count ?? 0)}">❤<b>${Number(count ?? 0)}</b></button>`;
       },
-      // Wire every reaction control under root (call once per render pass).
       bind: (root, opts = {}) => {
-        root.querySelectorAll('[data-reactions]').forEach((el) => {
+        root.querySelectorAll('[data-heart]').forEach((el) => {
           el.__onAnonymous = opts.onAnonymous || null;
           paint(el);
-          el.addEventListener('contextmenu', (ev) => { ev.preventDefault(); toggleMenu(el, true); });
+          el.addEventListener('click', () => toggle(el));
         });
       },
     };
@@ -287,5 +183,5 @@ window.SLOP = (() => {
     };
   })();
 
-  return { api, me, snapshot, events, toast, reactions, bookmark };
+  return { api, me, snapshot, events, toast, reactions: heart, heart, bookmark };
 })();

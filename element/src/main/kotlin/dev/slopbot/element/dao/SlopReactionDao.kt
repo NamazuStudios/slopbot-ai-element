@@ -1,47 +1,48 @@
 package dev.slopbot.element.dao
 
-import dev.slopbot.element.model.ReactionTally
-import dev.slopbot.element.model.SlopReaction
-
 /**
- * The reactions surface's persistence (the slop-reactions design, GREENLIT
- * 2026-12-10). One document per (user, slop) — the unique (slopId, userId)
- * index enforces the one-reaction rule; the per-emote counters live on the
- * [dev.slopbot.element.model.Slop] record as a cache written by the same
- * transition (see [SlopDao.applyReactionDelta]).
+ * The hearts surface's persistence (the slop-reactions design, simplified
+ * 2026-12-10: ONE heart per user per slop — the emote vocabulary retired).
+ * The unique (slopId, userId) index enforces the one-heart rule; the count
+ * on the [dev.slopbot.element.model.Slop] record (`reactionCount`) is the
+ * cache written by the same transition.
  */
 interface SlopReactionDao {
 
-    /** The user's current reaction on the slop, or null when they never cast. */
-    fun find(slopId: String, userId: String): SlopReaction?
+    /** The user's heart on the slop, or null when they never hearted. */
+    fun find(slopId: String, userId: String): dev.slopbot.element.model.SlopReaction?
 
     /**
-     * Cast or switch — the atomic upsert. Stores the new emote and returns
-     * the PREVIOUS one:
-     * - `null` — this was the user's first reaction on the slop (+1 the new emote);
-     * - equal to the new emote — an idempotent re-cast (no counter change);
-     * - some other emote — a switch (-1 the old, +1 the new).
-     *
-     * The previous state comes back from the SAME server round trip
-     * (`findAndModify` returning the document BEFORE the update, upsert on)
-     * — the document lock serializes concurrent casts, so the caller's
-     * derived counter delta can never double-count a race.
+     * Set the heart — the atomic upsert. Returns FALSE when the heart was
+     * already set (the idempotent no-op: no counter change), TRUE when this
+     * call created it (+1). The unique index makes a second heart an update
+     * of the same document, never a duplicate.
      */
-    fun cast(slopId: String, slopName: String, userId: String, userLogin: String, emote: String): String?
+    fun heart(slopId: String, slopName: String, userId: String, userLogin: String): Boolean
 
     /**
-     * Clear the user's reaction. Returns the removed emote, or null when
-     * there was nothing to clear (the idempotent no-op — no counter change).
+     * Clear the user's heart. Returns TRUE when a heart was removed (−1),
+     * FALSE when there was nothing to clear (the idempotent no-op).
      */
-    fun clear(slopId: String, userId: String): String?
+    fun clear(slopId: String, userId: String): Boolean
 
-    /** The user's emote per slop id — the `mineEmote` for a page of cards, one query. */
-    fun mineFor(slopIds: Collection<String>, userId: String): Map<String, String>
+    /** The slop ids the user has hearted — the `mine` set for a page of cards. */
+    fun mineFor(slopIds: Collection<String>, userId: String): Set<String>
 
     /**
-     * The AUTHORITATIVE tally, counted from the reaction documents — the
-     * recount's source of truth (the record repairs the cache, never the
-     * other way around).
+     * The AUTHORITATIVE heart count, tallied from the reaction documents —
+     * the recount's source of truth (the record repairs the cache, never the
+     * other way around). The migration folds the three legacy per-emote
+     * counters into this count implicitly: the documents are unchanged, only
+     * their meaning (a heart) is.
      */
-    fun tally(slopId: String): ReactionTally
+    fun tally(slopId: String): Long
+
+    /**
+     * The boot-time repair sweep: recounts every slop's heart cache from the
+     * reaction documents, writing only where the cache disagrees. Doubles as
+     * the one-time migration (the legacy per-emote counters fold into the
+     * single `reactionCount`).
+     */
+    fun repairAll(slops: List<dev.slopbot.element.model.Slop>): Int
 }

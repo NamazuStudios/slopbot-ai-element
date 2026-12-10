@@ -65,12 +65,14 @@ the reaction tally `/slop/{name}/reactions`) carry no session: the
 overlay's key and the http trigger's token are the credentials. The
 public-slops routes (visibility, share link, bindings, reports) are
 session-scoped; the admin state/delete/restore routes are SUPERUSER.
-The reaction writes (`PUT|DELETE /slop/{name}/reaction`) are
+The heart writes (`POST|DELETE /slop/{name}/reaction` — one
+heart per user, no body) are
 session-scoped with a 100-writes/minute/user cap (429), and the admin
 recount route (`POST /admin/slop/{name}/reactions/recount`) is
 SUPERUSER. The share link is the record's PERMANENT ID (`/slop/<id>`,
 `SlopDao.findById`) — nothing is minted, the rotate route is retired,
 and legacy 16-char token links keep resolving. See docs/SPEC.md
-"Public slops — as-built", "Slop reactions — as-built", and "Designer
-revisions — as-built" (the identical-cards ruling, the corner cluster
-with the bookmark toggle, and the one-tap-like common control).
+"Public slops — as-built", "Slop reactions — as-built", "Designer
+revisions — as-built", and "The greenlit revision set — as-built"
+(the heart, the two-state visibility, the unified per-channel
+triggers, and the pane restructure).

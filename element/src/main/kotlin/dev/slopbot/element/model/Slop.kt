@@ -90,7 +90,11 @@ class Slop {
      *  `PRIVATE` (default) lives only in the owner's library, `PUBLIC` sits in
      *  the public gallery, `UNLISTED` is reachable only through its share link.
      *  Set by the owner (or a superuser) — never by the agent. */
-    var visibility: String = VISIBILITY_PRIVATE
+    // The two-state ruling (2026-12-10): PRIVATE is DROPPED — a slop is
+    // UNLISTED (the default; reachable only through its permanent id link)
+    // or PUBLIC (in the general list, available for everyone to use). The
+    // legacy PRIVATE converts to UNLISTED at the migration.
+    var visibility: String = VISIBILITY_UNLISTED
 
     /** The first time the slop left PRIVATE — drives the "New" sort. */
     var publishedAt: Long? = null
@@ -118,18 +122,18 @@ class Slop {
      *  binding lifecycle (pass 3). */
     var assignmentCount: Int = 0
 
-    // --- the slop-reactions design (GREENLIT 2026-12-10, pass 1) -----------------
+    // --- the slop-reactions design (GREENLIT 2026-12-10; simplified to the
+    // heart by the revision of the same day) ----------------------------------
+    //
+    // ONE heart tally per slop — the Like/Laugh/Love vocabulary retired.
+    // The `slop_reactions` documents are the record; this is the cache the
+    // cards read, maintained by the same write and repaired by the recount.
+    // The migration folds the three legacy per-emote counters into this one.
 
-    /** The reaction tally cache — one counter per emote. The shared TOTAL is
-     *  derived (like + laugh + love) and never stored. The `slop_reactions`
-     *  documents are the record; these counters are what a page of cards reads
-     *  (no per-card fan-out), maintained by the same write and repaired by the
-     *  recount. */
-    var reactionLike: Long = 0
-    var reactionLaugh: Long = 0
-    var reactionLove: Long = 0
+    /** The heart tally (one per user per slop — the unique index enforces it). */
+    var reactionCount: Long = 0
 
-    /** The most recent cast or switch. */
+    /** The most recent heart or clear. */
     var lastReactedAt: Long? = null
 
     companion object {

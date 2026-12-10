@@ -364,3 +364,31 @@ The designer's live-review rulings from trying the feature on the test instance,
 ### The write cap
 
 - **100 reaction writes/minute/user** (casts and clears alike) — the designer's revision from 10, on the Twitch-only-login reasoning. The 429 answer is unchanged.
+
+## The greenlit revision set — as-built (2026-12-10)
+
+The designer's greenlit rulings (ticket #27): the heart, the two-state visibility, unified per-channel triggers, and the pane restructure.
+
+### The heart
+
+- ONE heart per user per slop — the Like/Laugh/Love vocabulary, the choice menu, and the per-emote counters are RETIRED. Storage `{slopId, userId, createdAt, updatedAt}`; the unique `(slopId, userId)` index unchanged; ONE `reactionCount` cache on the record (the boot repair sweep folds the three legacy per-emote counters — every existing reaction simply became a heart).
+- Routes: `POST /slop/{name}/reaction` (no body, the idempotent set) + `DELETE` to clear; `GET /slop/{name}/reactions` answers `{hearts: {count}, mine: true|false}`. The 100/min cap (casts and clears), the open reads, the recount, and the never-below-zero clamp (the `$max(0)` guard rides the `$inc`) all stand.
+- The UI: one ❤+count toggle everywhere — the card's action row (height-normalized with its siblings), the pane's top button row (right group), the share page's corner. Anonymous sees the tally; clicking prompts login.
+
+### The two-state visibility
+
+- PRIVATE is DROPPED: a slop is UNLISTED (the default — reachable only through its permanent id permalink) or PUBLIC (the general list, available for everyone to use). The one "Public" toggle rides the pane's Sharing row (owner-only set; the share page shows the state read-only to every visitor); moderation (reject/suspend) gates the share page and makes bindings inert — there is no private state to pull to.
+- PUBLIC → UNLISTED PRESERVES every binding and bookmark (the permalink still resolves; only list membership changes).
+- The share page is the slop's properties page — no import, no public-slops option; assigning triggers is the only use action.
+
+### Unified per-channel triggers
+
+- The triggers SEPARATED from the slop: dispatch is BINDING-ONLY for every channel, the owner's included (one code path). The record's saved streamer triggers become the owner's channel binding at registration (the idempotent seed migration — only SAVED streamer-source triggers seed, never the auto-slug); the binding route accepts the owner's own slops (the old guard is retired); the per-channel Enabled toggle + per-channel cooldown ride the binding.
+- The pane's trigger editor loads and saves the viewer's channel binding (`GET /slop/bindings` + `PUT /slop/bindings/{name}`); the record route answers the read-only context (the prompt, the mulligan, the http key).
+- `cooldowns` (the record registry) arms only manual plays now; a trigger dispatch arms `bindingCooldowns` under the `channel/name` key.
+
+### The pane restructure
+
+- The title on its OWN header row (the ✕ dismiss at its right); the top button row beneath: LEFT the verdicts (Close/Accept, Reject, Delete, Regenerate), RIGHT the ❤ and the 🔗 share popup.
+- The "Triggers" heading aligns LEFT with the triggers column; the per-channel Enabled toggle + cooldown at the column's top.
+- The vestigial Share-Link + Copy row is retired — the 🔗 popup (the clickable permalink opening a new tab, with the Copy button) is the one share affordance.

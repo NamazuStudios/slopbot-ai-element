@@ -55,13 +55,11 @@ data class RegistryEntry(
     /** The reaction tally cache, mirrored onto the entry so the snapshot never
      *  serves a stale count after a cast (the same in-place pattern the
      *  qualified-play credit uses). The shared total is derived, never stored. */
-    var reactionLike: Long = 0,
-    var reactionLaugh: Long = 0,
-    var reactionLove: Long = 0,
+    var reactionCount: Long = 0,
     /** Per-REQUESTER, never cached: set only on the copies a snapshot with a
      *  signed-in viewer serves (the engine copies the entry; the shared
-     *  registry object is never mutated). Null everywhere else. */
-    var mineEmote: String? = null,
+     *  registry object is never mutated). False everywhere else. */
+    var mine: Boolean = false,
 ) {
     /** The rating IS the qualified-play count (the design: derived, not cast). */
     val rating: Long get() = qualifiedPlays

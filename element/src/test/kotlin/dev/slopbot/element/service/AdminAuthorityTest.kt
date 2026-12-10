@@ -51,7 +51,7 @@ class AdminAuthorityTest {
     }
 
     @Test
-    fun `an admin deletes any slop — public or archived — and restores it private`() {
+    fun `an admin deletes any slop — public or archived — and restores it unlisted`() {
         val h = Harness()
         val name = h.seed("Delete Me")
         h.engine.setVisibility(name, Slop.VISIBILITY_PUBLIC)
@@ -60,7 +60,7 @@ class AdminAuthorityTest {
         assertEquals(true, h.engine.adminDelete(name)["ok"])
         val doc = h.dao.findByName(name)!!
         assertTrue(doc.hidden)
-        assertEquals(Slop.VISIBILITY_PRIVATE, doc.visibility)
+        assertEquals(Slop.VISIBILITY_UNLISTED, doc.visibility)  // the two-state pull
         assertNull(h.engine.registryEntry(name))
         assertNull(h.engine.publicCard(name))
         assertNull(h.dao.findByName(name)!!.shareToken)
@@ -70,8 +70,8 @@ class AdminAuthorityTest {
         assertEquals(true, h.engine.adminRestore(name)["ok"])
         val restored = h.dao.findByName(name)!!
         assertFalse(restored.hidden)
-        assertEquals(Slop.VISIBILITY_PRIVATE, restored.visibility)
-        assertEquals(Slop.VISIBILITY_PRIVATE, h.engine.registryEntry(name)!!.visibility)
+        assertEquals(Slop.VISIBILITY_UNLISTED, restored.visibility)  // the two-state ruling: no private to restore to
+        assertEquals(Slop.VISIBILITY_UNLISTED, h.engine.registryEntry(name)!!.visibility)
         assertNull(h.engine.publicCard(name))
         assertEquals(false, h.engine.adminRestore("no-such")["ok"])
     }

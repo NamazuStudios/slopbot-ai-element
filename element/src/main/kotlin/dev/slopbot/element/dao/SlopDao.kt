@@ -92,25 +92,27 @@ interface SlopDao {
     // --- the reaction counters (the slop-reactions design, pass 1) ----------------
 
     /**
-     * Applies one reaction counter transition as a DATABASE-SIDE atomic
-     * `$inc` on the slop record — never read-modify-save (a public slop takes
-     * reaction writes from visitors on other streamers' pods, so a
-     * load-mutate-save race across pods would corrupt the cache). The
-     * reaction documents are the record; these counters are the cache, and
-     * `atMs` stamps `lastReactedAt` in the same write.
+     * Applies ONE heart transition (`+1` on set, `-1` on clear) as a
+     * DATABASE-SIDE atomic `$inc` on the slop record's `reactionCount` —
+     * never read-modify-save (a public slop takes heart writes from visitors
+     * on other streamers' pods). The reaction documents are the record; the
+     * count is the cache, and `atMs` stamps `lastReactedAt` in the same
+     * write. **The never-below-zero invariant (the designer's ruling,
+     * 2026-12-10): the decrement clamps at zero** — a raced or replayed
+     * clear can never leave a negative tally.
      *
      * @return false when the slop no longer exists (nothing was applied —
-     * the recount is the repair path; the cast itself still stands).
+     * the recount is the repair path; the heart itself still stands).
      */
-    fun applyReactionDelta(name: String, delta: dev.slopbot.element.model.ReactionDelta, atMs: Long): Boolean
+    fun applyHeartDelta(name: String, delta: Long, atMs: Long): Boolean
 
     /**
-     * The recount repair: sets all three counters from the tally counted off
+     * The recount repair: sets the heart count from the tally counted off
      * the reaction documents — one write, the record repairing the cache
      * (never the other way around). `atMs` re-stamps `lastReactedAt` when
      * non-null.
      */
-    fun setReactionTally(name: String, tally: dev.slopbot.element.model.ReactionTally, atMs: Long?): Boolean
+    fun setHeartCount(name: String, count: Long, atMs: Long?): Boolean
 
     // --- the qualified-play credit trail (the public-slops design, pass 1) ------
 

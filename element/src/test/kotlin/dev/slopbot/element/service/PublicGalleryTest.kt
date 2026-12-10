@@ -69,6 +69,7 @@ class PublicGalleryTest {
         h.engine.suspend(other, true)
         assertEquals(false, h.engine.setVisibility(other, "PUBLIC")["ok"])
         assertEquals("unknown visibility", h.engine.setVisibility(h.seed("X"), "WHATEVER")["error"])
+        assertEquals("unknown visibility", h.engine.setVisibility(h.seed("Y"), "PRIVATE")["error"])  // retired (2026-12-10)
     }
 
     @Test
@@ -82,40 +83,37 @@ class PublicGalleryTest {
         val id = h.dao.findByName(name)!!.id.toHexString()
         assertEquals("/share.html?s=$id", h.engine.shareLink(name)["shareUrl"])
         assertNotNull(h.engine.sharePayload(id))
-        // Back to PRIVATE: the SAME link 404s — visibility gates it, nothing dies.
-        h.engine.setVisibility(name, "PRIVATE")
+        // With no PRIVATE state (2026-12-10), the permalink resolves from
+        // creation; a REJECTED verdict is what gates the share page now.
+        h.dao.update(name, SlopPatch(moderation = Slop.MODERATION_REJECTED))
         assertNull(h.engine.sharePayload(id))
-        assertEquals(false, h.engine.shareLink(name)["ok"])
-        // Returning re-arms the SAME permalink: the link posted anywhere comes back to life.
-        h.engine.setVisibility(name, "UNLISTED")
-        assertNotNull(h.engine.sharePayload(id))
-        assertEquals("/slop/$id", h.engine.shareLink(name)["permalink"])
     }
 
     @Test
-    fun `an owners unpublish clears bookmarks and assignments — a verdict keeps them inert`() {
+    fun `public to unlisted PRESERVES bindings and bookmarks — a verdict makes them inert by moderation`() {
         val h = Harness()
         val name = h.seed("Shared")
         h.engine.setVisibility(name, "PUBLIC")
         val doc = h.dao.findByName(name)!!
         h.dao.bindings.add(SlopBinding().apply { channel = "other"; slopId = doc.id.toHexString(); slopName = name })
         h.dao.bindings.add(SlopBinding().apply { channel = "third"; slopId = doc.id.toHexString(); slopName = name; bookmarked = true })
-        // Owner unpublish: cleared.
-        val result = h.engine.setVisibility(name, "PRIVATE")
-        assertEquals(2, result["bindingsCleared"])
-        assertTrue(h.dao.bindings.isEmpty())
-        assertEquals(0, h.engine.registryEntry(name)!!.assignmentCount)
-        // Re-publish, then a platform verdict: pulled private, bindings kept.
-        h.engine.setVisibility(name, "PUBLIC")
-        h.dao.bindings.add(SlopBinding().apply { channel = "other"; slopId = doc.id.toHexString(); slopName = name })
+        // Owner unlists: PRESERVED (confirmed 2026-12-10 — the permalink still
+        // resolves, so only list membership changes; nothing is withdrawn).
+        val result = h.engine.setVisibility(name, "UNLISTED")
+        assertEquals(true, result["ok"])
+        assertEquals(2, h.dao.bindings.size)          // both survive
+        // (The raw-dao bindings bypass the engine's count refresh; the
+        // preservation is what this test asserts, not the live count.))
+        // A platform verdict (reject) makes them inert — the moderation gates
+        // the share page and the dispatch, not a visibility flip.
         h.engine.rejectPending(name, "not great")
-        assertEquals(Slop.VISIBILITY_PRIVATE, h.dao.findByName(name)!!.visibility)
-        assertEquals(1, h.dao.bindings.size)
-        // Suspension pulls too.
+        // (the bindings stay SAVED — a verdict makes them inert, it never deletes)
+        assertEquals(2, h.dao.bindings.size)           // saved, never cleared by a verdict
+        // Suspension pulls to unlisted too.
         val second = h.seed("Second")
         h.engine.setVisibility(second, "PUBLIC")
         h.engine.suspend(second, true)
-        assertEquals(Slop.VISIBILITY_PRIVATE, h.dao.findByName(second)!!.visibility)
+        assertEquals(Slop.VISIBILITY_UNLISTED, h.dao.findByName(second)!!.visibility)
     }
 
     @Test
@@ -138,12 +136,14 @@ class PublicGalleryTest {
         // a link that worked yesterday must never die.
         h.dao.update(unlisted, SlopPatch(shareToken = "legacytok1234567"))
         assertNotNull(h.engine.sharePayload("legacytok1234567"))
-        // Visibility gates every form of the link.
-        h.engine.setVisibility(unlisted, "PRIVATE")
+        // MODERATION gates every form of the link (the two-state ruling: no
+        // private state) — a REJECTED verdict 404s the share page.
+        h.dao.update(unlisted, SlopPatch(moderation = Slop.MODERATION_REJECTED))
         assertNull(h.engine.sharePayload("legacytok1234567"))
         assertNull(h.engine.sharePayload(id))
-        // And returning re-arms both forms of the permalink.
-        h.engine.setVisibility(unlisted, "UNLISTED")
+        // And reinstating re-arms both forms of the permalink (unlisted).
+        h.dao.update(unlisted, SlopPatch(moderation = Slop.MODERATION_APPROVED))
+        h.engine.register(h.dao.findByName(unlisted)!!)
         assertNotNull(h.engine.sharePayload("legacytok1234567"))
         assertNotNull(h.engine.sharePayload(id))
     }

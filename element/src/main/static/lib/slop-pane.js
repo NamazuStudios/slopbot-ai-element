@@ -221,11 +221,26 @@
     let promptText = null;
     let mulligan = null;
     let slopTriggerKey = null;
+    let channelEnabled = true;  // the per-channel binding's enabled (a TRIGGER function)
     if (host.snapshot()) {
       try {
+        // The unified-trigger ruling (2026-12-10): the pane's trigger list IS
+        // the viewer's channel binding — one editor for every channel, the
+        // owner's included. The record route answers the read-only context.
+        const who = await (typeof SLOP !== 'undefined' && SLOP.me ? SLOP.me() : Promise.resolve(null));
+        const myChannel = (who && who.name) || host.snapshot()?.config?.channel || null;
+        if (myChannel) {
+          try {
+            const mine = await host.api('/slop/api/slop/bindings');
+            const found = (mine.bindings || []).find((b) => b && b.name === name);
+            if (found && found.binding) {
+              list = (found.binding.triggers || []).map((t) => ({ ...t, tiers: t.tiers ? { ...t.tiers } : undefined }));
+              cooldownSeconds = found.binding.cooldownSeconds ?? 60;
+              channelEnabled = found.binding.enabled !== false;
+            }
+          } catch (_) { /* a fresh binding — the defaults stand */ }
+        }
         const api = await host.api(`/slop/api/slop/triggers/${encodeURIComponent(name)}`);
-        list = (api.triggers || []).map((t) => ({ ...t, tiers: t.tiers ? { ...t.tiers } : undefined }));
-        cooldownSeconds = api.cooldownSeconds;
         slopCommand = api.slopCommand !== false;
         promptText = api.prompt || null;
         mulligan = api.mulligan || null;
@@ -261,7 +276,7 @@
           <h4><span class="ttl" data-title>${title}</span><button class="pencil" data-pencil title="rename this slop">✎</button></h4>
           <span class="trig-label">Triggers</span>
           <span class="spt-head-actions">
-            ${REACT ? REACT.html(name, 'button', regEntry.reactions ?? { like: regEntry.reactionLike ?? 0, laugh: regEntry.reactionLaugh ?? 0, love: regEntry.reactionLove ?? 0 }, regEntry.mineEmote ?? null) : ''}
+            ${REACT ? SLOP.heart.html(name, 'hdr', regEntry.reactionCount ?? 0, regEntry.mine ?? false) : ''}
             <button type="button" class="x bm-slot" data-bm-slot hidden title="bookmark"></button>
             ${REACT ? `<button type="button" class="x" data-permalink title="the permanent share link — opens it, with a copy button">🔗</button>` : ''}
             <!-- The verdict actions (the designer's ruling, 2026-12-10): the
@@ -302,15 +317,11 @@
           <div class="set-row" style="margin-top:.6rem; padding-top:.6rem; border-top:1px solid var(--line);" data-sharing>
             <div class="lab"><b>Sharing</b><span data-share-note>${publishNote(accepted, slop.enabled !== false)}</span></div>
             <div class="set-ctl" style="display:flex; gap:.35rem; flex-wrap:wrap; justify-content:flex-end;">
-              ${['PRIVATE', 'PUBLIC', 'UNLISTED'].map((v) => `<button type="button" class="btn ghost spt-vis" data-vis="${v}" title="${visTitle(v)}">${visLabel(v)}</button>`).join('')}
+              <button type="button" class="btn ghost spt-vis${regEntry.visibility === 'PUBLIC' ? ' on' : ''}" data-vis="PUBLIC" title="public slops are available for everyone to use">Public</button>
             </div>
           </div>
-          <div class="set-row" style="margin-top:.6rem; padding-top:.6rem; border-top:1px solid var(--line);" data-share-row hidden>
-            <div class="lab"><b>Share link</b><span>the record's permanent id — anyone with it can preview it and assign it to their stream</span></div>
-            <div class="set-ctl" style="display:flex; gap:.35rem; align-items:center;">
-              <input class="set-input" data-share-url readonly style="width:220px">
-              <button type="button" class="btn ghost" data-share-copy title="copy the link">Copy</button>
-            </div>
+          <!-- The Share Link + Copy row is RETIRED (the 2026-12-10 ruling):
+               the 🔗 in the header is the one share affordance. -->
           </div>
         </div>
             <!-- the informational readout (the 2026-12-08 ruling): below NSFW,
@@ -327,7 +338,7 @@
                 <div class="row-info" title="qualified plays — the rating basis: chat users other than you, on stream, actually presented"><span class="k">qualified plays</span><span>${regEntry.qualifiedPlays ?? 0}</span></div>
                 <div class="row-info" title="qualified plays in the last 7 days — the public gallery's default sort"><span class="k">this week</span><span>${regEntry.qualifiedPlays7d ?? 0}</span></div>
                 <div class="row-info" title="channels with a trigger assignment on this slop"><span class="k">used on</span><span>${regEntry.assignmentCount ?? 0} channel${(regEntry.assignmentCount ?? 0) === 1 ? '' : 's'}</span></div>
-                <div class="row-info" title="reactions — one per user, Like/Laugh/Love counting into one tally"><span class="k">reactions</span><span>${(regEntry.reactionLike ?? 0) + (regEntry.reactionLaugh ?? 0) + (regEntry.reactionLove ?? 0)}</span></div>
+                <div class="row-info" title="hearts — one per user, toggled"><span class="k">hearts</span><span>${regEntry.reactionCount ?? 0}</span></div>
               </div>
               <div class="spt-info-box">
                 <b>prompt</b>
@@ -336,8 +347,12 @@
             </div>
           </div>
           <div class="spt-right">
-            <div class="spt-right-head">
-              <label class="spt-cd" title="the per-slop cooldown between plays">
+            <div class="spt-right-head" style="justify-content:space-between;">
+            <span class="trig-label" style="font-size:.95rem; font-weight:700; color:#fff;">Triggers</span>
+            <label class="spt-kv" title="Enabled is a TRIGGER function (per-channel): off keeps the triggers but this slop cannot fire on this channel">
+              <input type="checkbox" class="spt-check" data-channel-enabled ${slop.enabled !== false ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--pink);"> Enabled
+            </label>
+              <label class="spt-cd" title="the per-channel cooldown between plays on THIS channel">
                 <button type="button" class="toggle${(cooldownSeconds ?? 60) > 0 ? ' on' : ''}" data-cooldown-toggle title="cooldown enabled/disabled"></button>
                 <span>cooldown</span>
                 <input class="set-input" type="text" inputmode="numeric" pattern="[0-9]*" data-cooldown value="${cooldownSeconds ?? 60}"${(cooldownSeconds ?? 60) > 0 ? '' : ' disabled'}>
@@ -365,33 +380,34 @@
     document.body.appendChild(backdrop);
     // Wire the reaction row where the renderer exists (the dashboard; the
     // deck never mounts it — the design's never-on-stream rule).
-    if (REACT) REACT.bind(backdrop);
+    if (REACT) SLOP.heart.bind(backdrop);
+    // The per-channel Enabled toggle (a TRIGGER function): rides the binding.
+    const chEnabledBox = modal.querySelector('[data-channel-enabled]');
+    if (chEnabledBox) {
+      chEnabledBox.checked = channelEnabled !== false;
+      chEnabledBox.addEventListener('change', () => { channelEnabled = chEnabledBox.checked; saveBtn.classList.add('dirty-btn'); saveBtn.disabled = false; });
+    }
     const modal = backdrop.querySelector('.slop-modal');
     const listBox = modal.querySelector('.spt-list');
     const enabledBox = modal.querySelector('[data-slop-enabled]');
     const nsfwBox = modal.querySelector('[data-nsfw]');
     // --- sharing (the public-slops design): visibility + share link -----------
     const sharingRow = modal.querySelector('[data-sharing]');
-    const shareRow = modal.querySelector('[data-share-row]');
-    const shareUrl = modal.querySelector('[data-share-url]');
+    // (The Share Link row is retired; the 🔗 header popup is the affordance.)
     let visibility = regEntry.visibility || 'PRIVATE';
     const canPublish = accepted && slop.enabled !== false && !rejected;
     const visButtons = [...modal.querySelectorAll('[data-vis]')];
     function paintSharing() {
+      // The ONE Public toggle (2026-12-10): ON = public, OFF = unlisted —
+      // there is no private state; unlisting PRESERVES every binding.
       visButtons.forEach((b) => {
-        b.classList.toggle('on', b.dataset.vis === visibility);
-        const blocked = !canPublish && b.dataset.vis !== 'PRIVATE';
-        b.disabled = blocked || b.dataset.vis === visibility;
+        const isPublic = visibility === 'PUBLIC';
+        b.classList.toggle('on', isPublic);
+        b.disabled = !canPublish || isPublic;
         b.dataset.armed = '';
-        b.textContent = visLabel(b.dataset.vis);
+        b.textContent = 'Public';
       });
-      const shown = visibility !== 'PRIVATE';
-      if (shareRow) shareRow.hidden = !shown;
-      if (shown) {
-        host.api(`/slop/api/slop/share/${encodeURIComponent(name)}`).then((r) => {
-          if (shareUrl) shareUrl.value = r.shareUrl || '';
-        }).catch(() => { if (shareUrl) shareUrl.value = ''; });
-      }
+      // (No share-row readout to refresh — the 🔗 popup owns the link.)
     }
     paintSharing();
     for (const b of visButtons) {
@@ -414,11 +430,7 @@
         paintSharing();
       });
     }
-    modal.querySelector('[data-share-copy]')?.addEventListener('click', () => {
-      const url = shareUrl?.value || '';
-      if (!url) return;
-      navigator.clipboard?.writeText(new URL(url, location.origin).href).then(() => host.toast('Share link copied.'));
-    });
+    // (The Copy button is retired with the Share Link row.)
     // The 🔗 share popup (the designer's ruling, 2026-12-10): a small dialog
     // carrying the DIRECT PERMALINK — clicking the link opens it in a new
     // tab, and a copy button sits beside it. The permalink is the record's
@@ -451,23 +463,21 @@
     // The bookmark slot (the designer's ruling): shown only for slops the
     // viewer can bookmark — public or unlisted and NOT their own. The state
     // comes from the viewer's bindings, fetched once on open.
+    // The bookmark slot (2026-12-10): on EVERY slop — the owner may bookmark
+    // their own (a subset of your own you wish to bookmark); the binding
+    // route accepts the owner's channel now.
     const bmSlot = modal.querySelector('[data-bm-slot]');
     if (REACT && bmSlot && regEntry.id) {
-      const ownerLogin = (regEntry.streamer?.login || '').toLowerCase();
-      const shareable = regEntry.visibility === 'PUBLIC' || regEntry.visibility === 'UNLISTED';
-      if (shareable) {
-        Promise.all([window.SLOP.me(), host.api('/slop/api/slop/bindings').catch(() => ({}))])
-          .then(([meObj, r]) => {
-            const myLogin = ((meObj && meObj.name) || '').toLowerCase();
-            if (ownerLogin && myLogin && ownerLogin === myLogin) return; // one's own slop: nothing to bookmark
-            const list = Array.isArray(r?.bindings) ? r.bindings : [];
-            const found = list.find((b) => b && b.name === name);
-            const bookmarked = Boolean(found && found.bookmarked);
-            bmSlot.outerHTML = window.SLOP.bookmark.html(name, bookmarked);
-            window.SLOP.bookmark.bind(modal);
-          })
-          .catch(() => { /* anonymous or transient — the slot stays hidden */ });
-      }
+      Promise.all([window.SLOP.me(), host.api('/slop/api/slop/bindings').catch(() => ({}))])
+        .then(([meObj, r]) => {
+          if (!meObj) return; // anonymous — no bookmark affordance in the pane
+          const list = Array.isArray(r?.bindings) ? r.bindings : [];
+          const found = list.find((b) => b && b.name === name);
+          const bookmarked = Boolean(found && found.bookmarked);
+          bmSlot.outerHTML = window.SLOP.bookmark.html(name, bookmarked);
+          window.SLOP.bookmark.bind(modal);
+        })
+        .catch(() => { /* transient — the slot stays hidden */ });
     }
     const cooldownBox = modal.querySelector('[data-cooldown]');
     const cdToggle = modal.querySelector('[data-cooldown-toggle]');
@@ -770,13 +780,13 @@
       if (fresh && stats) {
         // The stats box keeps a PLAIN count readout (the designer's revision,
         // 2026-12-10) — the interactive control is the header's common button.
-        const rTotal = (fresh.reactionLike ?? 0) + (fresh.reactionLaugh ?? 0) + (fresh.reactionLove ?? 0);
+        const rTotal = fresh.reactionCount ?? 0;
         stats.innerHTML =
           `<div class="row-info"><span class="k">moderation</span><span>${(fresh.moderation || 'APPROVED').toLowerCase()}</span></div>
            <div class="row-info"><span class="k">level</span><span>${fresh.moderationLevel || '—'}</span></div>
            <div class="row-info"><span class="k">build time</span><span>${fresh.buildSeconds ? fresh.buildSeconds + 's' : '—'}</span></div>
            <div class="row-info"><span class="k">plays</span><span>${fresh.playCount ?? 0}</span></div>
-           <div class="row-info" title="reactions — one per user, Like/Laugh/Love counting into one tally"><span class="k">reactions</span><span>${rTotal}</span></div>`;
+           <div class="row-info" title="hearts — one per user, toggled"><span class="k">hearts</span><span>${rTotal}</span></div>`;
       }
     };
     const sureAct = (btn, fn) => btn.addEventListener('click', () => {
@@ -934,6 +944,16 @@
       }
       if (loaded) {
         try {
+          // The unified-trigger save: the channel binding is the live list.
+          const who2 = await (typeof SLOP !== 'undefined' && SLOP.me ? SLOP.me() : Promise.resolve(null));
+          const myChannel2 = (who2 && who2.name) || host.snapshot()?.config?.channel || null;
+          if (myChannel2) {
+            await host.api(`/slop/api/slop/bindings/${encodeURIComponent(name)}`, { method: 'PUT', body: {
+              triggers: list.filter((t) => t.type !== 'playslop'),
+              cooldownSeconds: cooldownOn ? Math.max(0, cooldownSeconds ?? 60) : 0,
+              enabled: channelEnabled !== false,
+            } });
+          }
           const payload = { triggers: list.filter((t) => t.type !== 'playslop'), slopCommand: playslopOn, cooldownSeconds: cooldownOn ? Math.max(0, cooldownSeconds ?? 60) : 0 };
           const res = await host.api(`/slop/api/slop/triggers/${encodeURIComponent(name)}`, { body: payload });
           // a freshly minted (or retired) http key rides the response —
@@ -1002,7 +1022,7 @@
   if (document.getElementById('slop-pane-style')) return;
   var st = document.createElement('style');
   st.id = 'slop-pane-style';
-  st.textContent = ":where(:root) {\n  --line: #2a3570; --muted: #8a93c8; --panel: #141a45; --panel-2: #0a0f2c;\n  --pink: #ff0099; --pink-soft: #ff7ac2; --warn: #ffd166;\n}\n.slop-modal {\n      width: min(80vw, 1180px); max-height: calc(100vh - 4rem); overflow-y: auto;\n    background: linear-gradient(180deg, var(--panel) 0%, var(--panel-2) 100%);\n    border: 1px solid var(--line); border-radius: 14px;\n    padding: 1.1rem 1.2rem;\n    box-shadow: 0 24px 60px rgba(0, 0, 0, .5);\n}\n.spt-head {\n   display: grid; grid-template-columns: minmax(0, 2fr) auto auto; gap: 1.1rem; align-items: center; margin-bottom: .8rem;\n}\n.spt-head .trig-label {\n   font-size: .95rem; font-weight: 700; color: #fff; text-align: left; white-space: nowrap;\n}\n.spt-head h4 {\n   margin: 0; font-size: 1.02rem; display: flex; align-items: center; gap: .5rem; min-width: 0;\n}\n.spt-head h4 .ttl {\n   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;\n}\n.spt-head h4 .pencil {\n   border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: .85rem; padding: .15rem .4rem; border-radius: 6px; flex: none;\n}\n.spt-head h4 .pencil:hover {\n   color: #fff; background: rgba(255,255,255,.08);\n}\n.spt-head .x:hover {\n   color: #fff; background: rgba(255,255,255,.08);\n}\n.spt-head-actions {\n   display: inline-flex; gap: .3rem; align-items: center; flex: none;\n}\n.spt-head-actions .spt-hdr-verdict {\n   padding: .25rem .6rem; font-size: .78rem; flex: none;\n}\n.share-pop {\n   width: min(92vw, 520px); padding: .8rem .9rem;\n}\n.share-pop .share-pop-head {\n   display: flex; justify-content: space-between; align-items: center; gap: .5rem;\n}\n.share-pop a.share-link {\n   display: inline-block; color: var(--pink-soft, #ff7ac2); text-decoration: none; flex: 1; min-width: 0;\n   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;\n}\n.share-pop a.share-link:hover { text-decoration: underline; }\n.spt-head-actions .reactions-btn {\n   display: inline-flex; align-items: center; gap: .1rem;\n   border: 1px solid var(--line); border-radius: 999px;\n   padding: .12rem .3rem; font-size: .82rem; color: #fff;\n   background: rgba(10, 15, 44, .5);\n}\n.spt-head-actions .bm-slot, .spt-head-actions [data-bookmark] {\n   border: 0; background: transparent; color: var(--muted); cursor: pointer;\n   font-size: .95rem; padding: .2rem .45rem; border-radius: 6px;\n}\n.spt-head-actions [data-bookmark]:hover { color: #fff; }\n.spt-head-actions [data-bookmark].on { color: var(--pink); }\n.spt-head h4 input.set-input {\n   max-width: 420px;\n}\n.spt-head .trig-label {\n   font-size: .95rem; font-weight: 700; color: #fff; text-align: left;\n}\n.spt-head .x {\n   border: 0; background: transparent; color: var(--muted); font-size: 1.1rem; cursor: pointer; padding: .2rem .5rem; border-radius: 8px;\n}\n.spt-head .x:hover {\n   color: #fff; background: rgba(255,255,255,.08);\n}\n.slop-modal .btn:disabled {\n   opacity: .4; cursor: default;\n}\n.slop-modal .btn.dirty-btn {\n   background: rgba(255, 0, 153, .22); border-color: var(--pink); color: #fff;\n}\n.spt-verdicts {\n   display: flex; gap: .5rem; align-items: center; margin-bottom: .8rem;\n}\n.spt-verdicts .btn {\n   padding: .35rem 1rem;\n}\n.spt-verdicts .btn:disabled {\n   opacity: .4; cursor: default;\n}\n.spt-verdicts .btn.danger {\n   border-color: #ff5c7a; color: #ff5c7a;\n}\n.spt-cols {\n   display: grid; grid-template-columns: 2fr 1fr; gap: 1.1rem; align-items: stretch;\n}\n@media (max-width: 900px) {\n.spt-cols {\n   grid-template-columns: 1fr;\n}\n}}\n.spt-left, .spt-right {\n   min-width: 0;\n}\n.spt-right {\n   border: 1px solid var(--line); border-radius: 12px; padding: .8rem .9rem; background: rgba(10, 15, 44, .35); display: flex; flex-direction: column; min-height: 0;\n}\n.spt-right .spt-list {\n   flex: 1 1 auto; min-height: 0;\n}\n.spt-stage {\n      position: relative; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden;\n    border: 1px solid var(--line); display: grid; place-items: center;\n    background:\n      repeating-linear-gradient(0deg, rgba(255,255,255,.02) 0 2px, transparent 2px 4px),\n      radial-gradient(500px 260px at 65% 20%, #1a2150 0%, transparent 60%),\n      linear-gradient(160deg, #131a45 0%, #0a0f2c 70%);\n}\n.spt-stage .scene-title {\n   font-weight: 800; letter-spacing: .18em; color: #3a4685; text-transform: uppercase; font-size: .82rem;\n}\n.spt-stage .play {\n      position: absolute; inset: 0; display: grid; place-items: center;\n    background: rgba(4, 7, 22, .3); border: 0; cursor: pointer;\n}\n.spt-stage .play span {\n      width: 62px; height: 62px; border-radius: 50%;\n    background: rgba(255, 0, 153, .85); display: grid; place-items: center;\n    font-size: 1.5rem; color: #fff;\n}\n.spt-stage .play:hover span {\n   background: var(--pink);\n}\n.spt-stage iframe {\n   position: absolute; inset: 0; width: 100%; height: 100%; border: 0;\n}\n.spt-row .tst {\n   border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: .1rem .4rem; border-radius: 6px; font-size: .8rem; flex: none;\n}\n.spt-row .tst:hover {\n   color: #fff; background: rgba(255,255,255,.08);\n}\n.spt-list {\n   display: flex; flex-direction: column; gap: .4rem; margin: .6rem 0 .5rem; max-height: 46vh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; padding-right: .2rem;\n}\n.spt-list::-webkit-scrollbar {\n   width: 8px;\n}\n.spt-list::-webkit-scrollbar-track {\n   background: transparent;\n}\n.spt-list::-webkit-scrollbar-thumb {\n   background: var(--line); border-radius: 4px;\n}\n.spt-row {\n      display: flex; flex-direction: column; gap: .3rem;\n    border: 1px solid var(--line); border-radius: 10px; padding: .5rem .7rem;\n    background: rgba(10, 15, 44, .5);\n}\n.spt-row.off {\n   opacity: .45;\n}\n.spt-row.matched {\n   border-color: var(--pink); box-shadow: 0 0 0 1px var(--pink);\n}\n.spt-row .spt-line1 {\n   display: flex; align-items: center; gap: .5rem; cursor: pointer; user-select: none;\n}\n.spt-row .spt-line1 .chev {\n   color: var(--muted); font-size: .7rem; transition: transform .15s; flex: none;\n}\n.spt-row.open .spt-line1 .chev {\n   transform: rotate(90deg);\n}\n.spt-row .spt-line1 b {\n   flex: 1; min-width: 0; font-size: .88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;\n}\n.spt-row .spt-line2 {\n   display: flex; align-items: center; gap: .7rem; padding-left: 1.1rem;\n}\n.spt-row .spt-line2 .det {\n   flex: 1; min-width: 0;\n}\n.spt-row .spt-line2 .det span {\n   color: var(--muted); font-size: .76rem;\n}\n.spt-row .spt-line2 .det span.warn {\n   color: var(--warn);\n}\n.spt-row .spt-line2 .toggle {\n   width: 36px; height: 20px; flex: none;\n}\n.spt-row .spt-line2 .toggle::after {\n   width: 14px; height: 14px; top: 3px; left: 3px;\n}\n.spt-row .spt-line2 .toggle.on::after {\n   left: 19px;\n}\n.spt-row .rm {\n   border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: .95rem; padding: .15rem .45rem; border-radius: 6px; flex: none;\n}\n.spt-row .rm:hover {\n   color: #ff5c7a; background: rgba(255, 59, 92, .12);\n}\n.spt-add {\n   display: flex; gap: .5rem; margin-top: auto; padding-top: .6rem;\n}\n.spt-add select {\n   flex: 1;\n}\n.spt-add button[data-add] {\n   flex: none; min-width: 2.2rem; font-size: 1.05rem; font-weight: 700;\n}\n.spt-test input {\n   width: 100%;\n}\n.spt-test .lbl {\n   color: var(--muted); font-size: .78rem; margin-bottom: .3rem;\n}\n.spt-test {\n   margin: .8rem 0 .4rem;\n}\n.spt-right-head {\n   display: flex; align-items: center; justify-content: flex-end; gap: .6rem; margin-top: .2rem;\n}\n.spt-right-head label.spt-cd {\n   display: inline-flex; align-items: center; gap: .5rem; color: var(--muted); font-size: .76rem;\n}\n.spt-right-head label.spt-cd input {\n   width: 64px;\n}\n.spt-right-head label.spt-cd input:disabled {\n   opacity: .4;\n}\n.spt-info {\n   margin-top: .6rem; color: var(--muted); font-size: .78rem; line-height: 1.5; display: grid; grid-template-columns: minmax(160px, auto) 1fr; gap: .6rem;\n}\n.spt-info b {\n   color: #fff; font-size: .78rem;\n}\n.spt-info .row-info {\n   display: flex; gap: .4rem; align-items: baseline;\n}\n.spt-info .row-info .k {\n   min-width: 78px; color: var(--muted);\n}\n.spt-info-box {\n   border: 1px solid var(--line); border-radius: 10px; padding: .55rem .75rem; background: rgba(10, 15, 44, .35); min-width: 0;\n}\n.spt-info-box .prompt-text {\n   color: #fff; white-space: pre-wrap; word-break: break-word; max-height: 108px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; margin-top: .25rem;\n}\n.mulligan-topline {\n      display: flex; justify-content: flex-end;\n    color: var(--pink-soft, #ff7ac2); font-weight: 600; font-size: .82rem;\n    margin-bottom: .4rem; font-variant-numeric: tabular-nums;\n}\n@media (max-width: 720px) {\n.spt-info {\n   grid-template-columns: 1fr;\n}\n}}\n.slop-modal .btns {\n   display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1rem;\n}\n.slop-modal .react-menu .react-btn.on {\n   border-color: var(--pink); color: #fff; background: rgba(255, 0, 153, .14);\n}\n.spt-btnrow {\n   display: flex; justify-content: flex-end; gap: .6rem; margin-top: .9rem;\n}\n.spt-check {\n   width: 18px; height: 18px; accent-color: var(--pink); cursor: pointer;\n}\n.spt-enabled {\n   margin: .8rem 0 .5rem;\n}\n.spt-row .spt-edit {\n   display: none;\n}\n.spt-row.open .spt-edit {\n   display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; margin-top: .45rem; width: 100%; border-top: 1px solid var(--line); padding-top: .45rem;\n}\n.spt-row .spt-edit .key-wrap {\n   position: relative; width: 100%;\n}\n.spt-row .spt-edit .key-wrap input {\n   width: 100%; padding-right: 2.4rem;\n}\n.spt-row .spt-edit .key-wrap .key-eye {\n      position: absolute; right: .45rem; top: 50%; transform: translateY(-50%);\n    border: 0; background: transparent; color: var(--muted); cursor: pointer;\n    font-size: .95rem; padding: .2rem .3rem; border-radius: 6px;\n}\n.spt-row .spt-edit .key-wrap .key-eye:hover {\n   color: #fff; background: rgba(255,255,255,.08);\n}\n.spt-row .spt-edit .key-actions {\n   display: flex; justify-content: flex-end; gap: .4rem; width: 100%;\n}\n.spt-row .spt-edit select {\n   width: auto; min-width: 118px;\n}\n.spt-row .spt-edit input[data-patterns] {\n   flex: 1; min-width: 160px;\n}\n.spt-row .spt-edit .spt-kv {\n   display: inline-flex; align-items: center; gap: .45rem; color: var(--muted); font-size: .8rem;\n}\n.spt-row .spt-edit .spt-tier {\n      display: inline-flex; align-items: center; gap: .35rem;\n    color: var(--muted); font-size: .8rem; font-weight: 600;\n    border: 1px solid var(--line); border-radius: 999px; padding: .25rem .7rem;\n    background: transparent; cursor: pointer; font-family: inherit;\n}\n.spt-row .spt-edit .spt-tier:hover {\n   color: #fff;\n}\n.spt-row .spt-edit .spt-tier.on {\n   border-color: var(--pink); color: #fff; background: rgba(255, 0, 153, .14);\n}\n.spt-list.disabled-list {\n   opacity: .5;\n}\n.spt-row .det span.warn {\n   color: var(--warn);\n}\ninput.err {\n   border-color: #ff5c7a !important;\n}\n.spt-save-hint {\n   color: #ff5c7a; font-size: .8rem; margin-top: .6rem; display: none;\n}\n.spt-save-hint.show {\n   display: block;\n}\n.slop-modal .spt-vis {\n   padding: .3rem .7rem; font-size: .8rem;\n}\n.slop-modal .spt-vis.on {\n   border-color: var(--pink); color: #fff; background: rgba(255, 0, 153, .14);\n}\n.slop-modal .spt-vis:disabled {\n   opacity: .4; cursor: default;\n}";
+  st.textContent = ":where(:root) {\n  --line: #2a3570; --muted: #8a93c8; --panel: #141a45; --panel-2: #0a0f2c;\n  --pink: #ff0099; --pink-soft: #ff7ac2; --warn: #ffd166;\n}\n.slop-modal {\n      width: min(80vw, 1180px); max-height: calc(100vh - 4rem); overflow-y: auto;\n    background: linear-gradient(180deg, var(--panel) 0%, var(--panel-2) 100%);\n    border: 1px solid var(--line); border-radius: 14px;\n    padding: 1.1rem 1.2rem;\n    box-shadow: 0 24px 60px rgba(0, 0, 0, .5);\n}\n.spt-head {\n   display: grid; grid-template-columns: 1fr auto; gap: .8rem; align-items: center; margin-bottom: .4rem;\n}\n.spt-topbtns {\n   display: flex; justify-content: space-between; align-items: center; gap: .6rem; margin-bottom: .8rem;\n}\n.spt-topbtns .spt-tb-left {\n   display: inline-flex; gap: .35rem; align-items: center; flex: none;\n}\n.spt-head .trig-label {\n   font-size: .95rem; font-weight: 700; color: #fff; text-align: left; white-space: nowrap;\n}\n.spt-head h4 {\n   margin: 0; font-size: 1.02rem; display: flex; align-items: center; gap: .5rem; min-width: 0;\n}\n.spt-head h4 .ttl {\n   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;\n}\n.spt-head h4 .pencil {\n   border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: .85rem; padding: .15rem .4rem; border-radius: 6px; flex: none;\n}\n.spt-head h4 .pencil:hover {\n   color: #fff; background: rgba(255,255,255,.08);\n}\n.spt-head .x:hover {\n   color: #fff; background: rgba(255,255,255,.08);\n}\n.spt-head-actions {\n   display: inline-flex; gap: .3rem; align-items: center; flex: none;\n}\n.spt-head-actions .spt-hdr-verdict {\n   padding: .25rem .6rem; font-size: .78rem; flex: none;\n}\n.share-pop {\n   width: min(92vw, 520px); padding: .8rem .9rem;\n}\n.share-pop .share-pop-head {\n   display: flex; justify-content: space-between; align-items: center; gap: .5rem;\n}\n.share-pop a.share-link {\n   display: inline-block; color: var(--pink-soft, #ff7ac2); text-decoration: none; flex: 1; min-width: 0;\n   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;\n}\n.share-pop a.share-link:hover { text-decoration: underline; }\n.spt-head-actions .reactions-btn {\n   display: inline-flex; align-items: center; gap: .1rem;\n   border: 1px solid var(--line); border-radius: 999px;\n   padding: .12rem .3rem; font-size: .82rem; color: #fff;\n   background: rgba(10, 15, 44, .5);\n}\n.spt-head-actions .bm-slot, .spt-head-actions [data-bookmark] {\n   border: 0; background: transparent; color: var(--muted); cursor: pointer;\n   font-size: .95rem; padding: .2rem .45rem; border-radius: 6px;\n}\n.spt-head-actions [data-bookmark]:hover { color: #fff; }\n.spt-head-actions [data-bookmark].on { color: var(--pink); }\n.spt-head h4 input.set-input {\n   max-width: 420px;\n}\n.spt-head .trig-label {\n   font-size: .95rem; font-weight: 700; color: #fff; text-align: left;\n}\n.spt-head .x {\n   border: 0; background: transparent; color: var(--muted); font-size: 1.1rem; cursor: pointer; padding: .2rem .5rem; border-radius: 8px;\n}\n.spt-head .x:hover {\n   color: #fff; background: rgba(255,255,255,.08);\n}\n.slop-modal .btn:disabled {\n   opacity: .4; cursor: default;\n}\n.slop-modal .btn.dirty-btn {\n   background: rgba(255, 0, 153, .22); border-color: var(--pink); color: #fff;\n}\n.spt-verdicts {\n   display: flex; gap: .5rem; align-items: center; margin-bottom: .8rem;\n}\n.spt-verdicts .btn {\n   padding: .35rem 1rem;\n}\n.spt-verdicts .btn:disabled {\n   opacity: .4; cursor: default;\n}\n.spt-verdicts .btn.danger {\n   border-color: #ff5c7a; color: #ff5c7a;\n}\n.spt-cols {\n   display: grid; grid-template-columns: 2fr 1fr; gap: 1.1rem; align-items: stretch;\n}\n@media (max-width: 900px) {\n.spt-cols {\n   grid-template-columns: 1fr;\n}\n}}\n.spt-left, .spt-right {\n   min-width: 0;\n}\n.spt-right {\n   border: 1px solid var(--line); border-radius: 12px; padding: .8rem .9rem; background: rgba(10, 15, 44, .35); display: flex; flex-direction: column; min-height: 0;\n}\n.spt-right .spt-list {\n   flex: 1 1 auto; min-height: 0;\n}\n.spt-stage {\n      position: relative; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden;\n    border: 1px solid var(--line); display: grid; place-items: center;\n    background:\n      repeating-linear-gradient(0deg, rgba(255,255,255,.02) 0 2px, transparent 2px 4px),\n      radial-gradient(500px 260px at 65% 20%, #1a2150 0%, transparent 60%),\n      linear-gradient(160deg, #131a45 0%, #0a0f2c 70%);\n}\n.spt-stage .scene-title {\n   font-weight: 800; letter-spacing: .18em; color: #3a4685; text-transform: uppercase; font-size: .82rem;\n}\n.spt-stage .play {\n      position: absolute; inset: 0; display: grid; place-items: center;\n    background: rgba(4, 7, 22, .3); border: 0; cursor: pointer;\n}\n.spt-stage .play span {\n      width: 62px; height: 62px; border-radius: 50%;\n    background: rgba(255, 0, 153, .85); display: grid; place-items: center;\n    font-size: 1.5rem; color: #fff;\n}\n.spt-stage .play:hover span {\n   background: var(--pink);\n}\n.spt-stage iframe {\n   position: absolute; inset: 0; width: 100%; height: 100%; border: 0;\n}\n.spt-row .tst {\n   border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: .1rem .4rem; border-radius: 6px; font-size: .8rem; flex: none;\n}\n.spt-row .tst:hover {\n   color: #fff; background: rgba(255,255,255,.08);\n}\n.spt-list {\n   display: flex; flex-direction: column; gap: .4rem; margin: .6rem 0 .5rem; max-height: 46vh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; padding-right: .2rem;\n}\n.spt-list::-webkit-scrollbar {\n   width: 8px;\n}\n.spt-list::-webkit-scrollbar-track {\n   background: transparent;\n}\n.spt-list::-webkit-scrollbar-thumb {\n   background: var(--line); border-radius: 4px;\n}\n.spt-row {\n      display: flex; flex-direction: column; gap: .3rem;\n    border: 1px solid var(--line); border-radius: 10px; padding: .5rem .7rem;\n    background: rgba(10, 15, 44, .5);\n}\n.spt-row.off {\n   opacity: .45;\n}\n.spt-row.matched {\n   border-color: var(--pink); box-shadow: 0 0 0 1px var(--pink);\n}\n.spt-row .spt-line1 {\n   display: flex; align-items: center; gap: .5rem; cursor: pointer; user-select: none;\n}\n.spt-row .spt-line1 .chev {\n   color: var(--muted); font-size: .7rem; transition: transform .15s; flex: none;\n}\n.spt-row.open .spt-line1 .chev {\n   transform: rotate(90deg);\n}\n.spt-row .spt-line1 b {\n   flex: 1; min-width: 0; font-size: .88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;\n}\n.spt-row .spt-line2 {\n   display: flex; align-items: center; gap: .7rem; padding-left: 1.1rem;\n}\n.spt-row .spt-line2 .det {\n   flex: 1; min-width: 0;\n}\n.spt-row .spt-line2 .det span {\n   color: var(--muted); font-size: .76rem;\n}\n.spt-row .spt-line2 .det span.warn {\n   color: var(--warn);\n}\n.spt-row .spt-line2 .toggle {\n   width: 36px; height: 20px; flex: none;\n}\n.spt-row .spt-line2 .toggle::after {\n   width: 14px; height: 14px; top: 3px; left: 3px;\n}\n.spt-row .spt-line2 .toggle.on::after {\n   left: 19px;\n}\n.spt-row .rm {\n   border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: .95rem; padding: .15rem .45rem; border-radius: 6px; flex: none;\n}\n.spt-row .rm:hover {\n   color: #ff5c7a; background: rgba(255, 59, 92, .12);\n}\n.spt-add {\n   display: flex; gap: .5rem; margin-top: auto; padding-top: .6rem;\n}\n.spt-add select {\n   flex: 1;\n}\n.spt-add button[data-add] {\n   flex: none; min-width: 2.2rem; font-size: 1.05rem; font-weight: 700;\n}\n.spt-test input {\n   width: 100%;\n}\n.spt-test .lbl {\n   color: var(--muted); font-size: .78rem; margin-bottom: .3rem;\n}\n.spt-test {\n   margin: .8rem 0 .4rem;\n}\n.spt-right-head {\n   display: flex; align-items: center; justify-content: flex-end; gap: .6rem; margin-top: .2rem;\n}\n.spt-right-head label.spt-cd {\n   display: inline-flex; align-items: center; gap: .5rem; color: var(--muted); font-size: .76rem;\n}\n.spt-right-head label.spt-cd input {\n   width: 64px;\n}\n.spt-right-head label.spt-cd input:disabled {\n   opacity: .4;\n}\n.spt-info {\n   margin-top: .6rem; color: var(--muted); font-size: .78rem; line-height: 1.5; display: grid; grid-template-columns: minmax(160px, auto) 1fr; gap: .6rem;\n}\n.spt-info b {\n   color: #fff; font-size: .78rem;\n}\n.spt-info .row-info {\n   display: flex; gap: .4rem; align-items: baseline;\n}\n.spt-info .row-info .k {\n   min-width: 78px; color: var(--muted);\n}\n.spt-info-box {\n   border: 1px solid var(--line); border-radius: 10px; padding: .55rem .75rem; background: rgba(10, 15, 44, .35); min-width: 0;\n}\n.spt-info-box .prompt-text {\n   color: #fff; white-space: pre-wrap; word-break: break-word; max-height: 108px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; margin-top: .25rem;\n}\n.mulligan-topline {\n      display: flex; justify-content: flex-end;\n    color: var(--pink-soft, #ff7ac2); font-weight: 600; font-size: .82rem;\n    margin-bottom: .4rem; font-variant-numeric: tabular-nums;\n}\n@media (max-width: 720px) {\n.spt-info {\n   grid-template-columns: 1fr;\n}\n}}\n.slop-modal .btns {\n   display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1rem;\n}\n.slop-modal .react-menu .react-btn.on {\n   border-color: var(--pink); color: #fff; background: rgba(255, 0, 153, .14);\n}\n.spt-btnrow {\n   display: flex; justify-content: flex-end; gap: .6rem; margin-top: .9rem;\n}\n.spt-check {\n   width: 18px; height: 18px; accent-color: var(--pink); cursor: pointer;\n}\n.spt-enabled {\n   margin: .8rem 0 .5rem;\n}\n.spt-row .spt-edit {\n   display: none;\n}\n.spt-row.open .spt-edit {\n   display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; margin-top: .45rem; width: 100%; border-top: 1px solid var(--line); padding-top: .45rem;\n}\n.spt-row .spt-edit .key-wrap {\n   position: relative; width: 100%;\n}\n.spt-row .spt-edit .key-wrap input {\n   width: 100%; padding-right: 2.4rem;\n}\n.spt-row .spt-edit .key-wrap .key-eye {\n      position: absolute; right: .45rem; top: 50%; transform: translateY(-50%);\n    border: 0; background: transparent; color: var(--muted); cursor: pointer;\n    font-size: .95rem; padding: .2rem .3rem; border-radius: 6px;\n}\n.spt-row .spt-edit .key-wrap .key-eye:hover {\n   color: #fff; background: rgba(255,255,255,.08);\n}\n.spt-row .spt-edit .key-actions {\n   display: flex; justify-content: flex-end; gap: .4rem; width: 100%;\n}\n.spt-row .spt-edit select {\n   width: auto; min-width: 118px;\n}\n.spt-row .spt-edit input[data-patterns] {\n   flex: 1; min-width: 160px;\n}\n.spt-row .spt-edit .spt-kv {\n   display: inline-flex; align-items: center; gap: .45rem; color: var(--muted); font-size: .8rem;\n}\n.spt-row .spt-edit .spt-tier {\n      display: inline-flex; align-items: center; gap: .35rem;\n    color: var(--muted); font-size: .8rem; font-weight: 600;\n    border: 1px solid var(--line); border-radius: 999px; padding: .25rem .7rem;\n    background: transparent; cursor: pointer; font-family: inherit;\n}\n.spt-row .spt-edit .spt-tier:hover {\n   color: #fff;\n}\n.spt-row .spt-edit .spt-tier.on {\n   border-color: var(--pink); color: #fff; background: rgba(255, 0, 153, .14);\n}\n.spt-list.disabled-list {\n   opacity: .5;\n}\n.spt-row .det span.warn {\n   color: var(--warn);\n}\ninput.err {\n   border-color: #ff5c7a !important;\n}\n.spt-save-hint {\n   color: #ff5c7a; font-size: .8rem; margin-top: .6rem; display: none;\n}\n.spt-save-hint.show {\n   display: block;\n}\n.slop-modal .spt-vis {\n   padding: .3rem .7rem; font-size: .8rem;\n}\n.slop-modal .spt-vis.on {\n   border-color: var(--pink); color: #fff; background: rgba(255, 0, 153, .14);\n}\n.slop-modal .spt-vis:disabled {\n   opacity: .4; cursor: default;\n}";
   document.head.appendChild(st);
 })();
 

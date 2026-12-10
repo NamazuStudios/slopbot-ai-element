@@ -89,35 +89,18 @@ body::before {
 .pill.pending  { background: rgba(255, 200, 87, .15); color: var(--warn); }
 .pill.rejected { background: rgba(255, 77, 179, .18); color: var(--pink-soft); }
 
-/* ---- the reaction control + bookmark (the designer's rulings, 2026-12-10) ---- */
-/* The common control: the main body one-taps LIKE always; the chevron (or a
-   right-click) opens the three-emote choice. The leading emote stays the
-   DISPLAY, never the action. */
-.reactions-ctl { display: inline-flex; align-items: center; position: relative; cursor: pointer; user-select: none; }
-.reactions-ctl .react-body { display: inline-flex; align-items: center; gap: .25rem; padding: .12rem .45rem; border-radius: 999px 0 0 999px; }
-.reactions-ctl .react-chev { display: inline-flex; align-items: center; padding: .12rem .4rem; border-left: 1px solid rgba(255,255,255,.12); border-radius: 0 999px 999px 0; font-size: .7rem; color: var(--muted); }
-.reactions-ctl:hover .react-body, .reactions-ctl:hover .react-chev { border-color: var(--pink); color: #fff; }
-.reactions-ctl .react-chev:hover, .reactions-ctl .react-chev.open { color: var(--pink-soft); }
-.reactions-ctl .react-chev.open { transform: rotate(180deg); }
-.reactions-ctl.mine .react-body { border-color: var(--pink); color: var(--pink-soft); }
-.reactions-ctl .react-body:focus-visible, .reactions-ctl .react-chev:focus-visible { outline: 2px solid var(--pink); outline-offset: 1px; }
-/* The choice menu: a small popover under the control; Esc or an outside
-   click closes it; one open at a time. */
-.reactions-ctl .react-menu { position: absolute; top: calc(100% + .3rem); right: 0; z-index: 30; display: flex; gap: .35rem; padding: .4rem; background: var(--panel, #141a45); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 14px 40px rgba(0,0,0,.45); }
-/* THE load-bearing rule: `display: flex` above overrides the hidden
-   attribute's UA display:none — without this, the menu renders ALWAYS
-   VISIBLE and the expand toggle does nothing (seen live, 2026-12-10). */
+/* ---- the heart + bookmark (the simplified reactions, 2026-12-10) ---- */
+/* ONE heart per user per slop: a single toggle button in the action row
+   (height-matched to its siblings via .btn), in the pane header, and on the
+   share page's corner. */
+.heart-btn { display: inline-flex; align-items: center; gap: .28rem; padding: .3rem .7rem; font-size: .85rem; }
+.heart-btn.on { border-color: var(--pink); color: var(--pink-soft); background: rgba(255, 0, 153, .10); }
+.heart-btn:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
+.heart-btn.hdr { padding: .18rem .55rem; font-size: .82rem; }
 .reactions-ctl .react-menu[hidden] { display: none !important; }
-.reactions-ctl .react-menu .react-btn { padding: .28rem .6rem; font-size: .82rem; white-space: nowrap; }
-.reactions-ctl .react-menu .react-btn.on { border-color: var(--pink); color: var(--pink-soft); background: rgba(255, 0, 153, .10); }
-.reactions-ctl .react-menu .react-btn:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
-/* The pill (cards' corner) and the button (pane/share header) flavors. */
-.reactions-pill { border: 1px solid transparent; background: rgba(16,23,64,.6); }
-.reactions-pill .react-body, .reactions-pill .react-chev { border: 1px solid var(--line); }
-.reactions-pill .react-chev { border-left: 0; }
-.reactions-btn { border: 1px solid var(--line); background: rgba(16,23,64,.6); border-radius: 999px; }
-.reactions-btn .react-body, .reactions-btn .react-chev { border: 0; }
-.reactions-btn:hover { border-color: var(--pink); }
+/* The uniform action row: every control matches in height (the ghost-button
+   standard) — the row reads as one strip. */
+.slop-card .row .btn { min-height: 1.72rem; align-items: center; display: inline-flex; }
 /* The bookmark toggle — the corner's second icon (the viewer's list). */
 .bm-ico { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: .95rem; padding: .15rem .4rem; border-radius: 8px; line-height: 1; }
 .bm-ico:hover { color: #fff; background: rgba(255,255,255,.08); }
