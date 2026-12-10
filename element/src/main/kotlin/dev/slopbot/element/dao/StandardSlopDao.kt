@@ -126,6 +126,49 @@ class StandardSlopDao @Inject constructor(
         return true
     }
 
+    // --- the reaction counters (the slop-reactions design, pass 1) ----------------
+
+    override fun applyReactionDelta(name: String, delta: dev.slopbot.element.model.ReactionDelta, atMs: Long): Boolean {
+        // A no-op transition (the idempotent re-cast) never writes.
+        if (delta.none) return true
+        // DATABASE-SIDE atomic $inc — never read-modify-save: a public slop
+        // takes reaction writes from visitors on OTHER streamers' pods, and a
+        // load-mutate-save race across pods would corrupt the cache. The
+        // `$inc`s and the lastReactedAt stamp land in one server-side write.
+        val result = datastore.getCollection(Slop::class.java).updateOne(
+            com.mongodb.client.model.Filters.eq("name", name),
+            com.mongodb.client.model.Updates.combine(
+                com.mongodb.client.model.Updates.inc("reactionLike", delta.like),
+                com.mongodb.client.model.Updates.inc("reactionLaugh", delta.laugh),
+                com.mongodb.client.model.Updates.inc("reactionLove", delta.love),
+                com.mongodb.client.model.Updates.set("lastReactedAt", atMs),
+            ),
+        )
+        return result.matchedCount == 1L
+    }
+
+    override fun setReactionTally(
+        name: String,
+        tally: dev.slopbot.element.model.ReactionTally,
+        atMs: Long?,
+    ): Boolean {
+        // The recount repair: the tally was counted off the reaction
+        // documents (the record); it lands on the cache in one write. The
+        // values may equal the cache (matched-but-unmodified), so the truth
+        // test is the MATCH, not the modification.
+        val updates = mutableListOf(
+            com.mongodb.client.model.Updates.set("reactionLike", tally.like),
+            com.mongodb.client.model.Updates.set("reactionLaugh", tally.laugh),
+            com.mongodb.client.model.Updates.set("reactionLove", tally.love),
+        )
+        if (atMs != null) updates += com.mongodb.client.model.Updates.set("lastReactedAt", atMs)
+        val result = datastore.getCollection(Slop::class.java).updateOne(
+            com.mongodb.client.model.Filters.eq("name", name),
+            com.mongodb.client.model.Updates.combine(*updates.toTypedArray()),
+        )
+        return result.matchedCount == 1L
+    }
+
     // --- the qualified-play credit trail (pass 1) ---------------------------------
 
     override fun recordPlay(play: dev.slopbot.element.model.SlopPlay) {

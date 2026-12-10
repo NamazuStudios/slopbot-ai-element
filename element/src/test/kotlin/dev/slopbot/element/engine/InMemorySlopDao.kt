@@ -50,6 +50,10 @@ class InMemorySlopDao : SlopDao {
         slop.qualifiedPlays30d = previous?.qualifiedPlays30d ?: 0
         slop.lastQualifiedAt = previous?.lastQualifiedAt
         slop.assignmentCount = previous?.assignmentCount ?: 0
+        slop.reactionLike = previous?.reactionLike ?: 0
+        slop.reactionLaugh = previous?.reactionLaugh ?: 0
+        slop.reactionLove = previous?.reactionLove ?: 0
+        slop.lastReactedAt = previous?.lastReactedAt
         slop.source = store.put(slop.name, "text/javascript", slop.name, source.toByteArray(Charsets.UTF_8))
         slops[slop.name] = slop
         return slop
@@ -83,6 +87,27 @@ class InMemorySlopDao : SlopDao {
         val slop = slops[name] ?: return false
         slop.playCount += 1
         slop.lastPlayedAt = System.currentTimeMillis()
+        return true
+    }
+
+    // --- the reaction counters (the slop-reactions design, pass 1) ---------------
+
+    override fun applyReactionDelta(name: String, delta: dev.slopbot.element.model.ReactionDelta, atMs: Long): Boolean {
+        val slop = slops[name] ?: return false
+        if (delta.none) return true
+        slop.reactionLike += delta.like
+        slop.reactionLaugh += delta.laugh
+        slop.reactionLove += delta.love
+        slop.lastReactedAt = atMs
+        return true
+    }
+
+    override fun setReactionTally(name: String, tally: dev.slopbot.element.model.ReactionTally, atMs: Long?): Boolean {
+        val slop = slops[name] ?: return false
+        slop.reactionLike = tally.like
+        slop.reactionLaugh = tally.laugh
+        slop.reactionLove = tally.love
+        if (atMs != null) slop.lastReactedAt = atMs
         return true
     }
 

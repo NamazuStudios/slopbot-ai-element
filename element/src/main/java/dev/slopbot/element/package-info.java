@@ -32,6 +32,7 @@
 @ElementService(dev.slopbot.element.service.SlopOidcIdentity.class)
 @ElementService(dev.slopbot.element.dao.SlopDao.class)
 @ElementService(dev.slopbot.element.dao.SlopAuditDao.class)
+@ElementService(dev.slopbot.element.dao.SlopReactionDao.class)
 @ElementService(dev.slopbot.element.dao.SlopAuditor.class)
 @ElementService(dev.slopbot.element.service.SlopAssetAdmin.class)
 @ElementService(dev.slopbot.element.rest.SlopAuth.class)

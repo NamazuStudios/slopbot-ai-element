@@ -13,9 +13,11 @@ import dev.slopbot.element.service.SlopCommerceScopes
 import dev.slopbot.element.service.SlopOidcIdentity
 import dev.slopbot.element.dao.SlopPodLeaseDao
 import dev.slopbot.element.dao.SlopOverlayKeyDao
+import dev.slopbot.element.dao.SlopReactionDao
 import dev.slopbot.element.dao.SlopTwitchAuthDao
 import dev.slopbot.element.dao.StandardSlopPodLeaseDao
 import dev.slopbot.element.dao.StandardSlopOverlayKeyDao
+import dev.slopbot.element.dao.StandardSlopReactionDao
 import dev.slopbot.element.dao.StandardSlopTwitchAuthDao
 import dev.slopbot.element.dao.SourceStore
 import dev.slopbot.element.dao.StandardSlopAssetDao
@@ -52,6 +54,7 @@ class SlopModule : PrivateModule() {
         bind(SourceStore::class.java).to(GridFsSourceStore::class.java)
         bind(SlopDao::class.java).to(StandardSlopDao::class.java)
         bind(SlopAssetDao::class.java).to(StandardSlopAssetDao::class.java)
+        bind(SlopReactionDao::class.java).to(StandardSlopReactionDao::class.java)
         bind(SlopAuditDao::class.java).to(StandardSlopAuditDao::class.java)
         bind(SlopHistoryDao::class.java).to(StandardSlopHistoryDao::class.java)
 
@@ -156,6 +159,7 @@ class SlopModule : PrivateModule() {
         expose(SlopTwitchAuthDao::class.java)
         expose(SlopOverlayKeyDao::class.java)
         expose(SlopAuditDao::class.java)
+        expose(SlopReactionDao::class.java)
         expose(SlopAuditor::class.java)
         expose(SlopAssetAdmin::class.java)
         expose(SlopAuth::class.java)

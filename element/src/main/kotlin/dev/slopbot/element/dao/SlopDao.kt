@@ -82,6 +82,29 @@ interface SlopDao {
     /** `$inc` play statistics (`store.bumpPlay`). */
     fun bumpPlay(name: String): Boolean
 
+    // --- the reaction counters (the slop-reactions design, pass 1) ----------------
+
+    /**
+     * Applies one reaction counter transition as a DATABASE-SIDE atomic
+     * `$inc` on the slop record — never read-modify-save (a public slop takes
+     * reaction writes from visitors on other streamers' pods, so a
+     * load-mutate-save race across pods would corrupt the cache). The
+     * reaction documents are the record; these counters are the cache, and
+     * `atMs` stamps `lastReactedAt` in the same write.
+     *
+     * @return false when the slop no longer exists (nothing was applied —
+     * the recount is the repair path; the cast itself still stands).
+     */
+    fun applyReactionDelta(name: String, delta: dev.slopbot.element.model.ReactionDelta, atMs: Long): Boolean
+
+    /**
+     * The recount repair: sets all three counters from the tally counted off
+     * the reaction documents — one write, the record repairing the cache
+     * (never the other way around). `atMs` re-stamps `lastReactedAt` when
+     * non-null.
+     */
+    fun setReactionTally(name: String, tally: dev.slopbot.element.model.ReactionTally, atMs: Long?): Boolean
+
     // --- the qualified-play credit trail (the public-slops design, pass 1) ------
 
     /** Appends a play event — every presented/ended stage play lands here,

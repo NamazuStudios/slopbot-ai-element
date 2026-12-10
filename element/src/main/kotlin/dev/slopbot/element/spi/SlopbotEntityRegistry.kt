@@ -33,5 +33,8 @@ class SlopbotEntityRegistry : EntityRegistry {
         dev.slopbot.element.model.SlopPlay::class.java,
         dev.slopbot.element.model.SlopPlayDay::class.java,
         dev.slopbot.element.model.SlopBinding::class.java,
+        // The slop-reactions design (GREENLIT 2026-12-10, pass 1): one
+        // document per (user, slop), unique on (slopId, userId).
+        dev.slopbot.element.model.SlopReaction::class.java,
     )
 }

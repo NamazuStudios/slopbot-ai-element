@@ -118,6 +118,20 @@ class Slop {
      *  binding lifecycle (pass 3). */
     var assignmentCount: Int = 0
 
+    // --- the slop-reactions design (GREENLIT 2026-12-10, pass 1) -----------------
+
+    /** The reaction tally cache — one counter per emote. The shared TOTAL is
+     *  derived (like + laugh + love) and never stored. The `slop_reactions`
+     *  documents are the record; these counters are what a page of cards reads
+     *  (no per-card fan-out), maintained by the same write and repaired by the
+     *  recount. */
+    var reactionLike: Long = 0
+    var reactionLaugh: Long = 0
+    var reactionLove: Long = 0
+
+    /** The most recent cast or switch. */
+    var lastReactedAt: Long? = null
+
     companion object {
         const val MODERATION_PENDING = "PENDING"
         const val MODERATION_APPROVED = "APPROVED"

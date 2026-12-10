@@ -56,6 +56,10 @@ class SlopbotDatabaseProvider @Inject constructor(
                 map(dev.slopbot.element.model.SlopPlay::class.java)
                 map(dev.slopbot.element.model.SlopPlayDay::class.java)
                 map(dev.slopbot.element.model.SlopBinding::class.java)
+                // The slop-reactions design (pass 1): the reaction record —
+                // the unique (slopId, userId) index only exists if the
+                // element's own mapper knows the entity.
+                map(dev.slopbot.element.model.SlopReaction::class.java)
             }
             datastore.ensureIndexes()
             val created = SlopbotDatabase(datastore)
