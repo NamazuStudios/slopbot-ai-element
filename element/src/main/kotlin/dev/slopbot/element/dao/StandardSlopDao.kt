@@ -180,6 +180,40 @@ class StandardSlopDao @Inject constructor(
     private fun dayMinus(day: String, days: Int): String =
         java.time.LocalDate.parse(day).minusDays(days.toLong()).toString()
 
+    // --- publishing & the public gallery (pass 2) ---------------------------------
+
+    override fun setShareToken(name: String, token: String?): Boolean {
+        val slop = findByName(name) ?: return false
+        slop.shareToken = token
+        datastore.save(slop)
+        return true
+    }
+
+    override fun findByShareToken(token: String): Slop? =
+        datastore.find(Slop::class.java)
+            .filter(Filters.eq("shareToken", token))
+            .firstOrNull()
+
+    override fun listPublic(): List<Slop> =
+        datastore.find(Slop::class.java)
+            .filter(
+                Filters.eq("visibility", Slop.VISIBILITY_PUBLIC),
+                Filters.eq("hidden", false),
+                Filters.eq("moderation", Slop.MODERATION_APPROVED),
+                Filters.eq("suspended", false),
+            )
+            .iterator()
+            .toList()
+
+    override fun deleteBindingsForSlop(slopId: String): Int {
+        val bindings = datastore.find(dev.slopbot.element.model.SlopBinding::class.java)
+            .filter(Filters.eq("slopId", slopId))
+            .iterator()
+            .toList()
+        bindings.forEach { datastore.delete(it) }
+        return bindings.size
+    }
+
     override fun setTriggerKey(name: String, key: String?): Boolean {
         val slop = findByName(name) ?: return false
         slop.triggerKey = key

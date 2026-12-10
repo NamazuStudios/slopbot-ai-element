@@ -47,4 +47,9 @@ data class RegistryEntry(
     var lastQualifiedAt: Long? = null,
     /** Channels with an active trigger assignment (owner-facing usage). */
     var assignmentCount: Int = 0,
-)
+    /** Whether THIS channel holds a trigger assignment on the slop (pass 3). */
+    var bound: Boolean = false,
+) {
+    /** The rating IS the qualified-play count (the design: derived, not cast). */
+    val rating: Long get() = qualifiedPlays
+}

@@ -47,6 +47,7 @@ class SlopResource {
     private val slopDao: SlopDao by lazy { element.getServiceLocator().getInstance(SlopDao::class.java) }
     private val auth: SlopAuth by lazy { element.getServiceLocator().getInstance(SlopAuth::class.java) }
     private val overlayKeys: SlopOverlayKeyDao by lazy { element.getServiceLocator().getInstance(SlopOverlayKeyDao::class.java) }
+    private val auditor: dev.slopbot.element.dao.SlopAuditor by lazy { element.getServiceLocator().getInstance(dev.slopbot.element.dao.SlopAuditor::class.java) }
 
     // --- open (overlay) routes -----------------------------------------------------
 
@@ -584,5 +585,103 @@ class SlopResource {
             streamerLogin = user.name ?: "",
         )
         return Response.ok(mapOf("name" to name, "moderation" to "PENDING")).build()
+    }
+
+    // --- publishing, share links & the public gallery (pass 2) -----------------------
+
+    /** The owner's publish / unpublish. A non-owner streamer gets 403; the
+     *  superuser may act on any slop. Every state change is audited. */
+    @POST
+    @Path("/{name}/visibility")
+    @Consumes(MediaType.APPLICATION_JSON)
+    fun setVisibility(
+        @PathParam("name") name: String,
+        body: Map<String, Any?>?,
+        @Context request: jakarta.servlet.http.HttpServletRequest,
+    ): Response {
+        val entry = engine.registryEntry(name)
+        auth.requireStreamerOrSuperuser(request, entry?.streamer?.login)
+        val visibility = body?.get("visibility")?.toString()
+            ?: throw WebApplicationException(Response.status(400).entity(mapOf("error" to "visibility is required")).build())
+        val result = engine.setVisibility(name, visibility)
+        if (result["ok"] != true) {
+            return Response.status(409).entity(result).build()
+        }
+        auditor.record(
+            actor = auth.currentUser(request)?.name,
+            actingAs = null,
+            action = "visibility",
+            target = name,
+            payload = mapOf("visibility" to visibility),
+        )
+        return Response.ok(result).build()
+    }
+
+    /** The owner's share-token rotation — the previous link dies instantly. */
+    @POST
+    @Path("/{name}/share/rotate")
+    fun rotateShareToken(@PathParam("name") name: String, @Context request: jakarta.servlet.http.HttpServletRequest): Response {
+        val entry = engine.registryEntry(name)
+        auth.requireStreamerOrSuperuser(request, entry?.streamer?.login)
+        val result = engine.rotateShareToken(name)
+        if (result["ok"] != true) return Response.status(409).entity(result).build()
+        auditor.record(actor = auth.currentUser(request)?.name, actingAs = null, action = "share-rotate", target = name, payload = null)
+        return Response.ok(result).build()
+    }
+
+    /** The owner's share-link readout (manage-gated — the token never rides an open surface). */
+    @GET
+    @Path("/{name}/share")
+    fun shareLink(@PathParam("name") name: String, @Context request: jakarta.servlet.http.HttpServletRequest): Response {
+        val entry = engine.registryEntry(name)
+        auth.requireStreamerOrSuperuser(request, entry?.streamer?.login)
+        val result = engine.shareLink(name)
+        if (result["ok"] != true) return Response.status(409).entity(result).build()
+        return Response.ok(result).build()
+    }
+
+    /** The share page payload — OPEN: a token resolves any non-private slop,
+     *  the canonical name only a PUBLIC one. 404 for private/retired. */
+    @GET
+    @Path("/share/{tokenOrName}")
+    fun sharePayload(@PathParam("tokenOrName") tokenOrName: String): Response {
+        val payload = engine.sharePayload(tokenOrName)
+            ?: return Response.status(404).entity(mapOf("error" to "no such slop")).build()
+        return Response.ok(payload).build()
+    }
+
+    /** The open public gallery — every PUBLIC slop, filtered and ranked. */
+    @GET
+    @Path("/public")
+    fun publicGallery(
+        @QueryParam("sort") sort: String?,
+        @QueryParam("q") q: String?,
+        @QueryParam("tags") tags: String?,
+        @QueryParam("moderationLevel") moderationLevel: String?,
+        @QueryParam("nsfw") nsfw: String?,
+        @QueryParam("scope") scope: String?,
+        @QueryParam("cursor") cursorRaw: String?,
+        @QueryParam("limit") limitRaw: String?,
+    ): Response {
+        val result = engine.publicGallery(
+            sort = sort,
+            q = q,
+            tags = tags?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }?.ifEmpty { null },
+            moderationLevel = moderationLevel,
+            nsfw = nsfw?.equals("true", ignoreCase = true) ?: false,
+            scope = scope,
+            cursor = cursorRaw?.toIntOrNull() ?: 0,
+            limit = limitRaw?.toIntOrNull() ?: 24,
+        )
+        return Response.ok(result).build()
+    }
+
+    /** One public slop's card — OPEN; 404 unless public. */
+    @GET
+    @Path("/public/{name}")
+    fun publicCard(@PathParam("name") name: String): Response {
+        val card = engine.publicCard(name)
+            ?: return Response.status(404).entity(mapOf("error" to "no such slop")).build()
+        return Response.ok(card).build()
     }
 }

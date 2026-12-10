@@ -147,6 +147,32 @@ class AdminResource {
     fun remove(@PathParam("name") name: String, @HeaderParam(SlopAuth.ACTING_IDENTITY_HEADER) actingAs: String?): Response =
         moderationAction(name, "remove", actingAs) { engine.deleteSlop(it) }
 
+    /** The admin visibility lever (the public-slops design): a SUPERUSER sets
+     *  ANY slop's visibility to any state — the platform's moderation pull and
+     *  restore path alike. Audited with the acting identity. */
+    @POST
+    @Path("/{name}/visibility")
+    @Consumes(MediaType.APPLICATION_JSON)
+    fun visibility(
+        @PathParam("name") name: String,
+        body: Map<String, Any?>?,
+        @HeaderParam(SlopAuth.ACTING_IDENTITY_HEADER) actingAs: String?,
+    ): Response {
+        val user = auth.requireSuperuser()
+        val visibility = body?.get("visibility")?.toString()
+            ?: throw WebApplicationException(Response.status(400).entity(mapOf("error" to "visibility is required")).build())
+        val result = engine.setVisibility(name, visibility)
+        if (result["ok"] != true) return Response.status(409).entity(result).build()
+        audit(
+            actor = user.name,
+            actingAs = actingAs?.trim()?.lowercase() ?: engine.registryEntry(name)?.streamer?.login?.lowercase(),
+            action = "admin-visibility",
+            target = name,
+            payload = mapOf("visibility" to visibility),
+        )
+        return Response.ok(result).build()
+    }
+
     @GET
     @Path("/moderation-queue")
     fun moderationQueue(@HeaderParam(SlopAuth.ACTING_IDENTITY_HEADER) actingAs: String?): Response {

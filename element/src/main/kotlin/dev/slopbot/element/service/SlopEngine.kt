@@ -908,6 +908,7 @@ class SlopEngine @Inject constructor(
         val entry = registered[name] ?: return false
         entry.suspended = value
         slopDao.update(name, SlopPatch(suspended = value))
+        if (value) pullFromPublic(name, "suspended") // the verdict outranks publishing
         events.broadcast("registry", mapOf("registered" to registered.values.toList()))
         events.broadcast("note", mapOf("text" to "${entry.title} ${if (value) "suspended" else "restored"}"))
         return true
@@ -1026,6 +1027,7 @@ class SlopEngine @Inject constructor(
         entry.pending = false
         entry.moderation = Slop.MODERATION_REJECTED
         val doc = slopDao.update(name, SlopPatch(pending = false, moderation = Slop.MODERATION_REJECTED))
+        pullFromPublic(name, "rejected") // the verdict outranks publishing
         if (!reason.isNullOrBlank() && doc != null) {
             try {
                 doc.contentRemarks = (doc.contentRemarks ?: mutableListOf()).toMutableList().apply {
@@ -1303,6 +1305,187 @@ class SlopEngine @Inject constructor(
             "trigger" to trigger,
             "streamerCam" to config.streamerCam(),
             "ctx" to mapOf("streamer" to entry.streamer),
+        )
+    }
+
+    // --- publishing, share links & the public gallery (the public-slops design, pass 2) --
+    //
+    // Visibility is the third axis next to moderation and suspension. The owner
+    // (or a superuser) publishes; the agent never does. Unpublishing is total:
+    // there are no copies, so every assignment stops at once — and an owner's
+    // unpublish clears the bookmarks and assignments outright (the designer's
+    // ruling), while a platform verdict merely leaves them inert.
+
+    /** A fresh share token — 12 random bytes, base64url → 16 URL-safe chars. */
+    private fun mintShareToken(): String {
+        val bytes = ByteArray(12)
+        java.security.SecureRandom().nextBytes(bytes)
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    }
+
+    private val visibilities = setOf(Slop.VISIBILITY_PRIVATE, Slop.VISIBILITY_PUBLIC, Slop.VISIBILITY_UNLISTED)
+
+    /**
+     * The owner's (or a superuser's) publish / unpublish. Leaving PRIVATE
+     * requires APPROVED and not suspended; returning to PRIVATE retires the
+     * share token and — when the slop was public — clears every bookmark and
+     * trigger assignment on it.
+     */
+    fun setVisibility(name: String, visibility: String): Map<String, Any?> {
+        val entry = registered[name]
+        val doc = slopDao.findByName(name)
+        if (entry == null || doc == null) return mapOf("ok" to false, "error" to "no such slop")
+        val state = visibility.trim().uppercase()
+        if (state !in visibilities) return mapOf("ok" to false, "error" to "unknown visibility")
+        if (state != Slop.VISIBILITY_PRIVATE) {
+            if (doc.hidden) return mapOf("ok" to false, "error" to "a deleted slop cannot be published")
+            if (doc.moderation != Slop.MODERATION_APPROVED) return mapOf("ok" to false, "error" to "only approved slops can be published")
+            if (doc.suspended) return mapOf("ok" to false, "error" to "a suspended slop cannot be published")
+        }
+        val wasPublic = doc.visibility != Slop.VISIBILITY_PRIVATE
+        val token = if (state == Slop.VISIBILITY_UNLISTED) (doc.shareToken ?: mintShareToken()) else null
+        slopDao.update(name, SlopPatch(visibility = state, publishedAt = doc.publishedAt ?: now()))
+        slopDao.setShareToken(name, token)
+        entry.visibility = state
+        entry.publishedAt = doc.publishedAt ?: now()
+        var cleared = 0
+        if (state == Slop.VISIBILITY_PRIVATE && wasPublic) {
+            // The owner's withdrawal leaves nothing of the slop on other channels.
+            cleared = slopDao.deleteBindingsForSlop(doc.id.toHexString())
+            entry.assignmentCount = 0
+        }
+        events.broadcast("registry", mapOf("registered" to registered.values.toList()))
+        return mapOf("ok" to true, "visibility" to state, "shareToken" to token, "bindingsCleared" to cleared)
+    }
+
+    /**
+     * A moderation verdict pulls a public slop PRIVATE: the share page goes
+     * 404 and every assignment stops — but the bindings stay saved (inert), so
+     * a reinstatement does not silently strip every channel's setup.
+     */
+    private fun pullFromPublic(name: String, why: String) {
+        val doc = slopDao.findByName(name) ?: return
+        if (doc.visibility == Slop.VISIBILITY_PRIVATE) return
+        slopDao.update(name, SlopPatch(visibility = Slop.VISIBILITY_PRIVATE))
+        slopDao.setShareToken(name, null)
+        registered[name]?.visibility = Slop.VISIBILITY_PRIVATE
+        log.info("slop {} pulled from the public surface: {}", name, why)
+    }
+
+    /** Rotate the share token — the previous link dies instantly. */
+    fun rotateShareToken(name: String): Map<String, Any?> {
+        val doc = slopDao.findByName(name) ?: return mapOf("ok" to false, "error" to "no such slop")
+        if (doc.visibility == Slop.VISIBILITY_PRIVATE) return mapOf("ok" to false, "error" to "a private slop has no share link")
+        val token = mintShareToken()
+        slopDao.setShareToken(name, token)
+        return mapOf("ok" to true, "shareToken" to token, "shareUrl" to "/slop/$token")
+    }
+
+    /** The owner's share-link readout (manage-gated — the token never rides an open surface). */
+    fun shareLink(name: String): Map<String, Any?> {
+        val doc = slopDao.findByName(name) ?: return mapOf("ok" to false, "error" to "no such slop")
+        if (doc.visibility == Slop.VISIBILITY_PRIVATE) return mapOf("ok" to false, "error" to "a private slop has no share link")
+        val canonical = doc.visibility == Slop.VISIBILITY_PUBLIC
+        return mapOf(
+            "ok" to true,
+            "visibility" to doc.visibility,
+            "shareUrl" to if (canonical) "/slop/${doc.name}" else "/slop/${doc.shareToken}",
+            "shareToken" to doc.shareToken,
+        )
+    }
+
+    /** The open share-page payload: the token first, then the canonical name of a PUBLIC slop. */
+    fun sharePayload(tokenOrName: String): Map<String, Any?>? {
+        val doc = slopDao.findByShareToken(tokenOrName)
+            ?: slopDao.findByName(tokenOrName)?.takeIf { it.visibility == Slop.VISIBILITY_PUBLIC }
+            ?: return null
+        if (doc.visibility == Slop.VISIBILITY_PRIVATE || doc.hidden) return null
+        val card = publicCard(doc).toMutableMap()
+        card["shareUrl"] = if (doc.visibility == Slop.VISIBILITY_PUBLIC) "/slop/${doc.name}" else "/slop/${doc.shareToken}"
+        return card
+    }
+
+    /** One PUBLIC slop's card — null (404) unless it is public. */
+    fun publicCard(name: String): Map<String, Any?>? {
+        val doc = slopDao.findByName(name) ?: return null
+        if (doc.visibility != Slop.VISIBILITY_PUBLIC || doc.hidden) return null
+        return publicCard(doc)
+    }
+
+    /** The card shape shared by the gallery, the share page, and the public
+     *  card route — public fields only: never the source, never a share token,
+     *  never a trigger key. */
+    private fun publicCard(doc: Slop): Map<String, Any?> = mapOf(
+        "name" to doc.name,
+        "title" to doc.displayName,
+        "author" to (doc.metadata.author ?: doc.creator?.login ?: "anonymous"),
+        "owner" to doc.streamer?.let { mapOf("login" to it.login, "displayName" to it.displayName) },
+        "creator" to doc.creator?.let { mapOf("login" to it.login, "displayName" to it.displayName) },
+        "rating" to doc.qualifiedPlays,
+        "momentum7d" to doc.qualifiedPlays7d,
+        "momentum30d" to doc.qualifiedPlays30d,
+        "tags" to doc.tags,
+        "moderationLevel" to doc.metadata.moderationLevel,
+        "nsfw" to doc.nsfw,
+        "visibility" to doc.visibility,
+        "publishedAt" to doc.publishedAt,
+        "summary" to doc.metadata.summary,
+        "controls" to doc.metadata.controls,
+        "buildSeconds" to doc.buildMetrics?.totalSeconds,
+        "previewUrl" to "/slop/api/slop/bundle/${doc.name}",
+        // Pass 3 fills these per requester from the trigger assignments.
+        "bound" to false,
+        "bookmarked" to false,
+    )
+
+    /**
+     * The open public gallery — every PUBLIC slop, filtered and ranked. The
+     * default sort is Current popular (7-day qualified plays); the windows read
+     * the daily rollups, never the raw events.
+     */
+    fun publicGallery(
+        sort: String? = null,
+        q: String? = null,
+        tags: List<String>? = null,
+        moderationLevel: String? = null,
+        nsfw: Boolean = false,
+        scope: String? = null,
+        cursor: Int = 0,
+        limit: Int = 24,
+    ): Map<String, Any?> {
+        var docs = slopDao.listPublic().asSequence()
+        val query = q?.trim()?.lowercase().orEmpty()
+        if (query.isNotEmpty()) {
+            docs = docs.filter { d ->
+                d.displayName.lowercase().contains(query) ||
+                    (d.metadata.author ?: "").lowercase().contains(query) ||
+                    (d.creator?.login ?: "").lowercase().contains(query) ||
+                    d.tags.any { it.lowercase().contains(query) }
+            }
+        }
+        val wantedTags = tags?.map { it.trim().lowercase() }?.filter { it.isNotEmpty() }.orEmpty()
+        if (wantedTags.isNotEmpty()) docs = docs.filter { d -> d.tags.any { it.lowercase() in wantedTags } }
+        if (!moderationLevel.isNullOrBlank()) {
+            docs = docs.filter { it.metadata.moderationLevel.equals(moderationLevel.trim(), ignoreCase = true) }
+        }
+        if (!nsfw) docs = docs.filter { !it.nsfw }
+        // `available` / `bookmarked` read the requester's trigger assignments —
+        // pass 3 populates them; until then those scopes degrade to empty.
+        val scoped = if (scope == "available" || scope == "bookmarked") emptySequence() else docs
+        val sorted: List<Slop> = when (sort) {
+            "popular30" -> scoped.sortedWith(compareByDescending<Slop> { it.qualifiedPlays30d }.thenByDescending { it.publishedAt ?: 0L }.thenBy { it.name }).toList()
+            "allTime" -> scoped.sortedWith(compareByDescending<Slop> { it.qualifiedPlays }.thenByDescending { it.publishedAt ?: 0L }.thenBy { it.name }).toList()
+            "new" -> scoped.sortedWith(compareByDescending<Slop> { it.publishedAt ?: 0L }.thenBy { it.name }).toList()
+            "az" -> scoped.sortedBy { it.displayName.lowercase() }.toList()
+            else -> scoped.sortedWith(compareByDescending<Slop> { it.qualifiedPlays7d }.thenByDescending { it.publishedAt ?: 0L }.thenBy { it.name }).toList()
+        }
+        val page = sorted.drop(cursor).take(limit.coerceIn(1, 100))
+        val next = cursor + page.size
+        return mapOf(
+            "items" to page.map { publicCard(it) },
+            "sort" to (sort ?: "popular7"),
+            "total" to sorted.size,
+            "nextCursor" to if (next < sorted.size) next else null,
         )
     }
 

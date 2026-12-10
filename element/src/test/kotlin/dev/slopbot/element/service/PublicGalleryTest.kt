@@ -1,0 +1,242 @@
+package dev.slopbot.element.service
+
+import dev.slopbot.element.dao.SlopPatch
+import dev.slopbot.element.engine.InMemorySlopDao
+import dev.slopbot.element.engine.SlopConfig
+import dev.slopbot.element.engine.SlopEvents
+import dev.slopbot.element.model.Slop
+import dev.slopbot.element.model.SlopBinding
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+/**
+ * Publishing, share links, and the public gallery (the public-slops design,
+ * pass 2): the publish gates, the total unpublish (bindings cleared) versus the
+ * platform pull (bindings kept, inert), the share link's resolution and
+ * rotation, the gallery's sorts/filters/pagination, and the no-leak rule for
+ * public payloads.
+ */
+class PublicGalleryTest {
+
+    private class Harness {
+        val dao = InMemorySlopDao()
+        val events = SlopEvents()
+        val config = SlopConfig(TestCommerce.configProvider())
+        val engine = SlopEngine(
+            dao, SlopEngineTest.NoopAssetDao(), SlopEngineTest.RecordingHistoryDao(),
+            events, config, TestCommerce.provider(), TestCommerce.scopes(), TestCommerce.userDao,
+        )
+
+        var n = 0
+
+        /** An APPROVED slop owned by `savorysailor`, authored by `author-<i>`. */
+        fun seed(title: String, approved: Boolean = true, streamer: String = "savorysailor", nsfw: Boolean = false, tags: List<String> = emptyList()): String {
+            val name = engine.createSlop(
+                code = dev.slopbot.element.engine.validSlopSource(title = title, author = "author${++n}"),
+                creator = dev.slopbot.element.model.Participant(id = "c$n", login = "chatter$n", displayName = "Chatter $n"),
+                streamerLogin = streamer,
+            )
+            if (approved) dao.update(name, SlopPatch(pending = false))
+            dao.update(name, SlopPatch(nsfw = nsfw, tags = tags.ifEmpty { null }))
+            engine.register(dao.findByName(name)!!)
+            return name
+        }
+
+        fun names(result: Map<String, Any?>): List<String> = (result["items"] as List<*>).map { (it as Map<*, *>)["name"].toString() }
+    }
+
+    @Test
+    fun `publishing requires APPROVED and not suspended`() {
+        val h = Harness()
+        val pending = h.seed("Pending", approved = false)
+        assertEquals(false, h.engine.setVisibility(pending, "PUBLIC")["ok"])
+        val approved = h.seed("Approved")
+        val result = h.engine.setVisibility(approved, "PUBLIC")
+        assertEquals(true, result["ok"])
+        assertEquals(Slop.VISIBILITY_PUBLIC, h.dao.findByName(approved)!!.visibility)
+        assertNotNull(h.dao.findByName(approved)!!.publishedAt)
+        assertNull(h.dao.findByName(approved)!!.shareToken) // PUBLIC uses the canonical name link
+        assertEquals(Slop.VISIBILITY_PUBLIC, h.engine.registryEntry(approved)!!.visibility)
+        // A suspended slop cannot be published.
+        h.engine.suspend(approved, true)
+        val other = h.seed("Other")
+        h.engine.suspend(other, true)
+        assertEquals(false, h.engine.setVisibility(other, "PUBLIC")["ok"])
+        assertEquals("unknown visibility", h.engine.setVisibility(h.seed("X"), "WHATEVER")["error"])
+    }
+
+    @Test
+    fun `unlisted mints a token and going private retires it`() {
+        val h = Harness()
+        val name = h.seed("Hidden Gem")
+        val result = h.engine.setVisibility(name, "UNLISTED")
+        assertEquals(true, result["ok"])
+        val token = h.dao.findByName(name)!!.shareToken
+        assertNotNull(token)
+        assertEquals(16, token!!.length)
+        assertTrue(token.all { it.isLetterOrDigit() || it == '-' || it == '_' })
+        // The owner's readout and the open payload both resolve by token.
+        assertEquals("/slop/$token", h.engine.shareLink(name)["shareUrl"])
+        assertNotNull(h.engine.sharePayload(token))
+        // Back to PRIVATE: the token dies.
+        h.engine.setVisibility(name, "PRIVATE")
+        assertNull(h.dao.findByName(name)!!.shareToken)
+        assertNull(h.engine.sharePayload(token))
+        assertEquals(false, h.engine.shareLink(name)["ok"])
+    }
+
+    @Test
+    fun `an owners unpublish clears bookmarks and assignments — a verdict keeps them inert`() {
+        val h = Harness()
+        val name = h.seed("Shared")
+        h.engine.setVisibility(name, "PUBLIC")
+        val doc = h.dao.findByName(name)!!
+        h.dao.bindings.add(SlopBinding().apply { channel = "other"; slopId = doc.id.toHexString(); slopName = name })
+        h.dao.bindings.add(SlopBinding().apply { channel = "third"; slopId = doc.id.toHexString(); slopName = name; bookmarked = true })
+        // Owner unpublish: cleared.
+        val result = h.engine.setVisibility(name, "PRIVATE")
+        assertEquals(2, result["bindingsCleared"])
+        assertTrue(h.dao.bindings.isEmpty())
+        assertEquals(0, h.engine.registryEntry(name)!!.assignmentCount)
+        // Re-publish, then a platform verdict: pulled private, bindings kept.
+        h.engine.setVisibility(name, "PUBLIC")
+        h.dao.bindings.add(SlopBinding().apply { channel = "other"; slopId = doc.id.toHexString(); slopName = name })
+        h.engine.rejectPending(name, "not great")
+        assertEquals(Slop.VISIBILITY_PRIVATE, h.dao.findByName(name)!!.visibility)
+        assertEquals(1, h.dao.bindings.size)
+        // Suspension pulls too.
+        val second = h.seed("Second")
+        h.engine.setVisibility(second, "PUBLIC")
+        h.engine.suspend(second, true)
+        assertEquals(Slop.VISIBILITY_PRIVATE, h.dao.findByName(second)!!.visibility)
+    }
+
+    @Test
+    fun `the share link resolves tokens and canonical names, and rotation kills the old link`() {
+        val h = Harness()
+        val unlisted = h.seed("Unlisted")
+        h.engine.setVisibility(unlisted, "UNLISTED")
+        val old = h.dao.findByName(unlisted)!!.shareToken!!
+        val public = h.seed("Public")
+        h.engine.setVisibility(public, "PUBLIC")
+        // Canonical name resolves only a PUBLIC slop.
+        assertNotNull(h.engine.sharePayload(public))
+        assertNull(h.engine.sharePayload(unlisted)) // unlisted is not discoverable by name
+        assertNotNull(h.engine.sharePayload(old))
+        assertNull(h.engine.sharePayload("no-such-token"))
+        // Rotation.
+        val rotated = h.engine.rotateShareToken(unlisted)
+        val fresh = rotated["shareToken"].toString()
+        assertNotEquals(old, fresh)
+        assertNull(h.engine.sharePayload(old))
+        assertNotNull(h.engine.sharePayload(fresh))
+        // A private slop has nothing to rotate.
+        assertEquals(false, h.engine.rotateShareToken(h.seed("Private"))["ok"])
+    }
+
+    @Test
+    fun `the gallery ranks by the three windows and sorts by new and name`() {
+        val h = Harness()
+        val a = h.seed("Alpha")
+        val b = h.seed("Beta")
+        val c = h.seed("Gamma")
+        listOf(a, b, c).forEach { h.engine.setVisibility(it, "PUBLIC") }
+        fun counters(name: String, all: Long, d7: Long, d30: Long) {
+            val d = h.dao.findByName(name)!!
+            d.qualifiedPlays = all; d.qualifiedPlays7d = d7; d.qualifiedPlays30d = d30
+        }
+        counters(a, all = 100, d7 = 1, d30 = 2)   // the all-time classic
+        counters(b, all = 50, d7 = 40, d30 = 45)  // hot this week
+        counters(c, all = 80, d7 = 5, d30 = 70)   // hot this month
+        // Deterministic publish order (the seeds land within the same millisecond).
+        h.dao.findByName(a)!!.publishedAt = 100L
+        h.dao.findByName(b)!!.publishedAt = 200L
+        h.dao.findByName(c)!!.publishedAt = 300L
+        assertEquals(listOf(b, c, a), h.names(h.engine.publicGallery()))                       // popular7, the default
+        assertEquals(listOf(b, c, a), h.names(h.engine.publicGallery(sort = "popular7")))
+        assertEquals(listOf(c, b, a), h.names(h.engine.publicGallery(sort = "popular30")))
+        assertEquals(listOf(a, c, b), h.names(h.engine.publicGallery(sort = "allTime")))
+        assertEquals(listOf(c, b, a), h.names(h.engine.publicGallery(sort = "new")))             // newest publish first
+        assertEquals(listOf(a, b, c), h.names(h.engine.publicGallery(sort = "az")))
+    }
+
+    @Test
+    fun `the gallery filters by search, tags, moderation level and the NSFW toggle`() {
+        val h = Harness()
+        val cat = h.seed("Cat Piano", tags = listOf("music", "cats"))
+        val dog = h.seed("Dog Trumpet", tags = listOf("music"))
+        val rude = h.seed("Rude Noises", nsfw = true)
+        listOf(cat, dog, rude).forEach { h.engine.setVisibility(it, "PUBLIC") }
+        // NSFW is hidden by default and shown on request.
+        assertEquals(2, (h.engine.publicGallery()["items"] as List<*>).size)
+        assertEquals(3, (h.engine.publicGallery(nsfw = true)["items"] as List<*>).size)
+        // Search covers title, author, and tags.
+        assertEquals(listOf(cat), h.names(h.engine.publicGallery(q = "piano")))
+        assertEquals(listOf(dog), h.names(h.engine.publicGallery(q = "dog")))
+        assertEquals(2, (h.engine.publicGallery(q = "music")["items"] as List<*>).size)
+        assertTrue(h.names(h.engine.publicGallery(q = "author2")).containsAll(listOf(dog))) // the meta author
+        // Tag filter.
+        assertEquals(listOf(cat), h.names(h.engine.publicGallery(tags = listOf("cats"))))
+        // Moderation level (the seeded sources carry the default tier).
+        val level = h.dao.findByName(cat)!!.metadata.moderationLevel
+        assertEquals(2, (h.engine.publicGallery(moderationLevel = level)["items"] as List<*>).size)
+        assertEquals(0, (h.engine.publicGallery(moderationLevel = "no-such-tier")["items"] as List<*>).size)
+        // Private slops never appear.
+        val priv = h.seed("Secret")
+        assertEquals(0, (h.engine.publicGallery(q = "secret")["items"] as List<*>).size)
+    }
+
+    @Test
+    fun `the gallery paginates with a stable cursor`() {
+        val h = Harness()
+        val names = (1..5).map { h.seed("Page $it") }
+        names.forEach { h.engine.setVisibility(it, "PUBLIC") }
+        val first = h.engine.publicGallery(sort = "az", limit = 2)
+        assertEquals(2, (first["items"] as List<*>).size)
+        assertEquals(2, first["nextCursor"])
+        val second = h.engine.publicGallery(sort = "az", limit = 2, cursor = 2)
+        assertEquals(2, (second["items"] as List<*>).size)
+        assertEquals(4, second["nextCursor"])
+        val third = h.engine.publicGallery(sort = "az", limit = 2, cursor = 4)
+        assertEquals(1, (third["items"] as List<*>).size)
+        assertNull(third["nextCursor"])
+        assertEquals(5, first["total"])
+    }
+
+    @Test
+    fun `the available and bookmarked scopes degrade to empty until bindings land`() {
+        val h = Harness()
+        val name = h.seed("Scope")
+        h.engine.setVisibility(name, "PUBLIC")
+        assertEquals(0, (h.engine.publicGallery(scope = "available")["items"] as List<*>).size)
+        assertEquals(0, (h.engine.publicGallery(scope = "bookmarked")["items"] as List<*>).size)
+        assertEquals(1, (h.engine.publicGallery(scope = "all")["items"] as List<*>).size)
+    }
+
+    @Test
+    fun `public payloads never carry the source, a share token, or a trigger key`() {
+        val h = Harness()
+        val name = h.seed("No Leaks")
+        h.dao.setTriggerKey(name, "trigger-secret")
+        h.engine.setVisibility(name, "PUBLIC")
+        val publicKeys = h.engine.publicCard(name)!!.keys
+        assertFalse(publicKeys.any { it.contains("source", ignoreCase = true) })
+        assertFalse(publicKeys.any { it.contains("token", ignoreCase = true) })
+        assertFalse(publicKeys.any { it.contains("key", ignoreCase = true) })
+        // A PUBLIC card exposes no token because there is none; the UNLISTED
+        // share payload must not carry its own token either.
+        h.engine.setVisibility(name, "UNLISTED")
+        val token = h.dao.findByName(name)!!.shareToken!!
+        val shareKeys = h.engine.sharePayload(token)!!.keys
+        assertFalse(shareKeys.contains("shareToken"))
+        assertTrue(shareKeys.contains("shareUrl")) // the link itself, never the credential
+        assertEquals("/slop/$token", h.engine.sharePayload(token)!!["shareUrl"])
+        // The public card route answers 404 (null) for an unlisted slop.
+        assertNull(h.engine.publicCard(name))
+    }
+}

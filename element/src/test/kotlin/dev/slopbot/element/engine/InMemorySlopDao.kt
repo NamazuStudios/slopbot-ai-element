@@ -62,6 +62,7 @@ class InMemorySlopDao : SlopDao {
         patch.cooldownSeconds?.let { slop.cooldownSeconds = it; touched = true }
         patch.slopCommand?.let { slop.slopCommand = it; touched = true }
         patch.suspended?.let { slop.suspended = it; touched = true }
+        patch.nsfw?.let { slop.nsfw = it; touched = true }
         patch.pending?.let { slop.moderation = if (it) Slop.MODERATION_PENDING else Slop.MODERATION_APPROVED; touched = true }
         patch.moderation?.let { slop.moderation = it; touched = true }
         patch.title?.let { slop.displayName = it; touched = true }
@@ -115,6 +116,29 @@ class InMemorySlopDao : SlopDao {
     override fun qualifiedPlaysSince(name: String, sinceDay: String): Long {
         val slopId = slops[name]?.id?.toHexString() ?: return 0
         return playDays.filterKeys { it.startsWith("$slopId|") && it.substringAfter('|') >= sinceDay }.values.sum()
+    }
+
+    // --- publishing & the public gallery (pass 2) ---------------------------------
+
+    /** The trigger assignments — pass 3 populates; pass 2 only clears them. */
+    val bindings = java.util.concurrent.CopyOnWriteArrayList<dev.slopbot.element.model.SlopBinding>()
+
+    override fun setShareToken(name: String, token: String?): Boolean {
+        val slop = slops[name] ?: return false
+        slop.shareToken = token
+        return true
+    }
+
+    override fun findByShareToken(token: String): Slop? = slops.values.firstOrNull { it.shareToken == token }
+
+    override fun listPublic(): List<Slop> = slops.values.filter {
+        it.visibility == Slop.VISIBILITY_PUBLIC && !it.hidden && it.moderation == Slop.MODERATION_APPROVED && !it.suspended
+    }
+
+    override fun deleteBindingsForSlop(slopId: String): Int {
+        val doomed = bindings.filter { it.slopId == slopId }
+        bindings.removeAll(doomed.toSet())
+        return doomed.size
     }
 
     override fun setTriggerKey(name: String, key: String?): Boolean {

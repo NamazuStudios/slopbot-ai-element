@@ -100,6 +100,22 @@ interface SlopDao {
     /** The sum of a slop's daily rollups on or after [sinceDay] (`yyyy-MM-dd`). */
     fun qualifiedPlaysSince(name: String, sinceDay: String): Long
 
+    // --- publishing & the public gallery (the public-slops design, pass 2) --------
+
+    /** Sets or retires the UNLISTED share token (null retires). */
+    fun setShareToken(name: String, token: String?): Boolean
+
+    /** The slop behind a share token, if any. */
+    fun findByShareToken(token: String): Slop?
+
+    /** Every PUBLIC, approved, unsuspended, non-hidden slop — the gallery's candidate set. */
+    fun listPublic(): List<Slop>
+
+    /** Removes every trigger assignment/bookmark on a slop — the owner's
+     *  unpublish (the designer's ruling: clearing them; a platform verdict
+     *  leaves bindings in place, inert). Returns the number removed. */
+    fun deleteBindingsForSlop(slopId: String): Int
+
     /**
      * Deletes the record, its source bytes, and its own (non-shared) assets.
      */
