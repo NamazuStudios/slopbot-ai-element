@@ -5,394 +5,558 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>slopbot.gg — Dashboard</title>
 <link rel="stylesheet" href="/slopbot-ui.css">
-<style>
-  body { display: flex; overflow: hidden; }
-
-  /* ---- left drawer ---- */
-  aside {
-    width: 240px; min-width: 240px; height: 100vh;
+<style>body {
+   display: flex; overflow: hidden;
+}
+aside {
+      width: 240px; min-width: 240px; height: 100vh;
     background: rgba(7, 11, 34, .75);
     border-right: 1px solid var(--line);
     display: flex; flex-direction: column;
     padding: 1rem .8rem;
     transition: width .18s ease, min-width .18s ease;
     min-height: 100vh;
-  }
-  aside.collapsed { width: 64px; min-width: 64px; }
-  aside .logo { padding: .4rem .6rem 1.2rem; font-size: 1.05rem; white-space: nowrap; }
-  aside.collapsed .logo span, aside.collapsed .navlabel, aside.collapsed .drawer-head, aside.collapsed .copy-link { display: none; }
-  nav { display: flex; flex-direction: column; gap: .25rem; }
-  nav a, nav button {
-    display: flex; align-items: center; gap: .7rem;
+}
+aside.collapsed {
+   width: 64px; min-width: 64px; overflow: hidden;
+}
+aside .logo {
+   padding: .4rem .6rem 1.2rem; font-size: 1.05rem; white-space: nowrap;
+}
+aside .logo .sb-mark {
+   display: none;
+}
+aside.collapsed .logo .full-mark, aside.collapsed .logo .dash-mark,
+  aside.collapsed .navlabel, aside.collapsed .drawer-head, aside.collapsed .copy-link, aside.collapsed .out-arrow {
+   display: none;
+}
+aside.collapsed .logo .sb-mark {
+   display: inline;
+}
+aside.collapsed .logo {
+   text-align: center; padding-left: 0; padding-right: 0;
+}
+aside.collapsed nav a, aside.collapsed nav button {
+   justify-content: center; padding: .6rem 0; gap: 0;
+}
+nav {
+   display: flex; flex-direction: column; gap: .25rem;
+}
+nav a, nav button {
+      display: flex; align-items: center; gap: .7rem;
     padding: .6rem .7rem; border-radius: 10px;
     border: 0; background: transparent;
     color: var(--muted); font: inherit; font-weight: 600; font-size: .92rem;
     text-decoration: none; cursor: pointer; text-align: left; width: 100%;
-  }
-  nav a:hover, nav button:hover { background: rgba(255,255,255,.06); color: #fff; }
-  nav .active { background: rgba(255, 0, 153, .16); color: #fff; }
-  nav .ic { width: 20px; text-align: center; flex: none; }
-  .divider { border-top: 1px solid var(--line); margin: .6rem .3rem; }
-  .drawer-head { font-size: .7rem; letter-spacing: .12em; text-transform: uppercase; color: #6d76a8; padding: .8rem .7rem .3rem; }
-  .collapse-btn { margin-top: auto; }
-  .out-arrow { margin-left: auto; }
-  .copy-link {
+}
+nav a:hover, nav button:hover {
+   background: rgba(255,255,255,.06); color: #fff;
+}
+nav .active {
+   background: rgba(255, 0, 153, .16); color: #fff;
+}
+nav .ic {
+   width: 20px; text-align: center; flex: none;
+}
+.divider {
+   border-top: 1px solid var(--line); margin: .6rem .3rem;
+}
+.drawer-head {
+   font-size: .7rem; letter-spacing: .12em; text-transform: uppercase; color: #6d76a8; padding: .8rem .7rem .3rem;
+}
+.collapse-btn {
+   margin-top: auto;
+}
+.out-arrow {
+   margin-left: 0;
+}
+nav .navlabel {
+   flex: 1; min-width: 0;
+}
+.copy-link {
+      width: 1.55rem; height: 1.55rem; padding: 0;
+    display: inline-flex; align-items: center; justify-content: center;
     border: 1px solid var(--line); background: transparent; color: var(--muted);
-    border-radius: 6px; cursor: pointer; font-size: .78rem; padding: .1rem .3rem; margin-right: .3rem;
-  }
-  .copy-link:hover { color: #fff; border-color: var(--pink); }
-  .copy-link.copied { color: var(--ok); border-color: var(--ok); }
-
-  main { flex: 1; height: 100vh; overflow-y: auto; padding: 1.6rem 2rem; min-width: 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-  main::-webkit-scrollbar { width: 10px; }
-  main::-webkit-scrollbar-track { background: transparent; }
-  main::-webkit-scrollbar-thumb { background: var(--line); border-radius: 5px; }
-  .page-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 1.2rem; }
-  .page-head h1 { font-size: 1.4rem; margin: 0; }
-  .page-head .who { display: flex; align-items: center; gap: .6rem; color: var(--muted); font-size: .9rem; }
-  .avatar { width: 32px; height: 32px; border-radius: 50%; background: linear-gradient(135deg, var(--pink), #1a2150); }
-
-  .pane { display: none; }
-  .pane.active { display: block; }
-
-  /* slops grid + search/sort bar */
-  .slops-bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .9rem; flex-wrap: wrap; }
-  .sort-group { display: inline-flex; gap: .15rem; padding: .2rem; border: 1px solid var(--line); border-radius: 999px; background: rgba(10, 15, 44, .5); }
-  .sort-opt { padding: .3rem .95rem; border-radius: 999px; font-size: .8rem; font-weight: 600; color: var(--muted); cursor: pointer; user-select: none; }
-  .sort-opt:hover { color: #fff; }
-  .sort-opt.active { background: rgba(255, 0, 153, .18); color: #fff; box-shadow: 0 0 0 1px var(--pink); }
-  .slops-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .9rem; }
-  .slops-bar-right { display: flex; align-items: center; gap: .8rem; }
-  .nsfw-vis { display: inline-flex; align-items: center; gap: .45rem; color: var(--muted); font-size: .82rem; cursor: pointer; user-select: none; }
-  .nsfw-vis:hover { color: #fff; }
-
-  /* the NSFW glass over blurred cards */
-  .slop-card { position: relative; }
-  .slop-card.nsfw .slop-inner, .slop-card.is-rejected .slop-inner { filter: blur(7px); pointer-events: none; }
-  .slop-card .glass {
-    position: absolute; inset: 0; z-index: 2;
+    border-radius: 4px; cursor: pointer; font-size: .8rem; flex: none; margin-right: .35rem;
+}
+.copy-link:hover {
+   color: #fff; border-color: var(--pink);
+}
+.copy-link.copied {
+   color: var(--ok); border-color: var(--ok);
+}
+main {
+   flex: 1; height: 100vh; overflow-y: auto; padding: 1.6rem 2rem; min-width: 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+}
+main::-webkit-scrollbar {
+   width: 10px;
+}
+main::-webkit-scrollbar-track {
+   background: transparent;
+}
+main::-webkit-scrollbar-thumb {
+   background: var(--line); border-radius: 5px;
+}
+.page-head {
+   display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 1.2rem;
+}
+.page-head h1 {
+   font-size: 1.4rem; margin: 0;
+}
+.page-head .who {
+   display: flex; align-items: center; gap: .6rem; color: var(--muted); font-size: .9rem;
+}
+.avatar {
+   width: 32px; height: 32px; border-radius: 50%; background: linear-gradient(135deg, var(--pink), #1a2150);
+}
+.pane {
+   display: none;
+}
+.pane.active {
+   display: block;
+}
+.slops-bar {
+   display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .9rem; flex-wrap: wrap;
+}
+.sort-group {
+   display: inline-flex; gap: .15rem; padding: .2rem; border: 1px solid var(--line); border-radius: 999px; background: rgba(10, 15, 44, .5);
+}
+.sort-opt {
+   padding: .3rem .95rem; border-radius: 999px; font-size: .8rem; font-weight: 600; color: var(--muted); cursor: pointer; user-select: none;
+}
+.sort-opt:hover {
+   color: #fff;
+}
+.sort-opt.active {
+   background: rgba(255, 0, 153, .18); color: #fff; box-shadow: 0 0 0 1px var(--pink);
+}
+.slops-grid {
+   display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .9rem;
+}
+.slops-bar-right {
+   display: flex; align-items: center; gap: .8rem;
+}
+.nsfw-vis {
+   display: inline-flex; align-items: center; gap: .45rem; color: var(--muted); font-size: .82rem; cursor: pointer; user-select: none;
+}
+.nsfw-vis:hover {
+   color: #fff;
+}
+.slop-card {
+   position: relative;
+}
+.slop-card.nsfw .slop-inner, .slop-card.is-rejected .slop-inner {
+   filter: blur(7px); pointer-events: none;
+}
+.slop-card .glass {
+      position: absolute; inset: 0; z-index: 2;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3rem;
     border-radius: 14px; cursor: pointer;
     background: rgba(10, 15, 44, .4);
     backdrop-filter: blur(3px);
     border: 1px solid rgba(255, 0, 153, .35);
-  }
-  .slop-card .glass .tag { font-weight: 800; letter-spacing: .12em; color: var(--pink-soft); font-size: .8rem; }
-  .slop-card .glass em { color: var(--muted); font-size: .72rem; font-style: normal; }
-  .slop-card .glass.asking { border-color: var(--pink); background: rgba(10, 15, 44, .65); }
-  .slop-card .glass .ask { display: flex; gap: .5rem; }
-  .slop-card .glass .ask b {
-    cursor: pointer; padding: .25rem .95rem; border: 1px solid var(--line);
+}
+.slop-card .glass .tag {
+   font-weight: 800; letter-spacing: .12em; color: var(--pink-soft); font-size: .8rem;
+}
+.slop-card .glass em {
+   color: var(--muted); font-size: .72rem; font-style: normal;
+}
+.slop-card .glass.asking {
+   border-color: var(--pink); background: rgba(10, 15, 44, .65);
+}
+.slop-card .glass .ask {
+   display: flex; gap: .5rem;
+}
+.slop-card .glass .ask b {
+      cursor: pointer; padding: .25rem .95rem; border: 1px solid var(--line);
     border-radius: 999px; font-weight: 700; font-size: .8rem; color: var(--muted);
-  }
-  .slop-card .glass .ask b:hover { color: #fff; }
-  .slop-card .glass .ask [data-yes] { color: #fff; border-color: var(--pink); background: rgba(255, 0, 153, .3); }
-  .slop-card .glass .ask b.del { color: #ff5c7a; border-color: rgba(255, 92, 122, .4); }
-  .slop-card .glass .ask b.del:hover { color: #fff; border-color: #ff5c7a; background: rgba(255, 59, 92, .18); }
-  .slop-card .glass .ask b.del .sure-ask { color: #fff; }
-  .slop-card h4 { margin: 0 0 .3rem; font-size: 1rem; }
-  .slop-card .by { color: var(--muted); font-size: .8rem; margin-bottom: .6rem; }
-  .slop-card .row { display: flex; align-items: center; justify-content: space-between; }
-
-  /* workshop */
-  .workshop { display: grid; grid-template-columns: 1.4fr 1fr; gap: 1rem; align-items: start; }
-  .workshop-left { display: flex; flex-direction: column; gap: .5rem; min-width: 0; }
-  .workshop-right { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
-  /* The build cards: one line collapsed, expandable to the detail */
-  .build-card { border: 1px solid var(--line); border-radius: .5rem; margin-bottom: .45rem; background: rgba(10, 15, 44, .5); }
-  .build-line { display: flex; align-items: center; gap: .55rem; padding: .45rem .6rem; cursor: pointer; }
-  .build-line:hover { background: rgba(255, 0, 153, .08); }
-  .build-line .st { width: .55rem; height: .55rem; border-radius: 50%; flex: none; }
-  .build-line .st.buildqueued { background: #6d76a8; }
-  .build-line .st.generating { background: var(--warn); animation: pulse 1.2s infinite; }
-  .build-line .st.failed { background: #ff5f7a; }
-  .build-line .st.complete { background: #35c07f; }
-  .build-line .st-label { font-size: .68rem; color: var(--muted); flex: none; min-width: 5.4rem; }
-  .build-line .st-label.complete { color: #35c07f; }
-  .build-line .st-label.generating { color: var(--warn); }
-  .build-line .st-label.failed { color: #ff5f7a; }
-  .build-line .who2 { color: var(--muted); font-size: .78rem; flex: none; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .build-line .what { font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
-  .build-line .chev { color: var(--muted); flex: none; transition: transform .15s; }
-  .build-card.open .chev { transform: rotate(90deg); }
-  .build-detail { display: none; border-top: 1px solid var(--line); padding: .6rem; font-size: .85rem; }
-  .build-card.open .build-detail { display: block; }
-  .build-detail .kv2 { display: grid; grid-template-columns: auto 1fr; gap: .2rem .7rem; margin-bottom: .5rem; }
-  .build-detail .kv2 .k { color: var(--muted); }
-  .build-detail .creator-row { display: flex; align-items: center; gap: .5rem; margin-bottom: .5rem; }
-  .build-detail .creator-row img { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; }
-  .build-detail .btnrow { display: flex; gap: .45rem; margin-top: .55rem; }
-  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
-  .ov-card .set-body { padding-top: .85rem; }
-  .ov-card .nested { display: none; }
-  .ov-card .nested.nested-open { display: block; margin-top: .8rem; }
-  .adv-row { margin-top: .7rem; display: flex; }
-  .expander.lit { border-color: var(--pink); color: #fff; background: rgba(255, 0, 153, .18); }
-  textarea {
-    width: 100%; min-height: 260px; border-radius: 10px; border: 1px solid var(--line);
+}
+.slop-card .glass .ask b:hover {
+   color: #fff;
+}
+.slop-card .glass .ask [data-yes] {
+   color: #fff; border-color: var(--pink); background: rgba(255, 0, 153, .3);
+}
+.slop-card .glass .ask b.del {
+   color: #ff5c7a; border-color: rgba(255, 92, 122, .4);
+}
+.slop-card .glass .ask b.del:hover {
+   color: #fff; border-color: #ff5c7a; background: rgba(255, 59, 92, .18);
+}
+.slop-card .glass .ask b.del .sure-ask {
+   color: #fff;
+}
+.slop-card h4 {
+   margin: 0 0 .3rem; font-size: 1rem;
+}
+.slop-card .by {
+   color: var(--muted); font-size: .8rem; margin-bottom: .6rem;
+}
+.slop-card .row {
+   display: flex; align-items: center; justify-content: space-between;
+}
+.workshop {
+   display: grid; grid-template-columns: 1.4fr 1fr; gap: 1rem; align-items: start;
+}
+.workshop-left {
+   display: flex; flex-direction: column; gap: .5rem; min-width: 0;
+}
+.workshop-right {
+   display: flex; flex-direction: column; gap: 1rem; min-width: 0;
+}
+.build-card {
+   border: 1px solid var(--line); border-radius: .5rem; margin-bottom: .45rem; background: rgba(10, 15, 44, .5);
+}
+.build-line {
+   display: flex; align-items: center; gap: .55rem; padding: .45rem .6rem; cursor: pointer;
+}
+.build-line:hover {
+   background: rgba(255, 0, 153, .08);
+}
+.build-line .st {
+   width: .55rem; height: .55rem; border-radius: 50%; flex: none;
+}
+.build-line .st.buildqueued {
+   background: #6d76a8;
+}
+.build-line .st.generating {
+   background: var(--warn); animation: pulse 1.2s infinite;
+}
+.build-line .st.failed {
+   background: #ff5f7a;
+}
+.build-line .st.complete {
+   background: #35c07f;
+}
+.build-line .st-label {
+   font-size: .68rem; color: var(--muted); flex: none; min-width: 5.4rem;
+}
+.build-line .st-label.complete {
+   color: #35c07f;
+}
+.build-line .st-label.generating {
+   color: var(--warn);
+}
+.build-line .st-label.failed {
+   color: #ff5f7a;
+}
+.build-line .who2 {
+   color: var(--muted); font-size: .78rem; flex: none; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.build-line .what {
+   font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1;
+}
+.build-line .chev {
+   color: var(--muted); flex: none; transition: transform .15s;
+}
+.build-card.open .chev {
+   transform: rotate(90deg);
+}
+.build-detail {
+   display: none; border-top: 1px solid var(--line); padding: .6rem; font-size: .85rem;
+}
+.build-card.open .build-detail {
+   display: block;
+}
+.build-detail .kv2 {
+   display: grid; grid-template-columns: auto 1fr; gap: .2rem .7rem; margin-bottom: .5rem;
+}
+.build-detail .kv2 .k {
+   color: var(--muted);
+}
+.build-detail .creator-row {
+   display: flex; align-items: center; gap: .5rem; margin-bottom: .5rem;
+}
+.build-detail .creator-row img {
+   width: 28px; height: 28px; border-radius: 50%; object-fit: cover;
+}
+.build-detail .btnrow {
+   display: flex; gap: .45rem; margin-top: .55rem;
+}
+@keyframes pulse {
+   0%,100% { opacity: 1; } 50% { opacity: .35; }
+}
+.ov-card .set-body {
+   padding-top: .85rem;
+}
+.ov-card .nested {
+   display: none;
+}
+.ov-card .nested.nested-open {
+   display: block; margin-top: .8rem;
+}
+.adv-row {
+   margin-top: .7rem; display: flex;
+}
+.expander.lit {
+   border-color: var(--pink); color: #fff; background: rgba(255, 0, 153, .18);
+}
+textarea {
+      width: 100%; min-height: 260px; border-radius: 10px; border: 1px solid var(--line);
     background: #0a0f2c; color: var(--text); font: 13px/1.5 ui-monospace, monospace; padding: .8rem;
-  }
-  label.f { display: block; margin: .8rem 0 .25rem; color: var(--muted); font-size: .85rem; }
-
-  /* =========================================================
-     Settings — one uniform card grid. Every setting is a card;
-     every card is the same padding, the same grid (label left,
-     control right), the same vertical rhythm. Expandable cards
-     open a body region INSIDE the card, so the rows never shift.
-     ========================================================= */
-  .settings { max-width: 760px; display: flex; flex-direction: column; gap: .5rem; }
-  .set-card { padding: 1rem 1.1rem; }
-  .set-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 1rem; }
-  .set-row .lab b { display: block; font-size: .95rem; }
-  .set-row .lab span { color: var(--muted); font-size: .82rem; }
-  .set-ctl { display: flex; align-items: center; gap: .7rem; min-height: 38px; justify-content: flex-end; }
-  select.set-input, input.set-input {
-    border-radius: 8px; border: 1px solid var(--line);
+}
+label.f {
+   display: block; margin: .8rem 0 .25rem; color: var(--muted); font-size: .85rem;
+}
+.settings {
+   max-width: 760px; display: flex; flex-direction: column; gap: .5rem;
+}
+.set-card {
+   padding: 1rem 1.1rem;
+}
+.set-row {
+   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 1rem;
+}
+.set-row .lab b {
+   display: block; font-size: .95rem;
+}
+.set-row .lab span {
+   color: var(--muted); font-size: .82rem;
+}
+.set-ctl {
+   display: flex; align-items: center; gap: .7rem; min-height: 38px; justify-content: flex-end;
+}
+select.set-input, input.set-input {
+      border-radius: 8px; border: 1px solid var(--line);
     background: #0a0f2c; color: var(--text); padding: .45rem .7rem; font: inherit;
     height: 38px;
-  }
-  select.set-input { width: 240px; }
-  input.set-input.num { width: 88px; text-align: right; }
-  .set-body { display: none; margin-top: .85rem; padding-top: .85rem; border-top: 1px solid var(--line); }
-  .set-card.expanded .set-body { display: block; }
-  .set-body textarea { min-height: 88px; }
-  .set-body .hint { color: #6d76a8; font-size: .78rem; margin-top: .5rem; }
-
-  /* toggle */
-  .toggle { width: 44px; height: 24px; border-radius: 999px; background: var(--line); position: relative; border: 0; cursor: pointer; flex: none; }
-  .toggle::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s; }
-  .toggle.on { background: var(--pink); }
-  .toggle.on::after { left: 23px; }
-
-  /* the expander chip — lights up pink when its card is expanded */
-  .expander {
-    display: inline-flex; align-items: center; gap: .45rem;
+}
+select.set-input {
+   width: 240px;
+}
+input.set-input.num {
+   width: 88px; text-align: right;
+}
+.set-body {
+   display: none; margin-top: .85rem; padding-top: .85rem; border-top: 1px solid var(--line);
+}
+.set-card.expanded .set-body {
+   display: block;
+}
+.set-body textarea {
+   min-height: 88px;
+}
+.set-body .hint {
+   color: #6d76a8; font-size: .78rem; margin-top: .5rem;
+}
+.toggle {
+   width: 44px; height: 24px; border-radius: 999px; background: var(--line); position: relative; border: 0; cursor: pointer; flex: none;
+}
+.toggle::after {
+   content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s;
+}
+.toggle.on {
+   background: var(--pink);
+}
+.toggle.on::after {
+   left: 23px;
+}
+.expander {
+      display: inline-flex; align-items: center; gap: .45rem;
     color: var(--muted); font-size: .8rem; font-weight: 600; cursor: pointer; user-select: none;
     border: 1px solid var(--line); border-radius: 8px; padding: .3rem .75rem;
     transition: all .12s;
-  }
-  .expander:hover { color: #fff; }
-  .settings .set-card.expanded .expander {
-    border-color: var(--pink); color: #fff; background: rgba(255, 0, 153, .18);
-  }
-
-  /* chat command rows — identical for both commands */
-  .cmd-input { display: flex; align-items: center; gap: .1rem; transition: opacity .15s; }
-  .cmd-input > b { color: var(--pink-soft); font-size: 1.05rem; padding-right: .15rem; }
-  .cmd-input input { width: 130px; }
-  .cmd-input.off { opacity: .4; }
-  .cmd-block { border-top: 1px solid var(--line); margin-top: .75rem; padding-top: .75rem; }
-  .cmd-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-  .cmd-head .lab b { display: block; font-size: .95rem; }
-  .cmd-head .lab span { color: var(--muted); font-size: .82rem; }
-  .cmd-fields { display: flex; align-items: center; gap: .5rem; margin-top: .55rem; transition: opacity .15s; }
-  .cmd-fields select { width: 190px; }
-  .cmd-fields.off { opacity: .4; }
-
-  /* cam picker */
-  .cam-stage {
-    position: relative; width: 100%; aspect-ratio: 16 / 9;
+}
+.expander:hover {
+   color: #fff;
+}
+.settings .set-card.expanded .expander {
+      border-color: var(--pink); color: #fff; background: rgba(255, 0, 153, .18);
+}
+.cmd-input {
+   display: flex; align-items: center; gap: .1rem; transition: opacity .15s;
+}
+.cmd-input > b {
+   color: var(--pink-soft); font-size: 1.05rem; padding-right: .15rem;
+}
+.cmd-input input {
+   width: 130px;
+}
+.cmd-input.off {
+   opacity: .4;
+}
+.cmd-block {
+   border-top: 1px solid var(--line); margin-top: .75rem; padding-top: .75rem;
+}
+.cmd-head {
+   display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+}
+.cmd-head .lab b {
+   display: block; font-size: .95rem;
+}
+.cmd-head .lab span {
+   color: var(--muted); font-size: .82rem;
+}
+.cmd-fields {
+   display: flex; align-items: center; gap: .5rem; margin-top: .55rem; transition: opacity .15s;
+}
+.cmd-fields select {
+   width: 190px;
+}
+.cmd-fields.off {
+   opacity: .4;
+}
+.cam-stage {
+      position: relative; width: 100%; aspect-ratio: 16 / 9;
     border-radius: 12px; overflow: hidden;
     border: 1px solid var(--line);
     background: #0a0f2c;
     user-select: none; touch-action: none;
-  }
-  .cam-stage iframe {
-    position: absolute; inset: 0; width: 100%; height: 100%; border: 0;
+}
+.cam-stage iframe {
+      position: absolute; inset: 0; width: 100%; height: 100%; border: 0;
     pointer-events: none; /* the drag surface owns the pointer; the stream plays muted beneath */
-  }
-  .cam-stage .live {
-    position: absolute; top: 10px; left: 10px; z-index: 2;
+}
+.cam-stage .live {
+      position: absolute; top: 10px; left: 10px; z-index: 2;
     background: rgba(7, 11, 34, .8); border: 1px solid var(--line);
     border-radius: 6px; padding: .15rem .5rem;
     font-size: .7rem; font-weight: 800; letter-spacing: .08em; color: #ff5c5c;
-  }
-  .cam-rect {
-    position: absolute; z-index: 3;
+}
+.cam-rect {
+      position: absolute; z-index: 3;
     border: 2px dashed var(--pink);
     background: rgba(255, 0, 153, .12);
     cursor: move;
     box-shadow: 0 0 0 1px rgba(255, 0, 153, .25), 0 8px 24px rgba(255, 0, 153, .15);
-  }
-  .cam-rect .cam-tag {
-    position: absolute; top: -22px; left: 0;
+}
+.cam-rect .cam-tag {
+      position: absolute; top: -22px; left: 0;
     font-size: .68rem; font-weight: 800; letter-spacing: .08em; color: var(--pink-soft);
     white-space: nowrap;
-  }
-  .cam-handle {
-    position: absolute; right: -6px; bottom: -6px;
+}
+.cam-handle {
+      position: absolute; right: -6px; bottom: -6px;
     width: 14px; height: 14px; border-radius: 4px;
     background: var(--pink); border: 2px solid #fff;
     cursor: nwse-resize;
-  }
-  .cam-readout { display: flex; gap: .8rem; margin-top: .5rem; color: var(--muted); font-size: .78rem; font-family: ui-monospace, monospace; align-items: center; }
-  .cam-readout b { color: var(--text); font-weight: 600; }
-
-  /* ---- the generator pod indicator (the designer's ruling) ---- */
-  .pod-pill {
-    display: inline-flex; align-items: center; gap: .4rem;
+}
+.cam-readout {
+   display: flex; gap: .8rem; margin-top: .5rem; color: var(--muted); font-size: .78rem; font-family: ui-monospace, monospace; align-items: center;
+}
+.cam-readout b {
+   color: var(--text); font-weight: 600;
+}
+.pod-pill {
+      display: inline-flex; align-items: center; gap: .4rem;
     font-size: .75rem; padding: .18rem .6rem; border-radius: 999px;
     border: 1px solid var(--line); color: var(--muted); white-space: nowrap;
-  }
-  .pod-pill::before { content: ''; width: 8px; height: 8px; border-radius: 50%; }
-  .pod-pill.ready { color: #34d399; border-color: rgba(52, 211, 153, .4); }
-  .pod-pill.ready::before { background: #34d399; box-shadow: 0 0 6px rgba(52, 211, 153, .8); }
-  .pod-pill.standby { color: #fbbf24; border-color: rgba(251, 191, 36, .4); }
-  .pod-pill.standby::before { background: #fbbf24; box-shadow: 0 0 6px rgba(251, 191, 36, .8); }
-
-  /* ---- per-slop settings modal (preview + triggers) ---- */
-  /* The 2026-12-08 'Pane Organization' ruling: ~80% of the page width, two
-     columns on a 2/3 split — left: preview + fixed settings; right: the
-     trigger manager. Stacks below 900px (second-monitor / OBS widths). */
-  .slop-modal {
-    width: min(80vw, 1180px); max-height: calc(100vh - 4rem); overflow-y: auto;
-    background: linear-gradient(180deg, var(--panel) 0%, var(--panel-2) 100%);
-    border: 1px solid var(--line); border-radius: 14px;
-    padding: 1.1rem 1.2rem;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, .5);
-  }
-  .spt-head { display: grid; grid-template-columns: 2fr 1fr auto; gap: 1.1rem; align-items: center; margin-bottom: .8rem; }
-  .spt-head h4 { margin: 0; font-size: 1.02rem; display: flex; align-items: center; gap: .5rem; min-width: 0; }
-  .spt-head h4 .ttl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .spt-head h4 .pencil { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: .85rem; padding: .15rem .4rem; border-radius: 6px; flex: none; }
-  .spt-head h4 .pencil:hover { color: #fff; background: rgba(255,255,255,.08); }
-  .spt-head h4 input.set-input { max-width: 420px; }
-  /* the same 2fr/1fr split as the columns below: the label's LEFT edge lands
-     exactly on the trigger column's left edge (the 2026-12-08 ruling) */
-  .spt-head .trig-label { font-size: .95rem; font-weight: 700; color: #fff; text-align: left; }
-  .spt-head .x { border: 0; background: transparent; color: var(--muted); font-size: 1.1rem; cursor: pointer; padding: .2rem .5rem; border-radius: 8px; }
-  .spt-head .x:hover { color: #fff; background: rgba(255,255,255,.08); }
-  .slop-modal .btn:disabled { opacity: .4; cursor: default; }
-  .slop-modal .btn.dirty-btn { background: rgba(255, 0, 153, .22); border-color: var(--pink); color: #fff; }
-  /* the verdict row: TOP, above the canvas, LEFT-aligned (the 2026-12-08
-     ruling) — Accept / Reject / Delete, each Sure?-confirmed */
-  .spt-verdicts { display: flex; gap: .5rem; align-items: center; margin-bottom: .8rem; }
-  .spt-verdicts .btn { padding: .35rem 1rem; }
-  .spt-verdicts .btn:disabled { opacity: .4; cursor: default; }
-  .spt-verdicts .btn.danger { border-color: #ff5c7a; color: #ff5c7a; }
-  .spt-cols { display: grid; grid-template-columns: 2fr 1fr; gap: 1.1rem; align-items: stretch; }
-  @media (max-width: 900px) { .spt-cols { grid-template-columns: 1fr; } }
-  .spt-left, .spt-right { min-width: 0; }
-  .spt-right { border: 1px solid var(--line); border-radius: 12px; padding: .8rem .9rem; background: rgba(10, 15, 44, .35); display: flex; flex-direction: column; min-height: 0; }
-  .spt-right .spt-list { flex: 1 1 auto; min-height: 0; }
-  .spt-stage {
-    position: relative; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden;
-    border: 1px solid var(--line); display: grid; place-items: center;
-    background:
-      repeating-linear-gradient(0deg, rgba(255,255,255,.02) 0 2px, transparent 2px 4px),
-      radial-gradient(500px 260px at 65% 20%, #1a2150 0%, transparent 60%),
-      linear-gradient(160deg, #131a45 0%, #0a0f2c 70%);
-  }
-  .spt-stage .scene-title { font-weight: 800; letter-spacing: .18em; color: #3a4685; text-transform: uppercase; font-size: .82rem; }
-  .spt-stage .play {
-    position: absolute; inset: 0; display: grid; place-items: center;
-    background: rgba(4, 7, 22, .3); border: 0; cursor: pointer;
-  }
-  .spt-stage .play span {
-    width: 62px; height: 62px; border-radius: 50%;
-    background: rgba(255, 0, 153, .85); display: grid; place-items: center;
-    font-size: 1.5rem; color: #fff;
-  }
-  .spt-stage .play:hover span { background: var(--pink); }
-  .spt-stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
-  .spt-row .tst { border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: .1rem .4rem; border-radius: 6px; font-size: .8rem; flex: none; }
-  .spt-row .tst:hover { color: #fff; background: rgba(255,255,255,.08); }
-  .spt-list { display: flex; flex-direction: column; gap: .4rem; margin: .6rem 0 .5rem; max-height: 46vh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; padding-right: .2rem; }
-  .spt-list::-webkit-scrollbar { width: 8px; }
-  .spt-list::-webkit-scrollbar-track { background: transparent; }
-  .spt-list::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
-  /* The 2026-12-08 ruling: each trigger row is TWO lines when collapsed —
-     line 1 the type label, line 2 the essential controls (test, enable,
-     remove) — expanding reveals the detail editors below. */
-  .spt-row {
-    display: flex; flex-direction: column; gap: .3rem;
-    border: 1px solid var(--line); border-radius: 10px; padding: .5rem .7rem;
-    background: rgba(10, 15, 44, .5);
-  }
-  .spt-row.off { opacity: .45; }
-  .spt-row.matched { border-color: var(--pink); box-shadow: 0 0 0 1px var(--pink); }
-  .spt-row .spt-line1 { display: flex; align-items: center; gap: .5rem; cursor: pointer; user-select: none; }
-  .spt-row .spt-line1 .chev { color: var(--muted); font-size: .7rem; transition: transform .15s; flex: none; }
-  .spt-row.open .spt-line1 .chev { transform: rotate(90deg); }
-  .spt-row .spt-line1 b { flex: 1; min-width: 0; font-size: .88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .spt-row .spt-line2 { display: flex; align-items: center; gap: .7rem; padding-left: 1.1rem; }
-  .spt-row .spt-line2 .det { flex: 1; min-width: 0; }
-  .spt-row .spt-line2 .det span { color: var(--muted); font-size: .76rem; }
-  .spt-row .spt-line2 .det span.warn { color: var(--warn); }
-  .spt-row .spt-line2 .toggle { width: 36px; height: 20px; flex: none; }
-  .spt-row .spt-line2 .toggle::after { width: 14px; height: 14px; top: 3px; left: 3px; }
-  .spt-row .spt-line2 .toggle.on::after { left: 19px; }
-  .spt-row .rm { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: .95rem; padding: .15rem .45rem; border-radius: 6px; flex: none; }
-  .spt-row .rm:hover { color: #ff5c7a; background: rgba(255, 59, 92, .12); }
-  .spt-add { display: flex; gap: .5rem; margin-top: auto; padding-top: .6rem; }
-  .spt-add select { flex: 1; }
-  .spt-add button[data-add] { flex: none; min-width: 2.2rem; font-size: 1.05rem; font-weight: 700; }
-  .spt-test input { width: 100%; }
-  .spt-test .lbl { color: var(--muted); font-size: .78rem; margin-bottom: .3rem; }
-  .spt-test { margin: .8rem 0 .4rem; }
-  /* the right pane's head: the 'Triggers' title + the cooldown control
-     (an enabled/disabled toggle — off means no cooldown at all) */
-  .spt-right-head { display: flex; align-items: center; justify-content: flex-end; gap: .6rem; margin-top: .2rem; }
-  .spt-right-head label.spt-cd { display: inline-flex; align-items: center; gap: .5rem; color: var(--muted); font-size: .76rem; }
-  .spt-right-head label.spt-cd input { width: 64px; }
-  .spt-right-head label.spt-cd input:disabled { opacity: .4; }
-  /* the left column's informational readout (below NSFW — the 2026-12-08
-     ruling): moderation level + the remarks record, read-only */
-  .spt-info { margin-top: .6rem; color: var(--muted); font-size: .78rem; line-height: 1.5; display: grid; grid-template-columns: minmax(160px, auto) 1fr; gap: .6rem; }
-  .spt-info b { color: #fff; font-size: .78rem; }
-  .spt-info .row-info { display: flex; gap: .4rem; align-items: baseline; }
-  .spt-info .row-info .k { min-width: 78px; color: var(--muted); }
-  .spt-info-box { border: 1px solid var(--line); border-radius: 10px; padding: .55rem .75rem; background: rgba(10, 15, 44, .35); min-width: 0; }
-  .spt-info-box .prompt-text { color: #fff; white-space: pre-wrap; word-break: break-word; max-height: 108px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; margin-top: .25rem; }
-  .spt-info-box .mulligan-line { color: var(--pink-soft, #ff7ac2); margin-top: .4rem; font-weight: 600; }
-  @media (max-width: 720px) { .spt-info { grid-template-columns: 1fr; } }
-  .slop-modal .btns { display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1rem; }
-  .spt-btnrow { display: flex; justify-content: flex-end; gap: .6rem; margin-top: .9rem; }
-
-  /* slop-enabled checkbox + the editable trigger rows */
-  .spt-check { width: 18px; height: 18px; accent-color: var(--pink); cursor: pointer; }
-  .spt-enabled { margin: .8rem 0 .5rem; }
-  .spt-row .spt-edit { display: none; }
-  .spt-row.open .spt-edit { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; margin-top: .45rem; width: 100%; border-top: 1px solid var(--line); padding-top: .45rem; }
-  /* the http post key: full width, sensitive (password-masked) with the
-     reveal eyeball embedded at the field's right edge (the 2026-12-08
-     ruling); copy + rotate right-aligned below */
-  .spt-row .spt-edit .key-wrap { position: relative; width: 100%; }
-  .spt-row .spt-edit .key-wrap input { width: 100%; padding-right: 2.4rem; }
-  .spt-row .spt-edit .key-wrap .key-eye {
-    position: absolute; right: .45rem; top: 50%; transform: translateY(-50%);
+}
+.pod-pill::before {
+   content: ''; width: 8px; height: 8px; border-radius: 50%;
+}
+.pod-pill.ready {
+   color: #34d399; border-color: rgba(52, 211, 153, .4);
+}
+.pod-pill.ready::before {
+   background: #34d399; box-shadow: 0 0 6px rgba(52, 211, 153, .8);
+}
+.pod-pill.standby {
+   color: #fbbf24; border-color: rgba(251, 191, 36, .4);
+}
+.pod-pill.standby::before {
+   background: #fbbf24; box-shadow: 0 0 6px rgba(251, 191, 36, .8);
+}
+#overlay-card .ovl-wrap {
+   position: relative;
+}
+#overlay-card .ovl-wrap input {
+   padding-right: 2.4rem;
+}
+#overlay-card .ovl-wrap .key-eye {
+      position: absolute; right: .45rem; top: 50%; transform: translateY(-50%);
     border: 0; background: transparent; color: var(--muted); cursor: pointer;
     font-size: .95rem; padding: .2rem .3rem; border-radius: 6px;
-  }
-  .spt-row .spt-edit .key-wrap .key-eye:hover { color: #fff; background: rgba(255,255,255,.08); }
-  .spt-row .spt-edit .key-actions { display: flex; justify-content: flex-end; gap: .4rem; width: 100%; }
-  .spt-row .spt-edit select { width: auto; min-width: 118px; }
-  .spt-row .spt-edit input[data-patterns] { flex: 1; min-width: 160px; }
-  .spt-row .spt-edit .spt-kv { display: inline-flex; align-items: center; gap: .45rem; color: var(--muted); font-size: .8rem; }
-  .spt-row .spt-edit .spt-tier {
-    display: inline-flex; align-items: center; gap: .35rem;
-    color: var(--muted); font-size: .8rem; font-weight: 600;
-    border: 1px solid var(--line); border-radius: 999px; padding: .25rem .7rem;
-    background: transparent; cursor: pointer; font-family: inherit;
-  }
-  .spt-row .spt-edit .spt-tier:hover { color: #fff; }
-  .spt-row .spt-edit .spt-tier.on { border-color: var(--pink); color: #fff; background: rgba(255, 0, 153, .14); }
-  .spt-list.disabled-list { opacity: .5; }
-  .spt-row .det span.warn { color: var(--warn); }
-  input.err { border-color: #ff5c7a !important; }
-  .spt-save-hint { color: #ff5c7a; font-size: .8rem; margin-top: .6rem; display: none; }
-  .spt-save-hint.show { display: block; }
-  .slop-card.is-disabled { opacity: .55; }
-  .pill.disabled { background: rgba(154, 163, 208, .15); color: var(--muted); }
-  /* the status pill is a preview-pane affordance for pending/rejected slops
-     (the 2026-12-07 ruling: click the pill → the pane with the verdict) */
-  .pill.clickable { cursor: pointer; text-decoration: underline dotted; text-underline-offset: .2em; }
-  .pill.clickable:hover { color: #fff; }
-</style>
+}
+#overlay-card .ovl-wrap .key-eye:hover {
+   color: #fff; background: rgba(255,255,255,.08);
+}
+.drawer-queues {
+      flex: 1 1 auto; min-height: 0; overflow-y: auto;
+    scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+    padding: .5rem .2rem .2rem 0;
+}
+.drawer-queues::-webkit-scrollbar {
+   width: 8px;
+}
+.drawer-queues::-webkit-scrollbar-thumb {
+   background: var(--line); border-radius: 4px;
+}
+aside.collapsed .drawer-queues {
+   display: none;
+}
+.ovq-head {
+   color: var(--muted); font-size: .7rem; letter-spacing: .12em; text-transform: uppercase; margin-bottom: .3rem; display: flex; align-items: center; gap: .4rem;
+}
+.ovq-head .ovq-stop {
+      margin-left: auto; text-transform: none; letter-spacing: 0;
+    border: 1px solid rgba(255, 92, 122, .45); background: transparent; color: #ff5c7a;
+    border-radius: 6px; width: 1.55rem; height: 1.55rem; padding: 0; flex: none;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: .8rem; line-height: 1; cursor: pointer;
+}
+.ovq-head .ovq-stop:hover {
+   color: #fff; border-color: #ff5c7a; background: rgba(255, 59, 92, .18);
+}
+.ovq-list {
+   display: flex; flex-direction: column; gap: .3rem;
+}
+.ovq-list .item {
+      display: flex; align-items: center; gap: .6rem;
+    border: 1px solid var(--line); border-radius: 10px;
+    padding: .5rem .7rem; background: rgba(10, 15, 44, .5);
+}
+.ovq-list .item .st {
+   width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted);
+}
+.ovq-list .item .act {
+   margin-left: auto;
+}
+.ovq-list .item .act button[data-stop-current] {
+      border: 1px solid rgba(255, 92, 122, .45); background: transparent; color: #ff5c7a;
+    border-radius: 8px; padding: .05rem .45rem; font-size: .72rem; line-height: 1; cursor: pointer;
+}
+.ovq-list .item .act button[data-stop-current]:hover {
+   color: #fff; border-color: #ff5c7a; background: rgba(255, 59, 92, .18);
+}
+.ovq-list .item.complete .st {
+   background: var(--pink);
+}
+.ovq-list .item.generating .st {
+   background: #ffd166;
+}
+.ovq-list .item.failed .st {
+   background: #ff5c7a;
+}
+.ovq-list .item .t {
+   flex: 1; min-width: 0;
+}
+.ovq-list .item .t b {
+   display: block; font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ovq-list .item .t span {
+   color: var(--muted); font-size: .76rem;
+}
+.ovq-list .empty {
+   color: var(--muted); font-size: .8rem; padding: .3rem 0;
+}
+.slop-card.is-disabled {
+   opacity: .55;
+}
+.pill.disabled {
+   background: rgba(154, 163, 208, .15); color: var(--muted);
+}
+.pill.clickable {
+   cursor: pointer; text-decoration: underline dotted; text-underline-offset: .2em;
+}
+.pill.clickable:hover {
+   color: #fff;
+}</style>
 </head>
 <body>
 <aside id="drawer">
-  <div class="logo">slopbot<em>.gg</em><span> · dashboard</span></div>
+  <div class="logo"><span class="full-mark">slopbot<em>.gg</em></span><span class="dash-mark"> · dashboard</span><span class="sb-mark" title="slopbot.gg">s<em>b</em></span></div>
   <div class="drawer-head">Creator tools</div>
   <nav>
     <button data-pane="slops" class="active"><span class="ic">🎴</span><span class="navlabel">Slops</span></button>
@@ -400,20 +564,24 @@
     <button data-pane="settings"><span class="ic">⚙️</span><span class="navlabel">Settings</span></button>
     <button data-pane="account"><span class="ic">👤</span><span class="navlabel">Account</span></button>
     <div class="divider"></div>
-    <a href="/deck.html" target="_blank" rel="opener">
-      <button class="copy-link" data-copy="/deck.html" title="copy link to this screen">⧉</button>
-      <span class="ic">🎛️</span><span class="navlabel">Deck</span><span class="out-arrow">↗</span>
-    </a>
-    <a href="/slop-play.html" target="_blank" rel="opener">
-      <button class="copy-link" data-copy="/slop-play.html" title="copy link to this screen">⧉</button>
-      <span class="ic">📺</span><span class="navlabel">Slop</span><span class="out-arrow">↗</span>
+    <a href="/deck.html" id="deck-link" target="_blank" rel="opener">
+      <span class="ic">🎛️</span><span class="navlabel">Deck</span><button class="copy-link" id="deck-copy" data-copy="/deck.html" title="copy the keyed deck link">⧉</button><span class="out-arrow">↗</span>
     </a>
     <a href="/slop.html" id="overlay-link" target="_blank" rel="opener">
-      <button class="copy-link" id="overlay-copy" data-copy="" title="copy the OBS browser-source URL">⧉</button>
-      <span class="ic">🖼️</span><span class="navlabel">Overlay</span><span class="out-arrow">↗</span>
+      <span class="ic">🖼️</span><span class="navlabel">Overlay</span><button class="copy-link" id="overlay-copy" data-copy="" title="copy the OBS browser-source URL">⧉</button><span class="out-arrow">↗</span>
     </a>
+    <div class="divider"></div>
+    <!-- The moderation + playback queues (the 2026-12-09 ruling): they live
+         UNDER the overlay link in the drawer, a scrollable region occupying
+         the remaining space, separated from the links by the divider above. -->
+    <div class="drawer-queues">
+      <div class="ovq-head">moderation</div>
+      <div class="ovq-list" id="ovq-moderation"></div>
+      <div class="ovq-head" style="margin-top:.7rem">playback <button class="ovq-stop" data-cancel-all title="stop all playback now">■</button></div>
+      <div class="ovq-list" id="ovq-playback"></div>
+    </div>
   </nav>
-  <button class="ghost btn collapse-btn" id="collapse">⟨⟩</button>
+  <button class="ghost btn collapse-btn" id="collapse" title="collapse / expand the drawer">‹</button>
 </aside>
 
 <main>
@@ -478,7 +646,7 @@
             </div>
             <div class="nested">
               <label class="f">Additional moderation instructions</label>
-              <textarea id="custom-rules" placeholder="e.g. no alcohol references, keep rivalries friendly"></textarea>
+              <textarea id="build-rules" placeholder="e.g. no alcohol references, keep rivalries friendly"></textarea>
               <div class="hint">Passes directly into the moderation prompt — this build only.</div>
             </div>
           </div>
@@ -502,7 +670,7 @@
           </div>
           <div class="set-body">
             <label class="f">Agent notes</label>
-            <textarea id="agent-notes" placeholder="e.g. lean into late-night chat in-jokes; never use the rainbow palette"></textarea>
+            <textarea id="build-notes" placeholder="e.g. lean into late-night chat in-jokes; never use the rainbow palette"></textarea>
           </div>
         </div>
 
@@ -524,15 +692,6 @@
         <div class="card">
           <h3>Build queue</h3>
           <div id="build-queue-body" style="color:var(--muted); font-size:.88rem;">Nothing building. Slops you send land here with live progress.</div>
-        </div>
-
-        <div class="card">
-          <h3>Templates</h3>
-          <div style="display:flex; gap:.5rem; margin-bottom:.7rem;">
-            <input class="set-input" id="template-name" placeholder="template name" style="flex:1">
-            <button class="btn ghost" id="template-save" style="padding:.3rem .8rem">Save as template</button>
-          </div>
-          <div id="templates-body" style="color:var(--muted); font-size:.88rem;">No templates yet. Author a prompt, then save it here to reuse it.</div>
         </div>
 
       </div>
@@ -614,19 +773,17 @@
         </div>
         <div class="set-body" id="mod-advanced">
           <label class="f">Additional moderation instructions</label>
-          <textarea placeholder="e.g. no alcohol references, keep rivalries friendly"></textarea>
+          <textarea id="settings-custom-rules" placeholder="e.g. no alcohol references, keep rivalries friendly"></textarea>
           <div class="hint">These pass directly into the moderation prompt — the agent's instructions for how to judge builds.</div>
         </div>
       </div>
 
       <div class="card set-card">
         <div class="set-row">
-          <div class="lab"><b>Additional agent instructions</b><span>Passed to the agent on every build</span></div>
-          <div class="set-ctl"><span class="expander" data-target="agent-instructions">＋ add</span></div>
+          <div class="lab"><b>Build analytics</b><span>Average cost and generation time across all built slops, per model — admin data, refreshed with the snapshot</span></div>
         </div>
-        <div class="set-body" id="agent-instructions">
-          <label class="f">Agent instructions</label>
-          <textarea placeholder="e.g. lean into late-night chat in-jokes; never use the rainbow palette"></textarea>
+        <div class="set-body" style="display:block;">
+          <div id="build-analytics" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:.6rem; color:var(--muted); font-size:.82rem;">—</div>
         </div>
       </div>
 
@@ -653,14 +810,32 @@
 
       <div class="card set-card" id="overlay-card">
         <div class="set-row">
-          <div class="lab"><b>Overlay</b><span>the OBS browser-source URL — the keyed feed of your plays</span></div>
+          <div class="lab"><b>Overlay</b><span>the OBS browser-source URL — a SENSITIVE bearer credential: anyone holding it can watch your feed</span></div>
           <div class="set-ctl">
-            <button class="btn ghost" id="overlay-copy-btn" style="padding:.35rem .8rem">⧉ copy URL</button>
-            <button class="btn ghost" id="overlay-rotate-btn" style="padding:.35rem .8rem" title="invalidate every existing browser source">↻ regenerate key</button>
+            <button class="btn ghost" id="overlay-copy-btn" style="padding:.35rem .8rem" title="copy the overlay URL (works while masked)">⧉ copy URL</button>
+            <button class="btn ghost" id="overlay-rotate-btn" style="padding:.35rem .8rem" title="invalidate every existing browser source — the confirmation standard applies">↻ regenerate key</button>
           </div>
         </div>
         <div class="set-body" style="display:block; margin-top:.6rem;">
-          <input class="set-input" id="overlay-url" readonly style="width:100%; font-family:ui-monospace, monospace; font-size:.8rem;">
+          <div class="ovl-wrap">
+            <input class="set-input" id="overlay-url" type="password" readonly style="width:100%; font-family:ui-monospace, monospace; font-size:.8rem;" title="the overlay URL — click the eyeball to reveal">
+            <button type="button" class="key-eye" id="overlay-eye" title="reveal the URL">👁</button>
+          </div>
+        </div>
+        <!-- The deck link (the 2026-12-09 ruling): it supports the SAME
+             token as the overlay — keyed, masked, copy — and appears here
+             alongside the overlay URL (its other home is the drawer). -->
+        <div class="set-row" style="margin-top:.7rem;">
+          <div class="lab"><b>Deck</b><span>the operator screen — the same keyed URL</span></div>
+          <div class="set-ctl">
+            <button class="btn ghost" id="deck-copy-btn" style="padding:.35rem .8rem" title="copy the keyed deck link">⧉ copy link</button>
+          </div>
+        </div>
+        <div class="set-body" style="display:block; margin-top:.4rem;">
+          <div class="ovl-wrap">
+            <input class="set-input" id="deck-url" type="password" readonly style="width:100%; font-family:ui-monospace, monospace; font-size:.8rem;" title="the keyed deck URL — click the eyeball to reveal">
+            <button type="button" class="key-eye" id="deck-eye" title="reveal the URL">👁</button>
+          </div>
         </div>
       </div>
 
@@ -703,10 +878,11 @@
           <div><h2 style="margin:0; font-size:1.2rem;">Placeholder Streamer</h2><div style="color:var(--muted); font-size:.88rem;">twitch.tv/savorysailor · connected with Twitch</div></div>
         </div>
         <div class="kv" style="display:grid; grid-template-columns:1fr 1fr; gap:.8rem;">
-          <div class="card"><h3>Channel</h3>savorysailor</div>
           <div class="card"><h3>Plan</h3>slopbot.gg — evaluation</div>
           <div class="card"><h3>Slops owned</h3>4</div>
-          <div class="card"><h3>Member since</h3>Nov 2026</div>
+        </div>
+        <div style="display:flex; justify-content:flex-end; margin-top:.8rem;">
+          <a class="btn" href="/" style="text-decoration:none; padding:.45rem 1rem;">Log in with Twitch</a>
         </div>
       </div>
     </div>
@@ -715,6 +891,9 @@
 
 <script src="/slop-confirm.js"></script>
 <script src="/slop-ui.js"></script>
+<!-- The shared preview & properties pane (the 2026-12-09 refactor): ONE
+     definition, reused by the dashboard AND the deck. -->
+<script src="/lib/slop-pane.js"></script>
 <script>
   // ---------- slops: LIVE from the engine (placeholders only as fallback) ----------
   // The cards key on the slop NAME (the API key); search/sort/NSFW/gear all
@@ -746,8 +925,13 @@
     // even the user's OWN slops, blanking the gallery after the placeholders
     // painted; seen live).
     const same = (a, b) => String(a ?? '').toLowerCase() === String(b ?? '').toLowerCase();
+    // The 2026-12-09 ruling: PENDING slops always show — they await THIS
+    // streamer's review, whoever authored them (the admin's test builds
+    // were invisible mid-review and looked like "pending never appears").
+    // The tenancy filter still governs everything approved/rejected.
     const mine = (ME && !ME.superuser)
-      ? reg.filter((e) => !e.streamer
+      ? reg.filter((e) => e.pending
+        || !e.streamer
         || same(e.streamer.login, ME.name) || same(e.streamer.displayName, ME.name)
         || same(e.streamer.login, ME.displayName) || same(e.streamer.displayName, ME.displayName))
       : reg;
@@ -768,6 +952,9 @@
       nsfw: Boolean(e.nsfw),
       short: e.short || e.name,
       suspended: Boolean(e.suspended),
+      // The 2026-12-09 ruling: the per-slop cooldown rides every registry
+      // card so the streamer sees the setting without opening the pane.
+      cooldownSeconds: e.cooldownSeconds ?? 60,
       // The ONLY user-facing build metric (the designer's ruling): the total
       // generation time. The cost/the tokens are admin-only.
       buildSeconds: e.buildSeconds ?? null,
@@ -781,11 +968,18 @@
     const showNsfw = document.getElementById('nsfw-show').checked;
     const revealed = window.__nsfwRevealed;
     let items = currentSlops().filter((s) => !q || s.title.toLowerCase().includes(q));
-    items = [...items].sort({
+    // Pending first (the 2026-12-09 ruling): quick access to review, above
+    // the chosen sort — the pin is the PRIMARY key, the mode breaks ties.
+    const modeCmp = {
       oldest: (a, b) => a.added - b.added,
       newest: (a, b) => b.added - a.added,
       az: (a, b) => a.title.localeCompare(b.title),
-    }[sortState.mode]);
+    }[sortState.mode];
+    items = [...items].sort((a, b) => {
+      const ap = a.stateKind === 'pending' ? 0 : 1;
+      const bp = b.stateKind === 'pending' ? 0 : 1;
+      return ap !== bp ? ap - bp : modeCmp(a, b);
+    });
     grid.innerHTML = '';
     if (!items.length) {
       const note = document.createElement('div');
@@ -806,14 +1000,14 @@
       // (the 2026-12-07 ruling: the pill is the moderation affordance)
       const pillClickable = s.stateKind === 'pending' || rejected;
       el.className = 'card slop-card' + (disabled ? ' is-disabled' : '') + (blurred ? ' nsfw' : '') + (glassed ? ' is-rejected' : '');
-      el.innerHTML = `<div class="slop-inner"><h4>${s.title}</h4><div class="by">by ${s.by} · ${s.plays} plays${s.buildSeconds ? ` · built in ${s.buildSeconds}s` : ''}</div>
+      el.innerHTML = `<div class="slop-inner"><h4>${s.title}</h4><div class="by">by ${s.by} · ${s.plays} plays${s.buildSeconds ? ` · built in ${s.buildSeconds}s` : ''} · cd ${s.cooldownSeconds}s</div>
         <div class="row"><span class="pill ${disabled ? 'disabled' : s.stateKind}${pillClickable ? ' clickable' : ''}"${pillClickable ? ` data-pill="${s.name}" title="open the preview pane"` : ''}>${disabled ? 'disabled' : s.state}</span>${s.nsfw ? '<span class="pill rejected">nsfw</span>' : ''}
           <span style="display:flex; gap:.4rem;">
             ${s.stateKind === 'ready' ? `<button class="btn ghost" style="padding:.3rem .6rem" data-play="${s.short}" title="play now">▶</button>` : ''}
             <button class="btn ghost" style="padding:.3rem .6rem" data-gear="${s.name}" title="Preview + triggers">⚙</button>
             <button class="btn ghost" style="padding:.3rem .6rem" data-del="${s.name}" title="delete">🗑</button>
           </span></div></div>
-        ${glassed ? `<div class="glass" data-title="${s.name}"><span class="tag">✕ Rejected</span><span class="ask"><b data-glass-del="${s.name}" class="del" title="delete this slop — the copy is retained">🗑 delete</b></span><em>click to reveal · re-approvable</em></div>` : ''}
+        ${glassed ? `<div class="glass" data-title="${s.name}"><span class="tag">✕ Rejected</span><span class="ask"><b data-glass-del="${s.name}" class="del" title="delete this slop">🗑 delete</b></span><em>click to reveal · re-approvable</em></div>` : ''}
         ${blurred ? `<div class="glass" data-title="${s.name}"><span class="tag">🔒 NSFW</span><em>click to reveal</em></div>` : ''}`;
       grid.appendChild(el);
     }
@@ -830,6 +1024,48 @@
     renderSlops();
     renderBuildQueue();
     fillSettings();
+    syncWorkshopDefaults();
+    renderOverlayQueues();
+    refreshSlopsOwned(); // the Account pane's count tracks the live registry
+    refreshBuildAnalytics(); // the Build analytics card: avg cost + gen time
+  }
+
+  // The Build analytics card (the 2026-12-09 rulings): average cost and
+  // generation time across all built slops, PLUS the per-model breakdown —
+  // the admin metrics rolled up.
+  async function refreshBuildAnalytics() {
+    const box = document.getElementById('build-analytics');
+    if (!box) return;
+    try {
+      const rows = await SLOP.api('/slop/api/admin/slop/build-metrics');
+      if (!Array.isArray(rows) || !rows.length) { box.textContent = 'No build metrics recorded yet.'; return; }
+      const costs = rows.map((r) => r.costUsd).filter((c) => typeof c === 'number' && c > 0);
+      const totals = rows.map((r) => r.totalMs).filter((t) => typeof t === 'number' && t > 0);
+      const avgCost = costs.length ? costs.reduce((a, b) => a + b, 0) / costs.length : 0;
+      const avgTime = totals.length ? totals.reduce((a, b) => a + b, 0) / totals.length : 0;
+      const totalCost = costs.reduce((a, b) => a + b, 0);
+      // the per-model rollup (the 2026-12-09 ruling): avg cost + avg time
+      // per model, sorted by build count
+      const byModel = {};
+      for (const r of rows) {
+        const m = r.model || 'unknown';
+        if (!byModel[m]) byModel[m] = { n: 0, cost: 0, time: 0 };
+        byModel[m].n += 1;
+        if (typeof r.costUsd === 'number') byModel[m].cost += r.costUsd;
+        if (typeof r.totalMs === 'number') byModel[m].time += r.totalMs;
+      }
+      const modelRows = Object.entries(byModel)
+        .sort((a, b) => b[1].n - a[1].n)
+        .map(([m, v]) => `<div class="card"><h3>${escapeHtml(m)}</h3>${(v.cost / v.n).toFixed(4)}$ avg · ${(v.time / v.n / 1000).toFixed(1)}s · ${v.n} builds</div>`)
+        .join('');
+      box.innerHTML = `
+        <div class="card"><h3>Avg cost</h3>$${avgCost.toFixed(4)}</div>
+        <div class="card"><h3>Avg gen time</h3>${(avgTime / 1000).toFixed(1)}s</div>
+        <div class="card"><h3>Total spent</h3>$${totalCost.toFixed(4)}</div>
+        <div class="card"><h3>Builds with metrics</h3>${rows.length}</div>
+        <div style="grid-column:1/-1; margin-top:.4rem; color:var(--muted); font-size:.72rem; letter-spacing:.1em; text-transform:uppercase;">per model</div>
+        ${modelRows}`;
+    } catch (e) { box.textContent = 'metrics unavailable: ' + e.message; }
   }
 
   // The generator pod indicator (the designer's ruling): green Ready when
@@ -905,7 +1141,11 @@
     });
   });
   document.getElementById('collapse').addEventListener('click', () => {
-    document.getElementById('drawer').classList.toggle('collapsed');
+    const aside = document.getElementById('drawer');
+    const collapsed = aside.classList.toggle('collapsed');
+    // the simple chevron (the 2026-12-08 ruling): ‹ when expanded (collapse),
+    // › when collapsed (expand)
+    document.getElementById('collapse').textContent = collapsed ? '›' : '‹';
   });
 
   // the Deck/Slop copy-link chips: copy that screen's URL, never navigate
@@ -988,6 +1228,44 @@
     const buildSel = document.getElementById('build-model');
     if (buildSel) { buildSel.innerHTML = opts; buildSel.value = sel.value; }
   }
+
+  // The workshop's per-build overrides MIRROR the user's saved settings (the
+  // 2026-12-08 ruling): the "when off" labels state what actually applies,
+  // and the override controls PRE-SELECT the settings' values — so enabling
+  // an override starts from the user's current configuration, not a stale
+  // hardcoded default.
+  const MOD_DISPLAY = { kid: 'Kid Friendly', teen: 'Teen', adult: 'Adult', anything: 'Anything Goes' };
+  function syncWorkshopDefaults() {
+    const c = SNAPSHOT?.config;
+    if (!c) return;
+    const cards = [...document.querySelectorAll('#pane-workshop .ov-card')];
+    if (cards.length < 4) return;
+    const setOff = (card, text) => {
+      const lab = card.querySelector('.ov-state');
+      if (!lab) return;
+      lab.dataset.off = text;
+      if (!card.classList.contains('expanded')) lab.textContent = text;
+    };
+    // 1. the moderation level: the settings' tier names the effective contract
+    const level = MOD_DISPLAY[c.moderationLevel] ? c.moderationLevel : 'teen';
+    setOff(cards[0], `Using "${MOD_DISPLAY[level]}" when off`);
+    const modSel = cards[0].querySelector('.set-body > select');
+    if (modSel) modSel.value = level;
+    // 2. the model: the settings' defaultModel (qualified label)
+    const model = (c.defaultModel || c.model || 'hyper/deepseek').toString();
+    const modelLabel = model.includes('/') ? model.replace('/', ' / ') : `hyper / ${model}`;
+    setOff(cards[1], `Using "${modelLabel}" when off`);
+    // 3. the agent notes: the saved agentInstructions ride every brief anyway
+    setOff(cards[2], c.agentInstructions ? 'Using your saved agent instructions when off' : 'Blank when off');
+    // 4. the max seconds: the settings' cap
+    const secs = c.maxSlopSeconds || 60;
+    setOff(cards[3], `Using ${secs}s when off`);
+    const secInput = cards[3].querySelector('.set-body input');
+    if (secInput) secInput.value = secs;
+    // the per-build moderation notes pre-select the settings' custom rules
+    const rulesBox = document.getElementById('build-rules');
+    if (rulesBox && rulesBox.value === '') rulesBox.value = c.customRules || '';
+  }
   function fillSettings() {
     const c = SNAPSHOT?.config;
     if (!c) return;
@@ -1000,17 +1278,26 @@
       document.getElementById('mod-level').value = c.moderationLevel;
       document.getElementById('mod-note').textContent = MOD_NOTES[c.moderationLevel] || '';
     }
-    if (c.customRules != null) document.getElementById('custom-rules').value = c.customRules;
-    if (c.agentInstructions != null) document.getElementById('agent-notes').value = c.agentInstructions;
+    if (c.customRules != null) document.getElementById('settings-custom-rules').value = c.customRules;
+    // The system prompt lives in the ADMIN panel (the 2026-12-09 ruling) —
+    // the Settings page no longer touches it.
     if (c.maxSlopSeconds) document.getElementById('max-seconds').value = c.maxSlopSeconds;
     if (c.maxQueueDepth) document.getElementById('queue-depth').value = c.maxQueueDepth;
     document.getElementById('announce-toggle').classList.toggle('on', c.announce !== false);
     const cpOn = Boolean(c.rewardId || (c.redeemTitle && c.redeemTitle !== 'Make It Slop'));
     document.getElementById('cp-toggle').classList.toggle('on', cpOn);
     if (c.redeemTitle) document.getElementById('cp-reward').value = c.redeemTitle;
-    if (c.streamerCam) {
-      cam.x = c.streamerCam.x; cam.y = c.streamerCam.y; cam.w = c.streamerCam.w; cam.h = c.streamerCam.h;
-      renderCam();
+    // The camera rect: NEVER reset it mid-drag (the 10s poll used to
+    // reassign cam while the pointer was down — the rect teleported), and
+    // skip the re-render when the stored rect matches the current one (the
+    // poll's pointless repaints read as jumping).
+    if (c.streamerCam && !drag) {
+      const same = cam.x === c.streamerCam.x && cam.y === c.streamerCam.y
+        && cam.w === c.streamerCam.w && cam.h === c.streamerCam.h;
+      if (!same) {
+        cam.x = c.streamerCam.x; cam.y = c.streamerCam.y; cam.w = c.streamerCam.w; cam.h = c.streamerCam.h;
+        renderCam();
+      }
     }
     syncCmdFields();
   }
@@ -1023,9 +1310,10 @@
       genWho: document.getElementById('gen-who').value,
       playWho: document.getElementById('play-who').value,
       moderationLevel: document.getElementById('mod-level').value,
-      customRules: document.getElementById('custom-rules').value,
-      agentInstructions: document.getElementById('agent-notes').value,
-      model: document.getElementById('model-select').value,
+      customRules: document.getElementById('settings-custom-rules').value,
+      // The engine reads defaultModel (the fast-models ruling: the legacy
+      // `model` key is NOT consulted) — the save must write the live key.
+      defaultModel: document.getElementById('model-select').value,
       maxSlopSeconds: Number(document.getElementById('max-seconds').value) || 60,
       maxQueueDepth: Number(document.getElementById('queue-depth').value) || 10,
       announce: document.getElementById('announce-toggle').classList.contains('on'),
@@ -1037,6 +1325,78 @@
       else SLOP.toast('Save rejected: ' + (res.error || 'unknown'), true);
     } catch (e) {
       SLOP.toast('Save failed: ' + e.message, true);
+    }
+  });
+
+  // The queues under the overlay (the 2026-12-08 ruling): a scrollable
+  // monitor of the moderation queue (the build cards) and the playback
+  // queue (the plays) — the old deck-queue look. Signature-guarded like
+  // the build queue: no repaint unless the content changed.
+  let lastOvqSig = null;
+  function renderOverlayQueues() {
+    const modBox = document.getElementById('ovq-moderation');
+    const playBox = document.getElementById('ovq-playback');
+    if (!modBox || !playBox) return;
+    // The moderation queue (the 2026-12-09 fix): PENDING registered slops —
+    // the queue ITEMS were never the right source: a completed build's
+    // queue card vanishes on review while the slop itself stays pending;
+    // pending slops restored from the store never had a queue item. Both
+    // cases left the moderation list empty while slops awaited review.
+    const pending = (SNAPSHOT.registered || []).filter((r) => r.moderation === 'PENDING' || r.pending === true);
+    const plays = SNAPSHOT.plays || {};
+    const upcoming = (plays.upcoming || []).slice();
+    const current = plays.current;
+    const sig = pending.map((r) => r.name).join('|') + '#'
+      + (current ? current.name : '') + '#' + upcoming.map((u) => u.name).join('|');
+    if (sig === lastOvqSig) return;
+    lastOvqSig = sig;
+    modBox.innerHTML = pending.length ? pending.map((r) => {
+      return `<div class="item complete" data-queue-review="${escapeHtml(r.name)}" style="cursor:pointer" title="review in the preview pane">
+        <span class="st"></span>
+        <div class="t"><b>${escapeHtml(r.title || r.name)}</b><span>pending approval · click to review</span></div>
+      </div>`;
+    }).join('') : '<div class="empty">Nothing awaiting moderation.</div>';
+    playBox.innerHTML = (current || upcoming.length) ? [
+      current ? `<div class="item complete"><span class="st"></span><div class="t"><b>${escapeHtml(current.title || current.name)}</b><span>now playing</span></div><div class="act"><button data-stop-current title="stop this slop now">■</button></div></div>` : '',
+      ...upcoming.map((u) => `<div class="item"><span class="st"></span><div class="t"><b>${escapeHtml(u.title || u.name)}</b><span>up next</span></div></div>`),
+    ].join('') : '<div class="empty">Nothing queued to play.</div>';
+  }
+
+  // A click on the drawer's moderation rows opens the preview pane for
+  // the verdict (the 2026-12-09 ruling: the queue is the doorway).
+  document.querySelector('.drawer-queues')?.addEventListener('click', (e) => {
+    const row = e.target.closest('[data-queue-review]');
+    if (row) { SlopPane.open(row.dataset.queueReview); return; }
+    // The ■ Stop (the 2026-12-09 ruling: a simple Stop button represented by
+    // a square): IMMEDIATELY stop ALL playback — the current leaves the
+    // stage and the queue drains (the confirmation standard). The snapshot
+    // reloads on success — the drawer has no SSE, so without this the
+    // queue rows sat stale for the whole 10s poll cycle ("doesn't seem to
+    // remove slops when stopping").
+    const cancelAll = e.target.closest('[data-cancel-all]');
+    if (cancelAll) {
+      if (cancelAll.dataset.asking === '1') {
+        window.slopSureReset(cancelAll);
+        SLOP.api('/slop/api/slop/plays/cancel-all', { method: 'POST' })
+          .then(async () => { SLOP.toast('All playback stopped.'); await loadSnapshot(); })
+          .catch((err) => SLOP.toast('Stop failed: ' + err.message, true));
+        return;
+      }
+      window.slopSure(cancelAll);
+      return;
+    }
+    // The now-playing row's own ■: stop ONLY the current slop — the queue
+    // is untouched and the next play takes the stage.
+    const stopOne = e.target.closest('[data-stop-current]');
+    if (stopOne) {
+      if (stopOne.dataset.asking === '1') {
+        window.slopSureReset(stopOne);
+        SLOP.api('/slop/api/slop/plays/stop', { method: 'POST' })
+          .then(async () => { SLOP.toast('Stopped.'); await loadSnapshot(); })
+          .catch((err) => SLOP.toast('Stop failed: ' + err.message, true));
+        return;
+      }
+      window.slopSure(stopOne);
     }
   });
 
@@ -1094,7 +1454,7 @@
         if (glassDel.dataset.asking === '1') {
           window.slopSureReset(glassDel);
           SLOP.api(`/slop/api/slop/delete/${encodeURIComponent(glassDel.dataset.glassDel)}`, { method: 'POST' })
-            .then(() => SLOP.toast('Deleted — hidden, copy retained.'))
+            .then(() => SLOP.toast('Slop Deleted'))
             .catch((err) => SLOP.toast('Delete failed: ' + err.message, true));
           return;
         }
@@ -1116,7 +1476,7 @@
       return;
     }
     const pill = e.target.closest('[data-pill]');
-    if (pill) { openSlopSettings(pill.dataset.pill); return; }
+    if (pill) { SlopPane.open(pill.dataset.pill); return; }
     const play = e.target.closest('[data-play]');
     if (play) {
       SLOP.api(`/slop/api/slop/play/${encodeURIComponent(play.dataset.play)}`, { body: { via: 'dashboard' } })
@@ -1125,7 +1485,7 @@
       return;
     }
     const gear = e.target.closest('[data-gear]');
-    if (gear) { openSlopSettings(gear.dataset.gear); return; }
+    if (gear) { SlopPane.open(gear.dataset.gear); return; }
     const del = e.target.closest('[data-del]');
     if (del) {
       // the confirmation standard: first click → "sure?", second click → delete
@@ -1133,7 +1493,7 @@
         window.slopSureReset(del);
         if (SNAPSHOT) {
           SLOP.api(`/slop/api/slop/delete/${encodeURIComponent(del.dataset.del)}`, { method: 'POST' })
-            .then(() => SLOP.toast('Deleted — hidden, copy retained.'))
+            .then(() => SLOP.toast('Slop Deleted'))
             .catch((e) => SLOP.toast('Delete failed: ' + e.message, true));
         } else {
           const i = PLACEHOLDER_SLOPS.findIndex((s) => s.name === del.dataset.del);
@@ -1158,101 +1518,6 @@
   // settings"): a preview stage on top, then the slop's enable checkbox and
   // every trigger that can make this slop play, and a test-chat input that
   // live-matches chat triggers.
-  const CHAT_MODES = [
-    ['contains', 'contains'],
-    ['starts', 'begins with'],
-    ['ends', 'ends with'],
-    ['word', 'whole word'],
-  ];
-  const TRIGGER_TYPES = [
-    ['firstchat', 'first-time chatter'], ['follow', 'follow'], ['firstfollow', 'first-time follower'],
-    ['sub', 'new sub'], ['resub', 'resub'], ['subgift', 'sub gift'],
-    ['raid', 'raid'], ['redemption', 'redemption'],
-    ['http', 'http post'],
-  ];
-  const WHO_LABELS = { anyone: 'anyone', vips: 'VIPs', mods: 'mods+streamer', broadcaster: 'streamer only' };
-  // `playslop` is the !{playback command} trigger — every slop carries one,
-  // enabled by default; it is what makes the slop eligible for !slop <name>.
-  const playslopTrigger = () => ({ id: 'ps-' + Math.random().toString(36).slice(2, 6), type: 'playslop', enabled: true });
-  const withPlayslop = (extra) => [playslopTrigger(), ...extra];
-  const TRIGGERS = {
-    'Rubbery Hotdog': withPlayslop([
-      { id: 't1', type: 'chat', enabled: true, mode: 'contains', patterns: ['raccoon'], who: 'anyone' },
-    ]),
-    'Cuck Chair Monsoon': withPlayslop([
-      { id: 't3', type: 'chat', enabled: true, mode: 'exact', patterns: ['monsoon'], who: 'mods' },
-      { id: 't4', type: 'raid', enabled: true, minViewers: 5 },
-    ]),
-    'Pixel Cat Pounce': withPlayslop([
-      { id: 't5', type: 'firstchat', enabled: true, mode: 'contains', patterns: ['meow'], who: 'anyone' },
-    ]),
-    'Spiky Pine Scam Hour': withPlayslop([
-      { id: 't6', type: 'chat', enabled: false, mode: 'starts', patterns: ['scam'], who: 'anyone' },
-    ]),
-    'Tomato Tribunal': withPlayslop([
-      { id: 't7', type: 'redemption', enabled: true, reward: '' },
-    ]),
-    'Got Milk Bandit': withPlayslop([
-      { id: 't8', type: 'subgift', enabled: true, tiers: { 1: true, 2: true, 3: true } },
-      { id: 't9', type: 'follow', enabled: true },
-    ]),
-  };
-  const trigDetail = (t) => {
-    if (t.type === 'playslop') return `makes this slop eligible for the !${(SNAPSHOT?.config?.playCommand) || document.getElementById('play-prefix').value.trim() || 'slop'} command`;
-    if (t.type === 'chat' || t.type === 'firstchat') {
-      const pats = (t.patterns || []).map((p) => `"${p}"`).join(', ') || 'no patterns';
-      return t.type === 'firstchat' ? 'the viewer’s first chat message — unconditional' : `${t.mode} · ${pats} · ${WHO_LABELS[t.who] || 'anyone'}`;
-    }
-    if (t.type === 'raid') return `min ${t.minViewers ?? 0} viewers`;
-    if (t.type === 'cheer') return `min ${t.minBits ?? 0} bits`;
-    if (t.type === 'resub') return `min ${t.minMonths ?? 0} months · ${tierText(t)}`;
-    if (t.type === 'subgift') return tierText(t);
-    if (t.type === 'sub') {
-      const on = t.tiers && [1, 2, 3].filter((n) => t.tiers[n]);
-      return on && on.length ? tierText(t) : 'any tier';
-    }
-    if (t.type === 'redemption') return t.reward ? `reward: "${t.reward}"` : '⚠ reward name required';
-    if (t.type === 'http') return '';
-    return 'any time';
-  };
-  const tierText = (t) => {
-    const on = [1, 2, 3].filter((n) => t.tiers?.[n]);
-    return on.length === 3 ? 'tiers 1-3' : (on.map((n) => 'tier ' + n).join(', ') || 'no tiers');
-  };
-  const trigLabel = (t) => {
-    if (t.type === 'playslop') return `!${(SNAPSHOT?.config?.playCommand) || document.getElementById('play-prefix').value.trim() || 'slop'} (playback command)`;
-    return (TRIGGER_TYPES.find(([k]) => k === t.type) || [t.type, t.type])[1];
-  };
-  const newTrigger = (type) => {
-    const base = { id: 't' + Math.random().toString(36).slice(2, 8), type, enabled: true };
-    if (type === 'chat') return { ...base, mode: 'contains', patterns: ['pog'], who: 'anyone' };
-    // firstchat carries NO conditions (the 2026-12-08 ruling): a first-time
-    // chatter is a first-time chatter — no patterns, no who-gating.
-    if (type === 'firstchat') return { ...base };
-    if (type === 'raid') return { ...base, minViewers: 0 };
-    if (type === 'resub') return { ...base, minMonths: 0, tiers: { 1: true, 2: true, 3: true } };
-    if (type === 'subgift') return { ...base, tiers: { 1: true, 2: true, 3: true } };
-    if (type === 'sub') return { ...base, tiers: { 1: true, 2: true, 3: true } };
-    if (type === 'redemption') return { ...base, reward: '' };
-    if (type === 'http') return { ...base };
-    return base;
-  };
-  // does the chat line trip this chat trigger? (the monolith's matcher,
-  // reduced to the four supported modes)
-  function lineMatches(t, line) {
-    if (t.type !== 'chat' && t.type !== 'firstchat') return false;
-    const L = t.caseSensitive ? line : line.toLowerCase();
-    return (t.patterns || []).some((p) => {
-      const pat = t.caseSensitive ? p : p.toLowerCase();
-      const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      switch (t.mode) {
-        case 'starts': return L.startsWith(pat);
-        case 'ends': return L.endsWith(pat);
-        case 'word': return new RegExp(`\\b${esc(pat)}\\b`).test(L);
-        default: return L.includes(pat);
-      }
-    });
-  }
 
   // ---------- the preview playback (the designer's design: the Slop
   // Preview & Properties Pane) ----------
@@ -1262,6 +1527,14 @@
   let previewMount = null;
   let previewBundle = null;
   let previewMountStage = null;
+
+  // The MM:SS formatter for the free-regeneration countdown (the 2026-12-09
+  // ruling): defined at module scope so the pane's template can use it.
+  window.fmtMMS = (secs) => {
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
+  };
 
   const syntheticEventFor = (t) => {
     switch (t.type) {
@@ -1277,675 +1550,15 @@
     }
   };
 
-  let previewRestartTimer = null;
-  async function startPreviewMount(stage, triggerOverride) {
-    if (!previewBundle || !stage) return;
-    try {
-      const { mountSlop } = await import('/lib/slop-sandbox.js');
-      // cancel any queued loop-restart: an explicit remount (the play button,
-      // a trigger test) supersedes it
-      if (previewRestartTimer) { clearTimeout(previewRestartTimer); previewRestartTimer = null; }
-      previewMount?.stop();
-      previewMount = mountSlop(stage, triggerOverride
-        ? { ...previewBundle, trigger: triggerOverride }
-        : previewBundle, {
-        reportEnded: false, // a local preview — never touches the play queue
-        muted: true,
-        stageBg: '#0d1335',
-        onEnded: (reason) => {
-          // The end policy (the 2026-12-08 ruling): HOW the run ended
-          // decides what happens next.
-          //  - 'done' — the slop ended ITSELF (ctx.done()): a one-shot
-          //    routine. HOLD the final frame and offer a replay. Auto-
-          //    restarting one-shots was the ~1s flash.
-          //  - 'fuse' — the max-seconds cap burned on an ambient slop that
-          //    never ends itself: loop it (asynchronously — the sync
-          //    recursion used to freeze the tab), de-duplicated, dropped
-          //    when the stage has left the DOM.
-          //  - 'stop' — the host tore it down (close, remount): nothing.
-          if (reason === 'fuse') {
-            if (previewRestartTimer) return;
-            previewRestartTimer = setTimeout(() => {
-              previewRestartTimer = null;
-              if (stage.isConnected) startPreviewMount(stage);
-            }, 400);
-            return;
-          }
-          if (reason === 'done') showPreviewReplay(stage);
-        },
-      });
-      previewMountStage = stage;
-    } catch (err) { SLOP.toast('Preview failed: ' + err.message, true); }
-  }
-
-  // A one-shot slop ended: the final frame stays; a ↻ affordance returns so
-  // the reviewer replays it (with the same trigger context they last used —
-  // the modal registers its own bootPreview here: this function is
-  // top-level, so reaching the modal's closure directly was a ReferenceError
-  // — the reported 'replay has no effect').
-  let previewReplayFn = null;
-  function showPreviewReplay(stage) {
-    if (!stage?.isConnected || stage.querySelector('.play')) return;
-    const b = document.createElement('button');
-    b.className = 'play';
-    b.title = 'replay this slop';
-    b.innerHTML = '<span>↻</span>';
-    b.addEventListener('click', (e) => {
-      e.stopPropagation();
-      previewReplayFn?.(window.__lastPreviewTrigger ?? undefined);
-    });
-    stage.appendChild(b);
-  }
-
-  async function openSlopSettings(name) {
-    window.__lastPreviewTrigger = undefined; // a fresh pane starts at base state
-    const slop = currentSlops().find((s) => s.name === name) || { name, title: name, enabled: true, nsfw: false };
-    let list = [];
-    let cooldownSeconds = null;
-    let slopCommand = true;
-    let loaded = false;
-    let promptText = null;
-    let mulligan = null;
-    let slopTriggerKey = null;
-    if (SNAPSHOT) {
-      try {
-        const api = await SLOP.api(`/slop/api/slop/triggers/${encodeURIComponent(name)}`);
-        list = (api.triggers || []).map((t) => ({ ...t, tiers: t.tiers ? { ...t.tiers } : undefined }));
-        cooldownSeconds = api.cooldownSeconds;
-        slopCommand = api.slopCommand !== false;
-        promptText = api.prompt || null;
-        mulligan = api.mulligan || null;
-        slopTriggerKey = api.triggerKey || null;
-        loaded = true;
-      } catch (e) { SLOP.toast('Could not load triggers: ' + e.message, true); }
-    } else {
-      list = (TRIGGERS[name] || []).map((t) => ({ ...t, tiers: t.tiers ? { ...t.tiers } : undefined }));
-    }
-    // the !{playback command} eligibility is the slop's slopCommand flag —
-    // shown as the synthetic first row, saved back as slopCommand
-    let playslopOn = slopCommand;
-    let title = slop.title;
-    // The completed build's queue item (the review linkage): the Accept /
-    // Reject buttons on TOP of the modal act through the queue action when
-    // the slop came from a build (removing the queue card with it), else
-    // through the name-scoped pending routes.
-    const queueItem = (SNAPSHOT?.queue ?? []).find((q) => q.slopName === name && q.status === 'complete');
-    const regEntry = (SNAPSHOT?.registered ?? []).find((r) => r.name === name) || {};
-    const moderation = regEntry.moderation || (slop.pending ? 'PENDING' : 'APPROVED');
-    const accepted = moderation === 'APPROVED';
-    const rejected = moderation === 'REJECTED';
-
-    const backdrop = document.createElement('div');
-    backdrop.className = 'confirm-backdrop';
-    backdrop.innerHTML = `
-      <div class="slop-modal">
-        <div class="spt-head">
-          <h4><span class="ttl" data-title>${title}</span><button class="pencil" data-pencil title="rename this slop">✎</button></h4>
-          <span class="trig-label">Triggers</span>
-          <button class="x" data-x="close" title="close">✕</button>
-        </div>
-        <!-- The verdict row (the 2026-12-08 ruling): TOP, above the canvas,
-             LEFT-aligned. Accept disabled when accepted, Reject disabled when
-             rejected, Delete always visible — each Sure?-confirmed. -->
-        <div class="spt-verdicts">
-          <button class="btn" data-verdict-accept${accepted ? ' disabled' : ''} title="${rejected ? 're-approve — it can air again' : 'approve — it can air'}">Accept</button>
-          <button class="btn ghost" data-verdict-reject${rejected ? ' disabled' : ''} title="reject — glassed, out of plays, re-approvable">Reject</button>
-          <button class="btn ghost danger" data-verdict-delete title="hide this slop — the copy is retained">Delete</button>
-          <button class="btn ghost" data-verdict-regenerate${promptText ? '' : ' disabled'} title="${promptText ? "re-run the build from this slop's original prompt" : 'no recorded prompt — regeneration needs the original prompt'}">Regenerate</button>
-        </div>
-        <div class="spt-cols">
-          <div class="spt-left">
-            <div class="spt-stage" data-stage>
-              <span class="scene-title">${title}</span>
-              <button class="play" title="preview this slop"><span>▶</span></button>
-            </div>
-            <div class="spt-test">
-              <div class="lbl">Test a chat line — Enter sends it to the running slop; a matching trigger plays it</div>
-              <input class="set-input" data-test placeholder="e.g. I love raccoons" spellcheck="false" autocomplete="off">
-            </div>
-            <div class="spt-enabled card set-card">
-              <div class="set-row">
-            <div class="lab"><b>Slop enabled</b><span>a disabled slop cannot be triggered and won't appear in the !slop search</span></div>
-            <div class="set-ctl"><input type="checkbox" data-slop-enabled class="spt-check" ${slop.enabled !== false ? 'checked' : ''}></div>
-          </div>
-          <div class="set-row" style="margin-top:.6rem; padding-top:.6rem; border-top:1px solid var(--line);">
-            <div class="lab"><b>NSFW</b><span>the card renders glassed in the dashboard until revealed</span></div>
-            <div class="set-ctl"><input type="checkbox" data-nsfw class="spt-check" ${slop.nsfw ? 'checked' : ''}></div>
-          </div>
-        </div>
-            <!-- the informational readout (the 2026-12-08 ruling): below NSFW,
-                 read-only -->
-            <!-- the informational readout (the 2026-12-08 rulings): two framed
-                 boxes — the stats on the left, the ORIGINAL PROMPT in full on
-                 the right, with the mulligan countdown when the free window
-                 is open (displayed at 2/3 of the real grace) -->
-            <div class="spt-info">
-              <div class="spt-info-box" data-stats>
-                <div class="row-info"><span class="k">moderation</span><span>${moderation.toLowerCase()}</span></div>
-                <div class="row-info"><span class="k">level</span><span>${regEntry.moderationLevel || '—'}</span></div>
-                <div class="row-info"><span class="k">build time</span><span>${regEntry.buildSeconds ? regEntry.buildSeconds + 's' : '—'}</span></div>
-                <div class="row-info"><span class="k">plays</span><span>${regEntry.playCount ?? 0}</span></div>
-              </div>
-              <div class="spt-info-box">
-                <b>prompt</b>
-                <div class="prompt-text">${promptText || '—'}</div>
-                ${mulligan?.free ? `<div class="mulligan-line" data-mulligan-countdown data-grace-remaining="${mulligan.graceRemainingMs ?? 0}">free regeneration available for ${Math.max(0, Math.floor((mulligan.graceRemainingMs ?? 0) * 2 / 3 / 1000))}s</div>` : ''}
-              </div>
-            </div>
-          </div>
-          <div class="spt-right">
-            <div class="spt-right-head">
-              <label class="spt-cd" title="the per-slop cooldown between plays">
-                <button type="button" class="toggle${(cooldownSeconds ?? 60) > 0 ? ' on' : ''}" data-cooldown-toggle title="cooldown enabled/disabled"></button>
-                <span>cooldown</span>
-                <input class="set-input" type="text" inputmode="numeric" pattern="[0-9]*" data-cooldown value="${cooldownSeconds ?? 60}"${(cooldownSeconds ?? 60) > 0 ? '' : ' disabled'}>
-              </label>
-            </div>
-            <div class="spt-list"></div>
-            <div class="spt-add">
-              <select class="set-input" data-add-type>
-                ${TRIGGER_TYPES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}
-              </select>
-              <button class="btn ghost" data-add title="add a trigger">+</button>
-            </div>
-            <!-- The button row lives INSIDE the right column (it saves the
-                 triggers) but pins to the BOTTOM of the row — level with the
-                 left column's last content, adding no space below the grid
-                 (the 2026-12-08 ruling: the stretched right column's list
-                 flexes to absorb the difference). -->
-            <div class="spt-btnrow">
-              <button class="btn ghost" data-x="cancel">Cancel</button>
-              <button class="btn" data-x="save">Close</button>
-            </div>
-          </div>
-        </div>
-      </div>`;
-    document.body.appendChild(backdrop);
-    const modal = backdrop.querySelector('.slop-modal');
-    const listBox = modal.querySelector('.spt-list');
-    const enabledBox = modal.querySelector('[data-slop-enabled]');
-    const nsfwBox = modal.querySelector('[data-nsfw]');
-    const cooldownBox = modal.querySelector('[data-cooldown]');
-    const cdToggle = modal.querySelector('[data-cooldown-toggle]');
-    let cooldownOn = (cooldownSeconds ?? 60) > 0;
-    const syncCd = () => {
-      cdToggle?.classList.toggle('on', cooldownOn);
-      if (cooldownBox) cooldownBox.disabled = !cooldownOn;
-    };
-    cdToggle?.addEventListener('click', () => { cooldownOn = !cooldownOn; syncCd(); markDirty(); });
-    cooldownBox?.addEventListener('input', () => { if (cooldownOn) cooldownSeconds = Math.max(0, Number(cooldownBox.value) || 0); });
-    syncCd();
-
-    // Dirty tracking (the 2026-12-08 rulings): the primary button is
-    // state-aware — "Close" when everything is saved, flipping to "Save"
-    // the moment something changes (trigger edits, adds/removes, toggles,
-    // tiers, the cooldown). Cancel applies the Sure? standard when there are
-    // unsaved changes. The immediately-saving controls (the title pencil,
-    // the enabled/NSFW toggles, the test-chat box) never dirty the pane.
-    let dirty = false;
-    const saveBtn = modal.querySelector('[data-x="save"]');
-    const markDirty = () => {
-      if (dirty) return;
-      dirty = true;
-      if (saveBtn) { saveBtn.textContent = 'Save'; saveBtn.classList.add('dirty-btn'); }
-    };
-    const IMMEDIATE_SAVE = '[data-slop-enabled], [data-nsfw], [data-test], .spt-head input, [data-reject-reason]';
-    modal.addEventListener('input', (e) => { if (!e.target.closest?.(IMMEDIATE_SAVE)) markDirty(); });
-    modal.addEventListener('change', (e) => { if (!e.target.closest?.(IMMEDIATE_SAVE)) markDirty(); });
-
-    function paint() {
-      listBox.innerHTML = '';
-      if (!list.length) {
-        listBox.innerHTML = '<div class="spt-row"><div class="spt-line1"><b>No triggers</b></div><div class="spt-line2"><div class="det"><span>add one below — this slop never plays without one</span></div></div></div>';
-        return;
-      }
-      for (const t of list) {
-        const row = document.createElement('div');
-        row.className = 'spt-row' + (t.enabled ? '' : ' off');
-        row.dataset.id = t.id;
-        const removable = t.type !== 'playslop';
-        // The two-line collapsible row (the 2026-12-08 ruling): line 1 the
-        // type label, line 2 the ESSENTIAL controls (test / enable / remove)
-        // — always visible; expanding reveals the detail editors.
-        row.innerHTML = `
-          <div class="spt-line1" title="expand to edit the details">
-            <span class="chev">›</span><b>${trigLabel(t)}</b>
-          </div>
-          <div class="spt-line2">
-            ${t.type !== 'playslop' ? '<button class="tst" title="test this trigger in the preview loop">▶</button>' : ''}
-            <button type="button" class="toggle${t.enabled ? ' on' : ''}" data-row-toggle title="enable/disable this trigger"></button>
-            <div class="det"><span data-det></span></div>
-            ${removable ? '<button class="rm" title="Remove this trigger">✕</button>' : ''}
-          </div>`;
-        if (t.type === 'playslop') t.__onPlayslop = () => { playslopOn = t.enabled; };
-        row.querySelector('.spt-line1').addEventListener('click', () => {
-          row.classList.toggle('open');
-          if (row.classList.contains('open')) paintDetail();
-        });
-        if (t.__open) row.classList.add('open');
-        row.querySelector('.tst')?.addEventListener('click', () => testTrigger(t));
-        row.querySelector('[data-row-toggle]')?.addEventListener('click', () => {
-          t.enabled = !t.enabled;
-          row.querySelector('[data-row-toggle]').classList.toggle('on', t.enabled);
-          row.classList.toggle('off', !t.enabled);
-          if (t.__onPlayslop) t.__onPlayslop();
-          markDirty();
-        });
-        const det = row.querySelector('[data-det]');
-        function paintDetail() {
-          det.textContent = trigDetail(t);
-          // type-specific editors under the detail line — the previous block
-          // is removed at the ROW scope (the append target): a stale
-          // parentElement-scoped query never found them, so the editors
-          // DOUBLED on every repaint (the reported bug).
-          det.closest('.spt-row').querySelectorAll('.spt-edit').forEach((n) => n.remove());
-          const edit = document.createElement('div');
-          edit.className = 'spt-edit';
-          if (t.type === 'chat') {
-            edit.innerHTML = `
-              <select class="set-input" data-mode>${CHAT_MODES.map(([v, l]) => `<option value="${v}"${t.mode === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
-              <input class="set-input" data-patterns value="${(t.patterns || []).join(', ')}" placeholder='chat line — comma separated' spellcheck="false">
-              <select class="set-input" data-who>
-                ${Object.entries(WHO_LABELS).map(([v, l]) => `<option value="${v}"${(t.who || 'anyone') === v ? ' selected' : ''}>${l}</option>`).join('')}
-              </select>`;
-            edit.querySelector('[data-mode]').addEventListener('change', (e) => { t.mode = e.target.value; paintDetail(); });
-            edit.querySelector('[data-patterns]').addEventListener('input', (e) => {
-              t.patterns = e.target.value.split(',').map((s) => s.trim()).filter(Boolean);
-              paintRowMeta(row, t);
-            });
-            edit.querySelector('[data-who]').addEventListener('change', (e) => { t.who = e.target.value; paintRowMeta(row, t); });
-          } else if (t.type === 'raid') {
-            edit.innerHTML = `<label class="spt-kv">min viewers <input class="set-input num" data-raid-min type="text" inputmode="numeric" pattern="[0-9]*" value="${t.minViewers ?? 0}"></label>`;
-            edit.querySelector('[data-raid-min]').addEventListener('input', (e) => { t.minViewers = Math.max(0, Number(e.target.value) || 0); paintRowMeta(row, t); });
-          } else if (t.type === 'subgift' || t.type === 'resub' || t.type === 'sub') {
-            edit.innerHTML = [1, 2, 3].map((n) => `
-              <button type="button" class="spt-tier${t.tiers?.[n] ? ' on' : ''}" data-tier="${n}">tier ${n}</button>`).join('');
-            edit.querySelectorAll('[data-tier]').forEach((c) => c.addEventListener('click', () => {
-              t.tiers = t.tiers || { 1: false, 2: false, 3: false };
-              t.tiers[c.dataset.tier] = !t.tiers[c.dataset.tier];
-              c.classList.toggle('on', t.tiers[c.dataset.tier]);
-              paintRowMeta(row, t);
-              markDirty();
-            }));
-            if (t.type === 'resub') {
-              const months = document.createElement('label');
-              months.className = 'spt-kv';
-              months.innerHTML = `min months <input class="set-input num" data-months type="text" inputmode="numeric" pattern="[0-9]*" value="${t.minMonths ?? 0}">`;
-              months.querySelector('[data-months]').addEventListener('input', (e) => { t.minMonths = Math.max(0, Number(e.target.value) || 0); paintRowMeta(row, t); });
-              edit.appendChild(months);
-            }
-          } else if (t.type === 'redemption') {
-            edit.innerHTML = `<input class="set-input${t.reward ? '' : ' err'}" data-reward value="${t.reward || ''}" placeholder="reward name — required" spellcheck="false">`;
-            edit.querySelector('[data-reward]').addEventListener('input', (e) => {
-              t.reward = e.target.value.trim();
-              e.target.classList.toggle('err', !t.reward);
-              paintRowMeta(row, t);
-            });
-          } else if (t.type === 'http') {
-            // The http post trigger's key ('HTTP Trigger Key' design): a
-            // SENSITIVE field — password-masked with an explicit reveal (the
-            // embedded eyeball), full row width; copy + rotate right-aligned
-            // below. The key mints server-side when the triggers are SAVED.
-            edit.innerHTML = `<div class="key-wrap">
-                <input class="set-input" type="password" data-http-key readonly value="${slopTriggerKey || ''}" placeholder="mints when the triggers are saved" spellcheck="false" autocomplete="off">
-                <button type="button" class="key-eye" data-key-eye title="reveal the key">👁</button>
-              </div>
-              <div class="key-actions">
-                <button class="btn ghost" data-key-copy title="copy the key">copy</button>
-                <button class="btn ghost" data-key-rotate title="generate a fresh key — the old one stops working immediately">rotate</button>
-              </div>`;
-            const keyInput = edit.querySelector('[data-http-key]');
-            edit.querySelector('[data-key-eye]')?.addEventListener('click', () => {
-              const revealed = keyInput.type === 'text';
-              keyInput.type = revealed ? 'password' : 'text';
-              edit.querySelector('[data-key-eye]').textContent = revealed ? '👁' : '🔒';
-            });
-            edit.querySelector('[data-key-copy]')?.addEventListener('click', () => {
-              if (!keyInput.value) { SLOP.toast('No key yet — save the triggers first.'); return; }
-              navigator.clipboard?.writeText(keyInput.value)
-                .then(() => SLOP.toast('Key copied.'))
-                .catch(() => SLOP.toast('Copy failed — select the field manually.', true));
-            });
-            edit.querySelector('[data-key-rotate]')?.addEventListener('click', async () => {
-              if (!slopTriggerKey) { SLOP.toast('No key to rotate — save the triggers first.'); return; }
-              try {
-                const res = await SLOP.api(`/slop/api/slop/triggers/${encodeURIComponent(name)}/rotate-key`, { method: 'POST' });
-                slopTriggerKey = res.triggerKey;
-                keyInput.value = res.triggerKey;
-                SLOP.toast('Key rotated — the old one is dead.');
-              } catch (e) { SLOP.toast('Rotate failed: ' + e.message, true); }
-            });
-          }
-          if (edit.childNodes.length) det.closest('.spt-row').appendChild(edit);
-          paintRowMeta(row, t);
-        }
-        function paintRowMeta(row, t) {
-          det.textContent = trigDetail(t);
-          det.classList.toggle('warn', t.type === 'redemption' && !t.reward);
-        }
-        paintDetail();
-        const rm = row.querySelector('.rm');
-        if (rm) rm.addEventListener('click', () => {
-          // the confirmation standard: first click asks "sure?", the second removes
-          if (rm.dataset.asking === '1') {
-            window.slopSureReset(rm);
-            list.splice(list.indexOf(t), 1);
-            markDirty();
-            paint();
-            return;
-          }
-          window.slopSure(rm);
-        });
-        listBox.appendChild(row);
-      }
-      // triggers stay fully editable while the slop is disabled — the
-      // checkbox only governs triggerability and !slop search visibility
-    }
-    paint();
-
-    enabledBox.addEventListener('change', () => {
-      slop.enabled = enabledBox.checked;
-      if (loaded) {
-        SLOP.api(`/slop/api/slop/suspend/${encodeURIComponent(name)}`, { body: { suspended: !enabledBox.checked } })
-          .then(() => SLOP.toast(enabledBox.checked ? 'Enabled.' : 'Disabled — it can no longer be triggered.'))
-          .catch((e) => SLOP.toast('Suspend failed: ' + e.message, true));
-      }
-    });
-    nsfwBox.addEventListener('change', () => {
-      slop.nsfw = nsfwBox.checked;
-      if (loaded) {
-        SLOP.api(`/slop/api/slop/nsfw/${encodeURIComponent(name)}`, { body: { nsfw: nsfwBox.checked } })
-          .then(() => SLOP.toast(nsfwBox.checked ? 'Marked NSFW — glassed in the dashboard.' : 'NSFW cleared.'))
-          .catch((e) => SLOP.toast('NSFW update failed: ' + e.message, true));
-      }
-    });
-    modal.querySelector('[data-add]').addEventListener('click', () => {
-      list.push(newTrigger(modal.querySelector('[data-add-type]').value));
-      markDirty();
-      paint();
-    });
-    modal.querySelector('.spt-test input').addEventListener('input', (e) => {
-      // as-you-type: the matching rows light up (which chat trigger would fire)
-      const line = e.target.value;
-      for (const row of listBox.querySelectorAll('.spt-row[data-id]')) {
-        const t = list.find((x) => x.id === row.dataset.id);
-        row.classList.toggle('matched', Boolean(t && line && lineMatches(t, line)));
-      }
-    });
-    // The chat simulator (the 2026-12-08 ruling): Enter SENDS the line as a
-    // chat event — delivered live to the running slop's onChat (the same
-    // relay the overlay performs). A line matching an enabled chat trigger
-    // PLAYS the slop from the beginning with that trigger's event (the
-    // ruling: triggers always play).
-    modal.querySelector('.spt-test input').addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter') return;
-      const input = e.target;
-      const line = input.value.trim();
-      if (!line) return;
-      input.value = '';
-      const hit = list.find((t) => t.enabled && lineMatches(t, line));
-      if (hit) { bootPreview({ type: 'chat', user: 'you', text: line }); return; }
-      const live = previewMount && previewMountStage?.isConnected
-        && previewMountStage._slopMount?.handle === previewMount;
-      if (live) previewMount.sendChat({ user: 'you', text: line });
-      else bootPreview(); // nothing running — start the loop so chat has a target
-    });
-    // ---------- the playback: mount the slop on a loop ----------
-    const stageEl = modal.querySelector('[data-stage]');
-    previewBundle = null;
-    previewMount?.stop();
-    previewMount = null;
-    const bootPreview = async (triggerOverride) => {
-      try {
-        if (!previewBundle) {
-          const res = await fetch('/slop/api/slop/bundle/' + encodeURIComponent(name), { credentials: 'include' });
-          if (!res.ok) throw new Error('bundle failed (' + res.status + ')');
-          previewBundle = await res.json();
-        }
-        // the replay affordance replays the same context (base or the last
-        // trigger event) the reviewer last watched
-        window.__lastPreviewTrigger = triggerOverride ?? null;
-        modal.querySelector('.scene-title')?.remove();
-        modal.querySelector('.play')?.remove();
-        await startPreviewMount(stageEl, triggerOverride);
-      } catch (err) { SLOP.toast('Preview failed: ' + err.message, true); }
-    };
-    previewReplayFn = bootPreview; // the ↻ affordance reaches this modal's boot
-    modal.querySelector('.play')?.addEventListener('click', () => bootPreview());
-    if (loaded) bootPreview(); // auto-start: the pane opens with the slop in motion
-
-    // The verdict row (the 2026-12-08 ruling): Accept / Reject / Delete —
-    // TOP above the canvas, left-aligned, always present. Accept disabled
-    // when accepted; Reject disabled when rejected; Delete always visible.
-    // Every action is gated with the "Sure?" morph-confirm and the pane
-    // STAYS OPEN, refreshing its own state (the reviewer keeps watching).
-    const acceptBtn = modal.querySelector('[data-verdict-accept]');
-    const rejectBtn = modal.querySelector('[data-verdict-reject]');
-    const deleteBtn = modal.querySelector('[data-verdict-delete]');
-    const rejectBody = () => ({}); // the reason input was removed (the 2026-12-08 revision)
-    const refreshVerdictState = () => {
-      const fresh = (SNAPSHOT?.registered ?? []).find((r) => r.name === name);
-      const m = fresh?.moderation || moderation;
-      acceptBtn.disabled = m === 'APPROVED';
-      rejectBtn.disabled = m === 'REJECTED';
-    };
-    const acted = async (msg) => {
-      SLOP.toast(msg);
-      await loadSnapshot();
-      refreshVerdictState();
-      // refresh the stats box in place (the prompt box is static)
-      const fresh = (SNAPSHOT?.registered ?? []).find((r) => r.name === name);
-      const stats = modal.querySelector('[data-stats]');
-      if (fresh && stats) {
-        stats.innerHTML =
-          `<div class="row-info"><span class="k">moderation</span><span>${(fresh.moderation || 'APPROVED').toLowerCase()}</span></div>
-           <div class="row-info"><span class="k">level</span><span>${fresh.moderationLevel || '—'}</span></div>
-           <div class="row-info"><span class="k">build time</span><span>${fresh.buildSeconds ? fresh.buildSeconds + 's' : '—'}</span></div>
-           <div class="row-info"><span class="k">plays</span><span>${fresh.playCount ?? 0}</span></div>`;
-      }
-    };
-    const sureAct = (btn, fn) => btn.addEventListener('click', () => {
-      if (btn.disabled) return;
-      // The slopbot confirmation standard: first click → "sure?", second
-      // click → the action; reverts on its own after 2s of quiet.
-      if (btn.dataset.asking === '1') { window.slopSureReset(btn); fn(); return; }
-      window.slopSure(btn);
-    });
-    sureAct(acceptBtn, async () => {
-      try {
-        if (queueItem) await SLOP.api(`/slop/api/slop/queue/${encodeURIComponent(queueItem.id)}/accept`, { method: 'POST' });
-        else await SLOP.api(`/slop/api/slop/pending/approve/${encodeURIComponent(name)}`, { method: 'POST' });
-        await acted('Accepted — it can air.');
-      } catch (e) { SLOP.toast('Accept failed: ' + e.message, true); }
-    });
-    sureAct(rejectBtn, async () => {
-      try {
-        if (queueItem) await SLOP.api(`/slop/api/slop/queue/${encodeURIComponent(queueItem.id)}/decline`, { method: 'POST' });
-        else await SLOP.api(`/slop/api/slop/pending/reject/${encodeURIComponent(name)}`, { method: 'POST', body: rejectBody() });
-        await acted('Rejected — glassed, out of plays, re-approvable.');
-      } catch (e) { SLOP.toast('Reject failed: ' + e.message, true); }
-    });
-    sureAct(deleteBtn, async () => {
-      try {
-        if (queueItem) await SLOP.api(`/slop/api/slop/queue/${encodeURIComponent(queueItem.id)}/decline`, { method: 'POST' });
-        await SLOP.api(`/slop/api/slop/delete/${encodeURIComponent(name)}`, { method: 'POST' });
-        if (previewRestartTimer) { clearTimeout(previewRestartTimer); previewRestartTimer = null; }
-        previewMount?.stop(); previewMount = null;
-        backdrop.remove();
-        await loadSnapshot();
-        SLOP.toast('Deleted — hidden, copy retained.');
-      } catch (e) { SLOP.toast('Delete failed: ' + e.message, true); }
-    });
-
-    // Regenerate (the 2026-12-08 ruling): re-run the build from the slop's
-    // ORIGINAL prompt — free within the mulligan grace window (up to 5),
-    // billed to the streamer's slop account beyond it. Sure?-confirmed.
-    const regenBtn = modal.querySelector('[data-verdict-regenerate]');
-    sureAct(regenBtn, async () => {
-      regenBtn.disabled = true;
-      try {
-        const res = await SLOP.api(`/slop/api/slop/regenerate/${encodeURIComponent(name)}`, { method: 'POST', body: {} });
-        if (res.ok) {
-          if (previewRestartTimer) { clearTimeout(previewRestartTimer); previewRestartTimer = null; }
-          previewMount?.stop(); previewMount = null;
-          previewReplayFn = null;
-          backdrop.remove();
-          await loadSnapshot();
-          SLOP.toast(res.billed
-            ? 'Regenerating — billed to the slop account.'
-            : `Regenerating — free mulligan (${res.mulligans ?? 1} of ${res.max ?? 5}).`);
-        } else {
-          SLOP.toast('Regenerate failed: ' + (res.error || 'unknown'), true);
-          regenBtn.disabled = false;
-        }
-      } catch (e) { SLOP.toast('Regenerate failed: ' + e.message, true); regenBtn.disabled = false; }
-    });
-
-    // The mulligan countdown: displayed at 2/3 of the REAL grace window
-    // (the ruling) — the advertised deadline deliberately under-promises.
-    const cdEl = modal.querySelector('[data-mulligan-countdown]');
-    if (cdEl) {
-      let remaining = Math.floor((Number(cdEl.dataset.graceRemaining) || 0) * 2 / 3 / 1000);
-      const tick = setInterval(() => {
-        remaining -= 1;
-        if (remaining <= 0 || !cdEl.isConnected) { clearInterval(tick); cdEl.remove(); return; }
-        cdEl.textContent = `free regeneration available for ${remaining}s`;
-      }, 1000);
-      cdEl.textContent = `free regeneration available for ${remaining}s`;
-    }
-
-    // The title's pencil edit (the 2026-12-08 ruling): inline rename, saved
-    // through the title patch route.
-    const titleSpan = modal.querySelector('[data-title]');
-    modal.querySelector('[data-pencil]')?.addEventListener('click', () => {
-      const input = document.createElement('input');
-      input.className = 'set-input';
-      input.value = titleSpan.textContent;
-      input.spellcheck = false;
-      titleSpan.replaceWith(input);
-      input.focus();
-      input.select();
-      const commit = async () => {
-        const v = input.value.trim();
-        if (v && v !== title) {
-          try {
-            await SLOP.api(`/slop/api/slop/title/${encodeURIComponent(name)}`, { method: 'POST', body: { title: v } });
-            title = v;
-            SLOP.toast('Renamed.');
-          } catch (e) { SLOP.toast('Rename failed: ' + e.message, true); }
-        }
-        input.replaceWith(titleSpan);
-        titleSpan.textContent = title;
-      };
-      input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') commit();
-        if (e.key === 'Escape') { input.replaceWith(titleSpan); titleSpan.textContent = title; }
-      });
-      input.addEventListener('blur', commit);
-    });
-
-    // The trigger test: each declared trigger row gains a ▶ that remounts
-    // the preview with a synthetic event of that type (the design's
-    // trigger simulator — the reviewer watches each reaction).
-    function testTrigger(t) {
-      // The trigger test PLAYS THE SLOP FROM THE BEGINNING with this
-      // trigger's event — exactly what a live dispatch does (the event
-      // STARTS the play: onTrigger fires at boot with the event's inputs).
-      // The reviewer verifies "what happens at this event" end-to-end.
-      // (The earlier flash was the synchronous restart recursion — fixed;
-      // the remount itself is safe. The sandbox's live sendTrigger stays
-      // part of the runtime contract for interactive slops, and the chat
-      // test line forwards live.)
-      bootPreview(syntheticEventFor(t));
-    }
-
-    const saveHint = document.createElement('div');
-    saveHint.className = 'spt-save-hint';
-    saveHint.textContent = 'Redemption triggers need a reward name — fill it in or remove them.';
-    modal.querySelector('.spt-btnrow').before(saveHint);
-    const hint = modal.querySelector('.spt-save-hint');
-
-    // persist(): the triggers/cooldown write-through WITHOUT closing. The
-    // 2026-12-08 ruling: Save saves and STAYS (the button then flips to
-    // Close, in sync with the database); Close only ever closes.
-    const persist = async () => {
-      // a redemption trigger without a reward name can't fire — block the save
-      const unnamed = list.filter((t) => t.type === 'redemption' && t.enabled && !t.reward);
-      if (unnamed.length) {
-        hint.classList.add('show');
-        for (const row of listBox.querySelectorAll('.spt-row[data-id]')) {
-          const t = list.find((x) => x.id === row.dataset.id);
-          const input = row.querySelector('[data-reward]');
-          if (t && input) input.classList.toggle('err', !t.reward);
-        }
-        return false; // stay open, stay dirty
-      }
-      if (loaded) {
-        try {
-          const payload = { triggers: list.filter((t) => t.type !== 'playslop'), slopCommand: playslopOn, cooldownSeconds: cooldownOn ? Math.max(0, cooldownSeconds ?? 60) : 0 };
-          const res = await SLOP.api(`/slop/api/slop/triggers/${encodeURIComponent(name)}`, { body: payload });
-          // a freshly minted (or retired) http key rides the response —
-          // refresh the pane's key editor in place
-          if (res && res.triggerKey !== undefined) {
-            slopTriggerKey = res.triggerKey || null;
-            const keyInput = modal.querySelector('[data-http-key]');
-            if (keyInput) keyInput.value = slopTriggerKey || '';
-          }
-        } catch (e) {
-          SLOP.toast('Save failed: ' + e.message, true);
-          return false; // stay open, stay dirty
-        }
-      }
-      return true;
-    };
-
-    const closePane = async () => {
-      backdrop.remove();
-      if (previewRestartTimer) { clearTimeout(previewRestartTimer); previewRestartTimer = null; }
-      previewReplayFn = null; // this modal's ↻ is gone with it
-      previewMount?.stop(); // the preview loop dies with the modal
-      previewMount = null;
-      loadSnapshot();
-    };
-
-    backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) return closePane();
-      const b = e.target.closest('[data-x]');
-      if (!b) return;
-      if (b.dataset.x === 'save') {
-        // the state-aware primary (the ruling): Save when dirty — it
-        // persists and STAYS OPEN, flipping the button back to Close;
-        // Close when clean — it just closes.
-        if (dirty) {
-          (async () => {
-            if (await persist()) {
-              dirty = false;
-              saveBtn.textContent = 'Close';
-              saveBtn.classList.remove('dirty-btn');
-              SLOP.toast('Saved.');
-            }
-          })();
-          return;
-        }
-        closePane();
-        return;
-      }
-      if (b.dataset.x === 'cancel') {
-        // unsaved changes: the confirmation standard — the first click asks
-        // "sure?", the second discards; a clean pane cancels immediately
-        if (b.dataset.asking === '1') { window.slopSureReset(b); closePane(); return; }
-        if (dirty) { window.slopSure(b, 2000); return; }
-        closePane();
-        return;
-      }
-      closePane(); // the close ✕
-    });
-  }
-
   // ---------- workshop: send to build + the live build queue ----------
   document.getElementById('send-build').addEventListener('click', async () => {
+    const sendBtn = document.getElementById('send-build');
     const prompt = document.getElementById('build-prompt').value.trim();
     if (!prompt) { SLOP.toast('Write a prompt first.', true); return; }
+    // grayed until the slop is successfully IN the queue (the 2026-12-08
+    // ruling): the button stays disabled for the whole request — no
+    // double-submits, and the user can't mistake a slow response for a miss
+    sendBtn.disabled = true;
     const body = { text: prompt };
     // the per-build overrides ride along when their toggles are on
     const ovs = [...document.querySelectorAll('#pane-workshop .ov-card')];
@@ -1960,16 +1573,19 @@
         document.getElementById('build-prompt').value = '';
       } else {
         SLOP.toast('The build was rejected: ' + (res.error || 'out of Slop Tokens?'), true);
+        sendBtn.disabled = false;
         return;
       }
     } catch (e) {
       SLOP.toast('Build failed: ' + e.message, true);
+      sendBtn.disabled = false;
       return;
     }
     await loadSnapshot(); // the SSE can't cross Cloudflare — refresh directly
+    sendBtn.disabled = false; // queued and visible — submissions re-open
   });
 
-  // ---------- the workshop: the build cards + the templates -------------
+  // ---------- the workshop: the build cards ------------
   function escapeHtml(s) {
     return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
@@ -1979,6 +1595,13 @@
     const expand = e.target.closest('[data-expand]');
     if (expand) {
       const id = expand.dataset.expand;
+      // The 2026-12-09 ruling: a COMPLETE build opens the preview pane for
+      // its verdict — the queue card is the doorway, not the surface.
+      const item = (SNAPSHOT?.queue ?? []).find((q) => q.id === id);
+      if (item && item.status === 'complete' && item.slopName) {
+        SlopPane.open(item.slopName);
+        return;
+      }
       expandedBuildId = expandedBuildId === id ? null : id;
       renderBuildQueue();
       return;
@@ -2018,7 +1641,7 @@
     const previewLink = e.target.closest('[data-preview-slop]');
     if (previewLink) {
       e.preventDefault();
-      openSlopSettings(previewLink.dataset.previewSlop);
+      SlopPane.open(previewLink.dataset.previewSlop);
       return;
     }
     const del = e.target.closest('[data-del]');
@@ -2029,79 +1652,6 @@
     }
   });
 
-  // ---------- the templates: save / load / delete ----------
-  async function loadTemplates() {
-    const body = document.getElementById('templates-body');
-    if (!body) return;
-    try {
-      const res = await fetch('/slop/api/slop/templates', { credentials: 'include' });
-      if (!res.ok) throw new Error(`${res.status}`);
-      const list = await res.json();
-      if (!list.length) { body.innerHTML = 'No templates yet. Author a prompt, then save it here to reuse it.'; return; }
-      body.innerHTML = list.map((t) => `<div class="build-line" style="cursor:default">
-        <span class="what">${escapeHtml(t.name)}</span>
-        <button class="btn ghost" style="padding:.2rem .6rem" data-tload="${escapeHtml(t.name)}">load</button>
-        <button class="btn ghost" style="padding:.2rem .6rem" data-tdel="${escapeHtml(t.name)}" title="delete">×</button>
-      </div>`).join('');
-    } catch (e) {
-      body.innerHTML = 'The templates could not load: ' + escapeHtml(e.message);
-    }
-  }
-
-  document.getElementById('template-save').addEventListener('click', async () => {
-    const name = document.getElementById('template-name').value.trim();
-    if (!name) { SLOP.toast('Name the template first.', true); return; }
-    const prompt = document.getElementById('build-prompt').value.trim();
-    const ovs = [...document.querySelectorAll('#pane-workshop .ov-card')];
-    const overrides = {};
-    if (ovs[0]?.classList.contains('expanded')) overrides.moderationLevel = ovs[0].querySelector('select').value;
-    if (ovs[1]?.classList.contains('expanded')) overrides.model = ovs[1].querySelector('select').value;
-    if (ovs[2]?.classList.contains('expanded')) overrides.agentNotes = ovs[2].querySelector('textarea').value;
-    if (ovs[3]?.classList.contains('expanded')) overrides.maxSeconds = Number(ovs[3].querySelector('input').value) || 60;
-    try {
-      const res = await fetch('/slop/api/slop/templates', {
-        method: 'POST', credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, prompt, overrides }),
-      });
-      if (!res.ok) throw new Error((await res.json()).error || `${res.status}`);
-      SLOP.toast(`template "${name}" saved`);
-      await loadTemplates();
-    } catch (e) {
-      SLOP.toast('save failed: ' + e.message, true);
-    }
-  });
-
-  document.getElementById('templates-body').addEventListener('click', async (e) => {
-    const load = e.target.closest('[data-tload]');
-    if (load) {
-      // The template's saved prompt + overrides fill the workshop.
-      try {
-        const res = await fetch('/slop/api/slop/templates', { credentials: 'include' });
-        const list = await res.json();
-        const t = list.find((x) => x.name === load.dataset.tload);
-        if (!t) return;
-        document.getElementById('build-prompt').value = t.prompt ?? '';
-        // The overrides: apply to the toggle cards (the saved ones expand + fill).
-        const ovs = [...document.querySelectorAll('#pane-workshop .ov-card')];
-        const apply = (i, key, setter) => { if (t.overrides?.[key] != null) { ovs[i]?.classList.add('expanded'); setter(t.overrides[key]); } };
-        apply(0, 'moderationLevel', (v) => ovs[0].querySelector('select').value = v);
-        apply(1, 'model', (v) => ovs[1].querySelector('select').value = v);
-        apply(2, 'agentNotes', (v) => ovs[2].querySelector('textarea').value = v);
-        apply(3, 'maxSeconds', (v) => ovs[3].querySelector('input').value = v);
-        SLOP.toast(`template "${t.name}" loaded`);
-      } catch (err) { SLOP.toast('load failed: ' + err.message, true); }
-      return;
-    }
-    const del = e.target.closest('[data-tdel]');
-    if (del) {
-      try {
-        await fetch(`/slop/api/slop/templates/${encodeURIComponent(del.dataset.tdel)}`, { method: 'DELETE', credentials: 'include' });
-        await loadTemplates();
-      } catch (err) { SLOP.toast('delete failed: ' + err.message, true); }
-    }
-  });
-  loadTemplates();
 
   // The status vocabulary (the designer's ruling — "The Workshop Page —
   // Design"): the display labels, properly capitalized, keyed by the
@@ -2116,6 +1666,12 @@
   };
   const statusLabel = (st) => BUILD_STATUS_LABEL[st || 'buildqueued'] || st;
 
+  // The queue's render signature: re-render ONLY when the queue content or
+  // the expansion actually changed (the 2026-12-08 fix). The 10s poll rebuilt
+  // the list's innerHTML every cycle — same content, full repaint — so a
+  // queued card visibly rewrote itself ("jumping around") between status
+  // transitions.
+  let lastQueueSig = null;
   function renderBuildQueue() {
     const body = document.getElementById('build-queue-body');
     if (!body || !SNAPSHOT) return;
@@ -2124,9 +1680,12 @@
     // the model, the status, the prompt, the agent notes, the controls).
     const items = (SNAPSHOT.queue || []).slice();
     if (!items.length) {
-      body.innerHTML = 'Nothing building. Slops you send land here with live progress.';
+      if (lastQueueSig !== 'empty') { body.innerHTML = 'Nothing building. Slops you send land here with live progress.'; lastQueueSig = 'empty'; }
       return;
     }
+    const sig = items.map((q) => `${q.id}:${q.status}:${q.slopName || ''}:${q.metrics?.totalMs || ''}`).join('|') + '#' + expandedBuildId;
+    if (sig === lastQueueSig) return; // nothing changed — no repaint, no flicker
+    lastQueueSig = sig;
     body.innerHTML = items.map((q) => {
       const st = q.status || 'buildqueued';
       const who = q.user?.displayName || q.user?.login || 'the deck';
@@ -2223,9 +1782,25 @@
     }
     renderCam();
   });
-  stage.addEventListener('pointerup', () => { drag = null; });
+  // The camera frame SAVES on release (the 2026-12-08 fix): the drag/resize
+  // was display-only — the placement never persisted, so every reload reset
+  // it. The rect rides the config's streamerCam key the moment the pointer
+  // comes up (the config guard accepts only a sane rect, engine-side).
+  const saveCam = async () => {
+    try {
+      await SLOP.api('/slop/api/slop/config', { body: { streamerCam: { x: cam.x, y: cam.y, w: cam.w, h: cam.h } } });
+      // Reflect the saved rect in the LOCAL snapshot immediately: the next
+      // poll's fillSettings restores from SNAPSHOT, and a stale snapshot
+      // snapped the rect back to its old position while the save was
+      // still in flight (the async race behind "it doesn't save").
+      if (SNAPSHOT?.config) SNAPSHOT.config.streamerCam = { x: cam.x, y: cam.y, w: cam.w, h: cam.h };
+      SLOP.toast('Camera frame saved.');
+    } catch (e) { SLOP.toast('Camera frame save failed: ' + e.message, true); }
+  };
+  stage.addEventListener('pointerup', () => { if (drag) { drag = null; saveCam(); } else drag = null; });
   document.getElementById('cam-reset').addEventListener('click', () => {
     cam.x = .72; cam.y = .55; cam.w = .22; cam.h = .40; renderCam();
+    saveCam();
   });
   renderCam();
 </script>
@@ -2275,6 +1850,20 @@
     say('timed out waiting for Twitch — try again from the landing page');
   }
 
+  // The Slops-owned count (the 2026-12-08 fix): the old value counted the
+  // DOM's slop cards at render time — the placeholder state showed 4, a
+  // filtered view showed the filter, and pre-snapshot it was always 0. The
+  // count is now SNAPSHOT-driven (the tenancy-filtered registry) and
+  // refreshes whenever the snapshot lands.
+  function slopsOwnedCount() {
+    if (!SNAPSHOT) return '—';
+    return String((liveEntries() || []).length);
+  }
+  function refreshSlopsOwned() {
+    const el = document.getElementById('slops-owned-count');
+    if (el) el.textContent = slopsOwnedCount();
+  }
+
   async function loadMe() {
     try {
       const res = await fetch('/slop/api/me');
@@ -2283,28 +1872,44 @@
       SESSION = me;
       const t = me.twitch || {};
       const pic = t.picture || '';
-      const avatar = pic
-        ? `<img src="${pic}" alt="" style="width:32px;height:32px;border-radius:50%;object-fit:cover">`
+      // The identity is ALWAYS the Twitch name (the 2026-12-08 ruling): the
+      // Twitch login is the user's profile — the Elements-internal username
+      // never surfaces.
+      const twitchName = t.preferred_username || me.displayName || me.name || 'streamer';
+      // The avatar (hot-link ruling): the captured picture claim when present;
+      // until the platform lands userinfo-claim support (elements#263), fall
+      // back to the bot's Helix avatar route — dead until the bot is
+      // connected, so a failed image falls back to the placeholder chip.
+      const avatarSrc = pic || (twitchName ? `/slop/api/twitch/avatar/${encodeURIComponent(twitchName.toLowerCase())}` : '');
+      const avatar = avatarSrc
+        ? `<img src="${avatarSrc}" alt="" onerror="this.outerHTML='<div class=&quot;avatar&quot;></div>'" style="width:32px;height:32px;border-radius:50%;object-fit:cover">`
         : '<div class="avatar"></div>';
       const who = document.querySelector('.page-head .who');
       who.querySelector('.avatar').outerHTML = avatar;
-      who.querySelector('span').textContent = me.displayName || me.name || 'streamer';
+      who.querySelector('span').textContent = twitchName;
       document.getElementById('pane-account').innerHTML = `
         <div class="account" style="max-width:560px;">
           <div class="card">
             <div class="profile-head" style="display:flex; align-items:center; gap:1rem; margin-bottom:1rem;">
-              ${pic ? `<img src="${pic}" alt="" style="width:64px;height:64px;border-radius:50%;object-fit:cover">` : '<div class="avatar" style="width:64px; height:64px;"></div>'}
-              <div><h2 style="margin:0; font-size:1.2rem;">${me.displayName || me.name}</h2>
-                <div style="color:var(--muted); font-size:.88rem;">twitch.tv/${t.preferred_username || me.name} · connected with Twitch</div></div>
+              ${pic ? `<img src="${pic}" alt="" style="width:64px;height:64px;border-radius:50%;object-fit:cover">` : `<img src="/slop/api/twitch/avatar/${encodeURIComponent(twitchName.toLowerCase())}" alt="" onerror="this.outerHTML='<div class=&quot;avatar&quot; style=&quot;width:64px;height:64px&quot;></div>'" style="width:64px;height:64px;border-radius:50%;object-fit:cover">`}
+              <div><h2 style="margin:0; font-size:1.2rem;">${twitchName}</h2>
+                <div style="color:var(--muted); font-size:.88rem;">twitch.tv/${twitchName} · connected with Twitch</div></div>
             </div>
             <div class="kv" style="display:grid; grid-template-columns:1fr 1fr; gap:.8rem;">
-              <div class="card"><h3>Channel</h3>${t.preferred_username || me.name}</div>
               <div class="card"><h3>Plan</h3>${me.superuser ? 'SUPERUSER' : 'slopbot.gg'}</div>
-              <div class="card"><h3>Logged in as</h3>${me.name}</div>
-              <div class="card"><h3>Slops owned</h3>${document.querySelectorAll('.slop-card').length}</div>
+              <div class="card"><h3>Slops owned</h3><span id="slops-owned-count">${slopsOwnedCount()}</span></div>
+            </div>
+            <div style="display:flex; justify-content:flex-end; margin-top:.8rem;">
+              <button class="btn ghost danger" id="logout-btn" title="end this session and return to the login">Log out</button>
             </div>
           </div>
         </div>`;
+      // Log out (the 2026-12-08 addition): end the session, return to the
+      // landing's Login with Twitch — the re-login captures the picture claim.
+      document.getElementById('logout-btn')?.addEventListener('click', async () => {
+        try { await fetch('/slop/api/session/logout', { method: 'POST', credentials: 'same-origin' }); } catch (_) {}
+        location.href = '/';
+      });
     } catch (_) { /* offline — placeholders stand */ }
   }
 
@@ -2314,11 +1919,48 @@
     ME = await SLOP.me();
     await loadSnapshot();
     if (SNAPSHOT) liveEvents();
+    // The preview-pane deep link (the 2026-12-09 ruling: the deck's review
+    // chips land here): ?slop=<name> auto-opens the pane for the verdict.
+    const deepSlop = new URLSearchParams(location.search).get('slop');
+    if (deepSlop) {
+      history.replaceState(null, '', location.pathname);
+      SlopPane.open(deepSlop);
+    }
     // The overlay URL (the keyed OBS browser source): the drawer chip +
     // the Settings row, and the regenerate action.
     try {
       const ov = await SLOP.api('/slop/api/slop/overlay/url');
       const url = location.origin + ov.url;
+      // The deck link carries the SAME token (the 2026-12-09 ruling): it
+      // supports the keyed stream/k params, and appears in the drawer AND
+      // the settings overlay card.
+      const deckUrl = location.origin + '/deck.html?stream=' + encodeURIComponent(ov.streamer) + '&k=' + encodeURIComponent(ov.key);
+      const overlayLink = document.getElementById('overlay-link');
+      if (overlayLink) overlayLink.href = ov.url;
+      const deckLink = document.getElementById('deck-link');
+      if (deckLink) deckLink.href = '/deck.html?stream=' + encodeURIComponent(ov.streamer) + '&k=' + encodeURIComponent(ov.key);
+      const deckCopyChip = document.getElementById('deck-copy');
+      if (deckCopyChip) {
+        deckCopyChip.dataset.copy = deckUrl;
+        deckCopyChip.addEventListener('click', async (e) => {
+          e.preventDefault(); e.stopPropagation();
+          try { await navigator.clipboard.writeText(deckUrl); deckCopyChip.textContent = '✓'; } catch (_) { deckCopyChip.textContent = '✕'; }
+          setTimeout(() => { deckCopyChip.textContent = '⧉'; }, 1500);
+        });
+      }
+      // the Settings deck row: masked (the key rides the URL), copy + eye
+      const deckUrlInput = document.getElementById('deck-url');
+      const deckCopyBtn = document.getElementById('deck-copy-btn');
+      if (deckUrlInput) deckUrlInput.value = deckUrl;
+      document.getElementById('deck-eye')?.addEventListener('click', () => {
+        const revealed = deckUrlInput.type === 'text';
+        deckUrlInput.type = revealed ? 'password' : 'text';
+        document.getElementById('deck-eye').textContent = revealed ? '👁' : '🔒';
+      });
+      deckCopyBtn?.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(deckUrl); deckCopyBtn.textContent = '✓ copied'; } catch (_) { deckCopyBtn.textContent = '✕'; }
+        setTimeout(() => { deckCopyBtn.textContent = '⧉ copy link'; }, 1500);
+      });
       const overlayCopy = document.getElementById('overlay-copy');
       if (overlayCopy) {
         overlayCopy.dataset.copy = url;
@@ -2331,26 +1973,62 @@
       const copyBtn = document.getElementById('overlay-copy-btn');
       const urlInput = document.getElementById('overlay-url');
       if (urlInput) urlInput.value = url;
+      // The overlay URL is SENSITIVE (the 2026-12-08 ruling): masked by
+      // default with an explicit eyeball reveal — copy works while masked
+      // (it copies the held value, not the field's display).
+      document.getElementById('overlay-eye')?.addEventListener('click', () => {
+        const revealed = urlInput.type === 'text';
+        urlInput.type = revealed ? 'password' : 'text';
+        document.getElementById('overlay-eye').textContent = revealed ? '👁' : '🔒';
+      });
       copyBtn?.addEventListener('click', async () => {
         try { await navigator.clipboard.writeText(url); copyBtn.textContent = '✓ copied'; } catch (_) { copyBtn.textContent = '✕'; }
         setTimeout(() => { copyBtn.textContent = '⧉ copy URL'; }, 1500);
       });
-      document.getElementById('overlay-rotate-btn')?.addEventListener('click', async () => {
-        const yes = await window.slopConfirm('Regenerate the overlay key?', 'Every OBS browser source using the old URL stops working — paste the new URL into OBS.', 'Regenerate');
-        if (!yes) return;
-        try {
-          const rotated = await SLOP.api('/slop/api/slop/overlay/rotate', { method: 'POST' });
-          const newUrl = location.origin + rotated.url;
-          if (urlInput) urlInput.value = newUrl;
-          if (overlayCopy) overlayCopy.dataset.copy = newUrl;
-          try { await navigator.clipboard.writeText(newUrl); } catch (_) {}
-          SLOP.toast('Overlay key regenerated — the new URL is on your clipboard.');
-        } catch (e) {
-          SLOP.toast('Regenerate failed: ' + e.message, true);
+      // Rotate rides the confirmation standard (first click asks "sure?",
+      // the second regenerates) — the old modal confirm is gone.
+      const rotateBtn = document.getElementById('overlay-rotate-btn');
+      rotateBtn?.addEventListener('click', async () => {
+        if (rotateBtn.dataset.asking === '1') {
+          window.slopSureReset(rotateBtn);
+          try {
+            const rotated = await SLOP.api('/slop/api/slop/overlay/rotate', { method: 'POST' });
+            const newUrl = location.origin + rotated.url;
+            const newDeckUrl = location.origin + '/deck.html?stream=' + encodeURIComponent(rotated.streamer) + '&k=' + encodeURIComponent(rotated.key);
+            if (urlInput) urlInput.value = newUrl;
+            if (overlayCopy) overlayCopy.dataset.copy = newUrl;
+            const overlayLinkEl = document.getElementById('overlay-link');
+            if (overlayLinkEl) overlayLinkEl.href = rotated.url;
+            const deckLinkEl = document.getElementById('deck-link');
+            if (deckLinkEl) deckLinkEl.href = '/deck.html?stream=' + encodeURIComponent(rotated.streamer) + '&k=' + encodeURIComponent(rotated.key);
+            const deckUrlInput = document.getElementById('deck-url');
+            if (deckUrlInput) deckUrlInput.value = newDeckUrl;
+            const deckCopyChip = document.getElementById('deck-copy');
+            if (deckCopyChip) deckCopyChip.dataset.copy = newDeckUrl;
+            try { await navigator.clipboard.writeText(newUrl); } catch (_) {}
+            SLOP.toast('Overlay key regenerated — the new URL is on your clipboard.');
+          } catch (e) {
+            SLOP.toast('Regenerate failed: ' + e.message, true);
+          }
+          return;
         }
+        window.slopSure(rotateBtn);
       });
     } catch (e) { /* anonymous — the overlay stays unkeyed */ }
   })();
+  // Wire the shared pane's host adapter (the 2026-12-09 refactor): the
+  // dashboard supplies its own snapshot, api, entries, and reload.
+  SlopPane.setHost({
+    api: (path, opts) => SLOP.api(path, opts),
+    toast: (text, bad) => SLOP.toast(text, bad),
+    snapshot: () => SNAPSHOT,
+    me: () => ME,
+    currentSlops,
+    reload: loadSnapshot,
+    escapeHtml,
+    lineMatches: SlopPane.lineMatches,
+    triggersPlaceholder: SlopPane.triggersPlaceholder,
+  });
   loadMe();
   // The balances (Commerce): the two line items as ruled — the paid-credit
   // wallet and the Plan-credit stack — refreshed with the queue polls.
@@ -2360,8 +2038,18 @@
       if (!res.ok) return;
       const p = await res.json();
       const el = document.getElementById('balances');
-      const parts = [`Slops: ${p.wallet} Remaining`];
-      if (p.quotaMax > 0) parts.push(`Subscription — ${p.quota}/${p.quotaMax} Monthly Quota`);
+      // The 2026-12-09 decrement ruling: the primary figure is what builds
+      // actually consume — the burn eats the expiring Plan quota FIRST, then
+      // the paid wallet, so "Slops remaining" is the COMBINED count and it
+      // visibly goes DOWN toward zero on every build while either stack has
+      // credit. The split line shows where the credit lives.
+      const parts = [];
+      if ((p.quotaMax ?? 0) > 0) {
+        parts.push(`Slops: ${(p.quota ?? 0) + (p.wallet ?? 0)} Remaining`);
+        parts.push(`Plan ${p.quota}/${p.quotaMax} · Paid ${p.wallet}`);
+      } else {
+        parts.push(`Slops: ${p.wallet} Remaining`);
+      }
       el.textContent = parts.join(' · ');
     } catch (_) {}
   }

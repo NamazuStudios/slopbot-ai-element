@@ -39,6 +39,7 @@ object TestCommerce {
         deadProvider(dev.getelements.elements.sdk.service.rewardissuance.RewardIssuanceService::class.java),
         deadProvider(dev.getelements.elements.sdk.service.receipt.ReceiptService::class.java),
         deadProvider(dev.getelements.elements.sdk.service.user.UserService::class.java),
+        deadProvider(dev.getelements.elements.sdk.dao.UserDao::class.java),
     )
 
     @Suppress("UNCHECKED_CAST")

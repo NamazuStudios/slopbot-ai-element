@@ -83,6 +83,11 @@ data class QueueItem(
 
     /** The build's cost/metrics (admin-only — see BuildMetrics). */
     var metrics: BuildMetrics? = null,
+
+    /** Did this build actually BURN a token? (The 2026-12-09 economy fix:
+     *  the credit-back lands ONLY when a burn did — an unbilled build can
+     *  never mint +1 back, which is how the wallet once ran backwards.) */
+    var billed: Boolean = false,
 ) {
     data class Target(var name: String = "", var mode: String = "")
 }
@@ -98,6 +103,9 @@ data class CurrentPlay(
     var via: String = "",
     var redeem: QueueItem? = null,
     var triggerEvent: SlopTriggerEvent? = null,
+    /** The FIRST play of this slop in its approved state — the fanfare
+     *  ("New Slop Unlocked", the 2026-12-09 ruling) rides the bundle. */
+    var firstPlay: Boolean = false,
 )
 
 /** The generation slot — one build at a time. `lastActivity` rides the
@@ -122,7 +130,6 @@ class SlopEngine @Inject constructor(
     private val commerceProvider: jakarta.inject.Provider<SlopCommerce>,
     private val commerceScopes: SlopCommerceScopes,
     private val userDao: dev.getelements.elements.sdk.dao.UserDao,
-    private val templateDao: dev.slopbot.element.dao.SlopTemplateDao,
 ) : SlopEngineService {
 
     /** The fresh commerce ops for this call — constructed inside the system scope (the platform's providers demand SUPERUSER at construction). */
@@ -430,6 +437,11 @@ class SlopEngine @Inject constructor(
             }
             events.broadcast("stageclear", emptyMap())
         }
+        // The first-play flag at REQUEST time (the 2026-12-09 ruling): the
+        // immediate dispatch path bypasses play()'s gating, so the flag and
+        // the counted bump are computed here identically.
+        val firstCountedImmediate = entry.playCount == 0L && streamLive && entry.moderation == Slop.MODERATION_APPROVED
+        if (streamLive && entry.moderation == Slop.MODERATION_APPROVED) slopDao.bumpPlay(name)
         if (paused) {
             // Frozen pipeline: the immediate lines up in front instead of forcing
             // through the pause — the streamer's freeze outranks any trigger.
@@ -444,6 +456,7 @@ class SlopEngine @Inject constructor(
                     author = entry.author,
                     via = via,
                     triggerEvent = triggerEvent,
+                    firstPlay = firstCountedImmediate,
                 ),
             )
             events.broadcast(
@@ -453,7 +466,7 @@ class SlopEngine @Inject constructor(
             events.broadcast("note", mapOf("text" to "${entry.title} queued — playback is paused"))
             return true
         }
-        startPlay(entry, via, chained = false, redeem = null, triggerEvent = triggerEvent)
+        startPlay(entry, via, chained = false, redeem = null, triggerEvent = triggerEvent, firstPlay = firstCountedImmediate)
         return true
     }
 
@@ -488,7 +501,14 @@ class SlopEngine @Inject constructor(
             events.broadcast("note", mapOf("text" to "no slop named $name"))
             return false
         }
-        slopDao.bumpPlay(name) // play statistics ride in the record (ticket 03)
+        // The play-count ruling (the 2026-12-09): a play COUNTS only when
+        // the streamer is LIVE and the slop is APPROVED. The first such
+        // counted play of a freshly approved slop sets the firstPlay flag —
+        // the bundle carries it and the overlay renders the fanfare.
+        val firstCountedPlay = entry.playCount == 0L && streamLive && entry.moderation == Slop.MODERATION_APPROVED
+        if (streamLive && entry.moderation == Slop.MODERATION_APPROVED) {
+            slopDao.bumpPlay(name) // play statistics ride in the record (ticket 03)
+        }
         if (entry.suspended) {
             events.broadcast("note", mapOf("text" to "${entry.title} is suspended by the streamer"))
             return false
@@ -542,6 +562,7 @@ class SlopEngine @Inject constructor(
                     chained = chained,
                     redeem = redeem,
                     triggerEvent = triggerEvent,
+                    firstPlay = firstCountedPlay,
                 ),
             )
             if (paused) {
@@ -556,7 +577,7 @@ class SlopEngine @Inject constructor(
             }
             return true
         }
-        startPlay(entry, via, chained, redeem, triggerEvent)
+        startPlay(entry, via, chained, redeem, triggerEvent, firstCountedPlay)
         return true
     }
 
@@ -565,6 +586,78 @@ class SlopEngine @Inject constructor(
      * (remembered), queued plays freeze. Resume restarts the interrupted slop
      * from the beginning, then the queue continues.
      */
+    /**
+     * The IMMEDIATE cancel-all (the 2026-12-09 ruling): the current slop
+     * leaves the stage NOW (the overlay's fuse dies with it), the upcoming
+     * queue drains entirely, and a paused resume (if any) is forgotten.
+     */
+    fun cancelAllPlays(): Boolean {
+        val had = currentPlay != null || playQueue.isNotEmpty() || pausedPlay != null
+        // The queue drains BEFORE playEnded — playEnded dequeues the next
+        // slop, and a cancel-all must not start it on its way out (seen
+        // live: the successor mounted on the overlay after the clear).
+        currentPlay = null
+        pausedPlay = null
+        playQueue.clear()
+        cancelPlayWatchdog()
+        events.broadcast("stageclear", emptyMap())
+        events.broadcast("plays", mapOf("current" to null, "upcoming" to emptyList<CurrentPlay>(), "paused" to paused, "pausedPlay" to null))
+        events.broadcast("note", mapOf("text" to "all playback stopped"))
+        return had
+    }
+
+    /**
+     * The single-slop stop (the 2026-12-09 ruling): the CURRENT slop leaves
+     * the stage immediately — the queued plays are untouched and the next
+     * one takes the stage as if this slop had simply ended. Delegates to
+     * playRemove (the existing stage-clear path — stageclear rides BEFORE
+     * the successor's "play" event so the overlay never mounts the stopped
+     * slop's replacement out from under the clear).
+     */
+    fun stopCurrentPlay(): Boolean {
+        val busy = currentPlay ?: return false
+        cancelPlayWatchdog()
+        return playRemove(busy.name)
+    }
+
+    // --- the play watchdog -------------------------------------------------------
+    //
+    // "Playback is kind of flighty, it seems to get stuck easily" (the
+    // 2026-12-09 report): the overlay signals POST /ended when a slop
+    // finishes, and if that signal is missed (the tab closed mid-play, an
+    // OBS source reload, an SSE reconnect dropping the end frame) the play
+    // sticks on the stage FOREVER and the queue behind it wedges. The
+    // watchdog is the structural cure: every play gets a fuse of its
+    // maxSeconds + a grace margin; if no /ended arrives by then, the engine
+    // ends the play itself.
+    private var playWatchdogTask: java.util.TimerTask? = null
+
+    private fun schedulePlayWatchdog(play: CurrentPlay) {
+        cancelPlayWatchdog()
+        val fuseMs = (config.maxSlopSeconds() + 45) * 1000L
+        val task = object : java.util.TimerTask() {
+            override fun run() {
+                try {
+                    val busy = currentPlay
+                    if (busy != null && busy.playId == play.playId) {
+                        log.warn("play {} ({}) missed its end signal — the watchdog clears the stage", play.playId, play.title)
+                        playEnded(busy.name, busy.playId)
+                        playWatchdogTask = null
+                        events.broadcast("stageclear", emptyMap())
+                        events.broadcast("note", mapOf("text" to "${busy.title}'s fuse ran out — the stage cleared"))
+                    }
+                } catch (e: Throwable) { log.warn("the play watchdog fired badly: {}", e.toString()) }
+            }
+        }
+        playWatchdogTask = task
+        watchdogTimer.schedule(task, fuseMs)
+    }
+
+    private fun cancelPlayWatchdog() {
+        playWatchdogTask?.cancel()
+        playWatchdogTask = null
+    }
+
     fun setPaused(value: Boolean): Boolean {
         paused = value
         if (paused) {
@@ -572,6 +665,7 @@ class SlopEngine @Inject constructor(
             if (busy != null) {
                 pausedPlay = busy
                 currentPlay = null
+                cancelPlayWatchdog() // the play is off-stage while paused; resume reschedules
                 events.broadcast("stageclear", emptyMap()) // the stage drops right now
             }
             events.broadcast(
@@ -635,6 +729,7 @@ class SlopEngine @Inject constructor(
         // play instance id of the stage it describes.
         if (!playId.isNullOrEmpty() && busy.playId != playId) return false
         currentPlay = null
+        cancelPlayWatchdog()
         events.broadcast("plays", mapOf("current" to null, "upcoming" to playQueue.toList(), "paused" to paused, "pausedPlay" to pausedPlay))
         if (paused) return true
         tryDequeue()
@@ -649,14 +744,14 @@ class SlopEngine @Inject constructor(
             val next = playQueue.removeFirst()
             val entry = registered[next.name] ?: continue
             if (entry.suspended) continue
-            startPlay(entry, next.via, next.chained, next.redeem, next.triggerEvent)
+            startPlay(entry, next.via, next.chained, next.redeem, next.triggerEvent, next.firstPlay)
             return true
         }
         events.broadcast("plays", mapOf("current" to null, "upcoming" to playQueue.toList()))
         return false
     }
 
-    fun startPlay(entry: RegistryEntry, via: String, chained: Boolean, redeem: QueueItem?, triggerEvent: SlopTriggerEvent?) {
+    fun startPlay(entry: RegistryEntry, via: String, chained: Boolean, redeem: QueueItem?, triggerEvent: SlopTriggerEvent?, firstPlay: Boolean = false) {
         currentPlay = CurrentPlay(
             playId = newPlayId(),
             name = entry.name,
@@ -667,11 +762,13 @@ class SlopEngine @Inject constructor(
             via = via,
             redeem = redeem,
             triggerEvent = triggerEvent,
+            firstPlay = firstPlay,
         )
         if (redeem != null) {
             // A built slop taking the stage is the moment it "airs".
             events.broadcast("complete", mapOf("name" to entry.name, "title" to entry.title, "author" to entry.author))
         }
+        schedulePlayWatchdog(currentPlay!!) // the fuse: maxSeconds + grace, then the stage clears itself
         events.broadcast(
             "play",
             mapOf(
@@ -783,21 +880,16 @@ class SlopEngine @Inject constructor(
         if (prompt.isNullOrBlank()) {
             return mapOf("ok" to false, "error" to "no recorded prompt to regenerate from")
         }
-        val channel = config.snapshot()["channel"]?.toString()?.ifEmpty { null } ?: user?.login ?: entry.streamer?.login
         val builtAt = entry.createdAt ?: 0L
         val inGrace = now() - builtAt < MULLIGAN_GRACE_MS
         val used = mulligansUsed(name)
         val free = inGrace && used < MAX_MULLIGANS
-        if (channel != null && !free) {
-            if (!commerce { it.burnForBuild(channel) }) {
-                return mapOf(
-                    "ok" to false,
-                    "error" to "out of Slop Tokens — the streamer needs credits",
-                )
-            }
-        }
         if (free) recordMulligan(name)
-        val queued = generate(text = prompt, user = user, overrides = null)
+        // The billing rides the generate() call itself (charge = !free — the
+        // 2026-12-09 economy fix): ONE burn for a paid regen, ZERO for a
+        // free mulligan. The old explicit burn here double-billed every paid
+        // regen once the burn actually started resolving.
+        val queued = generate(text = prompt, user = user, overrides = null, charge = !free)
         if (!queued) return mapOf("ok" to false, "error" to "the build could not be queued")
         return mapOf(
             "ok" to true,
@@ -882,7 +974,7 @@ class SlopEngine @Inject constructor(
         cooldowns.remove(name)
         slopDao.update(name, SlopPatch(hidden = true))
         events.broadcast("registry", mapOf("registered" to registered.values.toList()))
-        events.broadcast("note", mapOf("text" to "${entry.title} deleted — hidden, copy retained"))
+        events.broadcast("note", mapOf("text" to "${entry.title} deleted"))
         return true
     }
 
@@ -1110,6 +1202,10 @@ class SlopEngine @Inject constructor(
             "name" to name,
             "chained" to chained,
             "playId" to playId,
+            // The FIRST counted play of a freshly approved slop (the
+            // 2026-12-09 ruling): the overlay renders the "New Slop
+            // Unlocked" fanfare with stars.
+            "firstPlay" to (play?.firstPlay == true),
             "codeBase64" to Base64.getEncoder().encodeToString(code.toByteArray(Charsets.UTF_8)),
             "assets" to assets,
             "maxSeconds" to config.maxSlopSeconds(),
@@ -1160,6 +1256,31 @@ class SlopEngine @Inject constructor(
             "lastTrafficAgoMs" to if (ircLastTrafficAt > 0) now() - ircLastTrafficAt else null,
         ),
         "stream" to mapOf("live" to streamLive),
+        // The EFFECTIVE slop-generation contract (the 2026-12-09 ruling):
+        // the panel's configured agentInstructions when set, else the
+        // ELM-shipped default (slop-agents-default.md) — the user-facing
+        // input adjusts ONLY the configured value; this echo is what the
+        // Settings editor prefills so the standing prompt is always
+        // visible and editable.
+        "agentContract" to ((config.snapshot()["agentInstructions"] ?: "").toString().ifEmpty { DEFAULT_AGENT_CONTRACT }),
+        // The RAW ELM default, always — the admin panel's toggle UX (the
+        // 2026-12-09 spec): the builtin prompt must render GRAYED even when
+        // a custom override is active, so the default ships alongside. The
+        // companion resolution context feeds the panel's example-rendering
+        // with defaults (the {{...}} tokens resolved against the live config).
+        "agentContractDefault" to DEFAULT_AGENT_CONTRACT,
+        "agentContractDefaults" to mapOf(
+            "channel" to (config.snapshot()["channel"]?.toString()?.ifEmpty { null } ?: "the streamer's channel"),
+            "today" to java.time.LocalDate.now().toString(),
+            "moderationRules" to buildString {
+                config.moderationLevels[(config.snapshot()["moderationLevel"] ?: "teen").toString()]?.let { append(it) }
+                (config.snapshot()["customRules"] ?: "").toString().ifEmpty { null }?.let {
+                    if (isNotEmpty()) append("\n\n")
+                    append(it)
+                }
+            },
+            "maxSeconds" to (config.snapshot()["maxSlopSeconds"] ?: "60").toString(),
+        ),
         "config" to config.snapshot(),
         "overlaySeenAt" to overlaySeenAt,
     )
@@ -1401,7 +1522,7 @@ class SlopEngine @Inject constructor(
      * attributed to the session user and carries their per-build overrides
      * (the workshop's toggle cards). `buildDirect` is the un-attributed form.
      */
-    fun generate(text: String?, user: Participant?, overrides: Map<String, Any?>?): Boolean {
+    fun generate(text: String?, user: Participant?, overrides: Map<String, Any?>?, charge: Boolean = true): Boolean {
         val input = (text ?: "").trim()
         if (input.isEmpty()) {
             events.broadcast("note", mapOf("text" to "give the slop a prompt first"))
@@ -1409,12 +1530,18 @@ class SlopEngine @Inject constructor(
         }
         // The burn (Commerce): 1 token per slop, always the STREAMER's
         // balances (viewer-triggered included) — Plan credits first, then
-        // the paid wallet; fail closed when both are empty.
+        // the paid wallet; fail closed when both are empty. A `charge=false`
+        // caller (the free mulligan) skips it — the item is marked unbilled
+        // so its failures can never credit-back a burn that never happened.
         val channel = config.snapshot()["channel"]?.toString()?.ifEmpty { null } ?: user?.login
-        if (channel != null && !commerce { it.burnForBuild(channel) }) {
-            events.broadcast("note", mapOf("text" to "out of Slop Tokens — the streamer needs credits"))
-            events.broadcast("queue", mapOf("queue" to queue.values.toList()))
-            return false
+        var billed = false
+        if (charge && channel != null) {
+            if (!commerce { it.burnForBuild(channel) }) {
+                events.broadcast("note", mapOf("text" to "out of Slop Tokens — the streamer needs credits"))
+                events.broadcast("queue", mapOf("queue" to queue.values.toList()))
+                return false
+            }
+            billed = true
         }
         val author = user?.login
             ?: config.snapshot()["channel"]?.toString()?.ifEmpty { "streamer" }
@@ -1436,6 +1563,7 @@ class SlopEngine @Inject constructor(
             model = (overrides?.get("model") ?: config.defaultModel().ifEmpty { null })?.toString()?.ifEmpty { "agent default" }
                 ?: "agent default",
             overrides = overrides,
+            billed = billed,
         )
         queue[item.id] = item
         buildQueue.addLast(item.id)
@@ -1504,6 +1632,34 @@ class SlopEngine @Inject constructor(
     fun touchPodSignal() { lastPodSignalAt = now() }
     fun podState(): String = if (lastPodSignalAt > 0 && now() - lastPodSignalAt < 45_000L) "ready" else "standby"
 
+    /**
+     * The contract MACROS (the 2026-12-09 admin-panel ruling): the stored
+     * system prompt may carry {{tokens}} which the engine expands when the
+     * contract rides the brief — the pod's AGENTS.md then reads with the
+     * real values, never the placeholders. Unknown tokens stay as-is (the
+     * contract is never mangled by a typo). NO {{models}} macro — the model
+     * rides the brief as its own field; the agent never requests models, so
+     * the catalog stays out of the standing contract (the designer's
+     * 2026-12-09 ruling).
+     */
+    private fun expandContractMacros(raw: String, level: String, item: QueueItem?): String {
+        val snap = config.snapshot()
+        val channel = snap["channel"]?.toString()?.ifEmpty { null } ?: item?.user?.login ?: "this stream"
+        val rules = buildString {
+            config.moderationLevels[level]?.let { append(it) }
+            (snap["customRules"] ?: "").toString().ifEmpty { null }?.let {
+                if (isNotEmpty()) append("\n\n")
+                append(it)
+            }
+        }
+        val maxSeconds = (item?.overrides?.get("maxSeconds") ?: snap["maxSlopSeconds"])?.toString() ?: "60"
+        return raw
+            .replace("{{channel}}", channel)
+            .replace("{{today}}", java.time.LocalDate.now().toString())
+            .replace("{{moderation_rules}}", rules)
+            .replace("{{max_seconds}}", maxSeconds)
+    }
+
     fun takeGeneration(): Generation? = generation
 
     /**
@@ -1533,7 +1689,11 @@ class SlopEngine @Inject constructor(
                 "additionalInstructions" to (item?.overrides?.get("agentNotes")
                     ?: snap["customRules"] ?: "").toString(),
             ),
-            "agentInstructions" to (snap["agentInstructions"] ?: "").toString(),
+            "agentInstructions" to expandContractMacros(
+                (snap["agentInstructions"] ?: "").toString().ifEmpty { DEFAULT_AGENT_CONTRACT },
+                level,
+                item,
+            ),
             "allowedTriggers" to snap["allowedTriggers"],
             "maxSeconds" to (item?.overrides?.get("maxSeconds") ?: snap["maxSlopSeconds"]),
         )
@@ -1592,43 +1752,20 @@ class SlopEngine @Inject constructor(
         return mapOf("ok" to ok)
     }
 
-    // --- the workshop templates (was "drafts" — the designer's rename) ---
+    // The workshop templates feature was REMOVED outright (the 2026-12-09
+    // ruling) — the REST routes, these engine functions, and the workshop
+    // UI are all gone.
 
-    /** The streamer's templates, newest first. */
-    fun templatesFor(streamer: String): List<Map<String, Any?>> =
-        templateDao.findByStreamer(streamer).map { t ->
-            mapOf(
-                "name" to t.name,
-                "prompt" to t.prompt,
-                "overrides" to t.overrides,
-                "updatedAt" to t.updatedAt,
-            )
+    /** The credit-back for a cancelled/failed item (the mulligan's mechanics, best-effort).
+     *  The 2026-12-09 economy fix: it lands ONLY when the item was actually
+     *  BILLED — an unbilled build must never mint +1 (the wallet ran
+     *  backwards exactly because the burn silently skipped while this paid). */
+    private fun creditBackForItem(item: QueueItem?) {
+        if (item == null || !item.billed) {
+            if (item != null && !item.billed) log.info("the credit-back skipped: item {} was never billed", item.id)
+            return
         }
-
-    /** Upsert a template. */
-    fun saveTemplate(streamer: String, name: String, prompt: String, overrides: Map<String, Any?>): Map<String, Any?> {
-        if (name.isEmpty()) return mapOf("ok" to false, "error" to "name is required")
-        val existing = templateDao.find(streamer, name)
-        val t = existing ?: dev.slopbot.element.model.SlopTemplate().apply {
-            this.streamer = streamer
-            this.name = name
-            createdAt = now()
-        }
-        t.prompt = prompt
-        t.overrides = overrides
-        t.updatedAt = now()
-        templateDao.put(t)
-        events.broadcast("note", mapOf("text" to "template \"${name}\" saved"))
-        return mapOf("ok" to true, "name" to name)
-    }
-
-    fun deleteTemplate(streamer: String, name: String): Map<String, Any?> {
-        templateDao.delete(streamer, name)
-        return mapOf("ok" to true)
-    }
-
-    /** The credit-back for a cancelled/failed item (the mulligan's mechanics, best-effort). */
-    private fun creditBackForItem(item: QueueItem?) {        try {
+        try {
             val channel = config.snapshot()["channel"]?.toString()?.ifEmpty { null }
                 ?: item?.user?.login ?: return
             val payer = userDao.findUserByNameOrEmail(channel).orElse(null)
@@ -1770,23 +1907,34 @@ class SlopEngine @Inject constructor(
         }
     }
 
-    /** The per-model rate averages — the admin's baseline-pricing view. */
-    @Suppress("UNCHECKED_CAST")
+    /** The per-model rate averages — the admin's baseline-pricing view.
+     *  The 2026-12-09 fix: computed LIVE from the slop documents' buildMetrics
+     *  (the same source the build-metrics route reads) rather than the
+     *  accumulated state blob — the blob's Longs round-trip from Mongo as
+     *  BsonInt64 wrappers, so every `as? Number` read failed and the view
+     *  rendered EMPTY while the docs held 19 builds of metrics. The
+     *  accumulator keeps recording (harmless), but the docs are the truth. */
     fun modelRates(): List<Map<String, Any?>> {
-        val rates = (config.rawState("modelRates") as? Map<String, Any?>) ?: return emptyList()
-        return rates.entries.map { (model, raw) ->
-            val cur = raw as? Map<String, Any?> ?: return@map mapOf("model" to model)
-            val count = (cur["count"] as? Number)?.toLong() ?: 0L
-            val sumDur = (cur["sumDurationMs"] as? Number)?.toLong() ?: 0L
-            val sumTot = (cur["sumTotalMs"] as? Number)?.toLong() ?: 0L
-            val sumCost = (cur["sumCostUsd"] as? Number)?.toDouble() ?: 0.0
+        val byModel = LinkedHashMap<String, LongArray>() // [count, sumDur, sumTot] — cost kept separately for double precision
+        val cost = HashMap<String, Double>()
+        for (doc in slopDao.list()) {
+            val m = doc.buildMetrics ?: continue
+            val model = m.model ?: continue
+            val arr = byModel.getOrPut(model) { LongArray(3) }
+            arr[0] += 1
+            arr[1] += m.durationMs ?: 0L
+            arr[2] += m.totalMs ?: 0L
+            cost[model] = (cost[model] ?: 0.0) + (m.costUsd ?: 0.0)
+        }
+        return byModel.entries.map { (model, arr) ->
+            val count = arr[0].coerceAtLeast(1L)
             mapOf(
                 "model" to model,
-                "count" to count,
-                "avgDurationMs" to if (count > 0) sumDur / count else 0L,
-                "avgTotalMs" to if (count > 0) sumTot / count else 0L,
-                "avgCostUsd" to if (count > 0) sumCost / count else 0.0,
-                "totalCostUsd" to sumCost,
+                "count" to arr[0],
+                "avgDurationMs" to arr[1] / count,
+                "avgTotalMs" to arr[2] / count,
+                "avgCostUsd" to (cost[model] ?: 0.0) / count,
+                "totalCostUsd" to (cost[model] ?: 0.0),
             )
         }.sortedBy { it["avgCostUsd"] as? Double ?: 0.0 }
     }
@@ -1803,6 +1951,7 @@ class SlopEngine @Inject constructor(
             "target" to q.target?.let { mapOf("name" to it.name, "mode" to it.mode) },
             "reason" to q.reason, "overrides" to q.overrides,
             "slopName" to q.slopName, "doneAt" to q.doneAt,
+            "billed" to q.billed,
             "metrics" to q.metrics?.let { m ->
                 mapOf("model" to m.model, "durationMs" to m.durationMs, "totalMs" to m.totalMs,
                     "tokensIn" to m.tokensIn, "tokensOut" to m.tokensOut, "tokensReasoning" to m.tokensReasoning,
@@ -1839,6 +1988,7 @@ class SlopEngine @Inject constructor(
                 target = (m["target"] as? Map<String, Any?>)?.let { QueueItem.Target(name = it["name"]?.toString() ?: "", mode = it["mode"]?.toString() ?: "") },
                 reason = m["reason"]?.toString(), overrides = m["overrides"] as? Map<String, Any?>,
                 slopName = m["slopName"]?.toString(), doneAt = (m["doneAt"] as? Number)?.toLong(),
+                billed = m["billed"] == true,
                 metrics = (m["metrics"] as? Map<String, Any?>)?.let { mm ->
                     BuildMetrics(
                         model = mm["model"]?.toString(),
@@ -2167,5 +2317,23 @@ class SlopEngine @Inject constructor(
 
     companion object {
         const val MAX_ASSET_BYTES = 6 * 1024 * 1024
+
+        /**
+         * The DEFAULT slop-generation contract (the pod's AGENTS.md
+         * equivalent), shipped as a resource in the ELM
+         * (slop-agents-default.md). It rides every build brief when the
+         * panel's agentInstructions config is EMPTY - a panel override
+         * (the Settings editor) always wins, so the streamer tunes the
+         * agent's standing system prompt with zero code, zero chart.
+         */
+        val DEFAULT_AGENT_CONTRACT: String by lazy {
+            try {
+                SlopEngine::class.java.classLoader
+                    .getResourceAsStream("slop-agents-default.md")
+                    ?.readBytes()?.toString(Charsets.UTF_8)?.trim() ?: ""
+            } catch (e: Exception) {
+                ""
+            }
+        }
     }
 }

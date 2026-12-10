@@ -24,6 +24,12 @@
       "icon": "BarChart3",
       "bundlePath": "economics.bundle.js",
       "route": "slopbot-ai-economics"
+    },
+    {
+      "label": "SlopBot AI System Prompt",
+      "icon": "FileText",
+      "bundlePath": "system-prompt.bundle.js",
+      "route": "slopbot-ai-system-prompt"
     }
   ]
 }

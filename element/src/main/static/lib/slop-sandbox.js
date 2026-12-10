@@ -182,6 +182,44 @@ window.addEventListener('message', (event) => {
 const code = atob(${JSON.stringify(bundle.codeBase64)});
 const blob = new Blob([code], { type: 'text/javascript' });
 const slop = await import(URL.createObjectURL(blob));
+
+// The FIRST counted play of a freshly approved slop (the 2026-12-09
+// ruling): the "NEW SLOP UNLOCKED" fanfare with stars bursts over the
+// stage for ~4s, then fades. It overlays the slop — the slop plays on.
+if (${JSON.stringify(bundle.firstPlay === true)}) {
+  const fx = document.createElement('div');
+  fx.style.cssText = 'position:absolute;inset:0;z-index:50;pointer-events:none;display:grid;place-items:center;overflow:hidden;';
+  const fan = document.createElement('div');
+  fan.textContent = 'NEW SLOP UNLOCKED';
+  fan.style.cssText = 'font:900 min(9vmin,72px) system-ui;color:#fff;letter-spacing:.08em;text-shadow:0 0 24px rgba(255,0,153,.85),0 0 60px rgba(255,0,153,.45);transform:scale(.6);opacity:0;transition:transform .45s cubic-bezier(.2,1.6,.4,1),opacity .45s;';
+  fx.appendChild(fan);
+  for (let i = 0; i < 24; i++) {
+    const s = document.createElement('div');
+    s.textContent = '★';
+    s.style.cssText = 'position:absolute;color:#ffd166;font-size:' + (10 + Math.random() * 22) + 'px;opacity:0;left:' + (Math.random() * 100) + '%;top:' + (Math.random() * 100) + '%;';
+    s.dataset.vx = (Math.random() - 0.5) * 160;
+    s.dataset.vy = -(60 + Math.random() * 140);
+    fx.appendChild(s);
+  }
+  document.body.appendChild(fx);
+  requestAnimationFrame(() => { fan.style.transform = 'scale(1)'; fan.style.opacity = '1'; });
+  for (const s of fx.querySelectorAll('div[data-vx]')) {
+    s.style.transition = 'none';
+    s.style.opacity = '1';
+    const x0 = parseFloat(s.style.left) / 100 * fx.clientWidth;
+    const y0 = parseFloat(s.style.top) / 100 * fx.clientHeight;
+    let t = 0;
+    const tick = setInterval(() => {
+      t += 0.03;
+      s.style.transform = 'translate(' + (x0 + parseFloat(s.dataset.vx) * t) + 'px,' + (y0 + parseFloat(s.dataset.vy) * t + 40 * t * t) + 'px) rotate(' + (t * 120) + 'deg)';
+      s.style.opacity = String(Math.max(0, 1 - t / 2.2));
+      if (t > 2.4) clearInterval(tick);
+    }, 30);
+  }
+  setTimeout(() => { fan.style.transform = 'scale(1.15)'; fan.style.opacity = '0'; }, 3400);
+  setTimeout(() => fx.remove(), 4100);
+}
+
 try { slop.init?.(ctx); } catch (err) { console.error('slop init failed', err); }
 // Trigger-fired plays hand the slop its event context once, right after
 // init — onTrigger(ctx, event) is optional; manual plays simply skip it.

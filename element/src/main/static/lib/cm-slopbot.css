@@ -1,0 +1,37 @@
+/* cm-slopbot.css — the SlopBot CodeMirror theme, keyed to the admin panel's
+ * own CSS variables (hsl(var(--card)), etc.), so the editor follows the
+ * panel's light/dark scheme automatically — the variables flip with the
+ * `.dark` class the panel's ThemeProvider sets on <html>. One theme, both
+ * schemes, no JS switching. The height is AUTO (the 2026-12-09 ruling: the
+ * prompt panel grows to its content and the PAGE scrolls it). */
+
+.cm-s-slopbot.CodeMirror {
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  height: auto;
+}
+.cm-s-slopbot .CodeMirror-scroll { min-height: 60px; }
+.cm-s-slopbot .CodeMirror-gutters {
+  background: hsl(var(--card));
+  border-right: 1px solid hsl(var(--border));
+}
+.cm-s-slopbot .CodeMirror-linenumber { color: hsl(var(--muted-foreground)); }
+.cm-s-slopbot .CodeMirror-cursor { border-left: 2px solid hsl(var(--accent)); }
+.cm-s-slopbot .CodeMirror-selected,
+.cm-s-slopbot .CodeMirror-focused .CodeMirror-selected { background: hsl(var(--accent) / 0.25); }
+.cm-s-slopbot .CodeMirror-activeline-background { background: hsl(var(--muted) / 0.25); }
+
+/* the markdown mode's token classes */
+.cm-s-slopbot .cm-header { color: hsl(var(--accent)); font-weight: 700; }
+.cm-s-slopbot .cm-header-1 { font-size: 1.15em; }
+.cm-s-slopbot .cm-header-2 { font-size: 1.05em; }
+.cm-s-slopbot .cm-quote { color: hsl(var(--muted-foreground)); font-style: italic; }
+.cm-s-slopbot .cm-link { color: hsl(var(--accent)); text-decoration: underline; }
+.cm-s-slopbot .cm-url { color: hsl(var(--muted-foreground)); }
+.cm-s-slopbot .cm-em { font-style: italic; }
+.cm-s-slopbot .cm-strong { font-weight: 700; }
+.cm-s-slopbot .cm-comment { color: hsl(var(--muted-foreground)); }
+
+/* the grayed read-only state (the builtin prompt): the wrapper carries the
+ * opacity, but the gutters/cursor should also go quiet. */
+.cm-s-slopbot.CodeMirror.cm-readonly-quiet { opacity: 1; }

@@ -12,6 +12,7 @@ import jakarta.inject.Inject
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.HeaderParam
+import jakarta.ws.rs.core.Context
 import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
@@ -91,8 +92,15 @@ class AdminResource {
      * tokens never surface on any user-facing route). */
     @GET
     @Path("/build-metrics")
-    fun buildMetrics(@HeaderParam(SlopAuth.ACTING_IDENTITY_HEADER) actingAs: String?): Response {
-        auth.requireSuperuser()
+    fun buildMetrics(
+        @HeaderParam(SlopAuth.ACTING_IDENTITY_HEADER) actingAs: String?,
+        @Context request: jakarta.servlet.http.HttpServletRequest,
+    ): Response {
+        // Cookie-aware (the 2026-12-09 fix): the Settings analytics card
+        // fetches this from the browser session (cookie), not the API
+        // header — the plain requireSuperuser() can't see the cookie.
+        val user = auth.requireStreamerOrSuperuser(request)
+        if (!auth.isSuperuser(user)) throw SlopAuth.forbidden()
         return Response.ok(
             slopDao.list()
                 .filter { it.buildMetrics != null }

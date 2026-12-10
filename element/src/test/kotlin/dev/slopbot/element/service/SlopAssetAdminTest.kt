@@ -48,7 +48,7 @@ class SlopAssetAdminTest {
     private val slopDao = InMemorySlopDao()
     private val auditDao = RecordingAuditDao()
     private val admin = SlopAssetAdmin(assetDao, slopDao, assetDao.store, SlopAuditor(auditDao))
-    private val engine = SlopEngine(slopDao, assetDao, NoopHistoryDao(), SlopEvents(), SlopConfig(TestCommerce.configProvider()), TestCommerce.provider(), TestCommerce.scopes(), TestCommerce.userDao, TestCommerce.templateDao)
+    private val engine = SlopEngine(slopDao, assetDao, NoopHistoryDao(), SlopEvents(), SlopConfig(TestCommerce.configProvider()), TestCommerce.provider(), TestCommerce.scopes(), TestCommerce.userDao,)
 
     // --- the acceptance case: upload → bundle find -----------------------------------
 
