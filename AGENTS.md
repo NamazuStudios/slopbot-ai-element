@@ -59,6 +59,9 @@ The element's REST root is `/slop/api`. Session-scoped routes
 authenticate via the platform filter (the `Elements-SessionSecret`
 header) OR the adopted `slop_session` cookie (the browser flows) — the
 auth helper resolves the header first, then the cookie fallback. Open
-routes (the snapshot, SSE, the bundle, `POST /trigger`) carry no
-session: the overlay's key and the http trigger's token are the
-credentials.
+routes (the snapshot, SSE, the bundle, `POST /trigger`, the public gallery
+`/slop/public`, the share payload `/slop/share/{token}`) carry no session:
+the overlay's key and the http trigger's token are the credentials. The
+public-slops routes (visibility, share link, bindings, reports) are
+session-scoped; the admin state/delete/restore routes are SUPERUSER. See
+docs/SPEC.md "Public slops — as-built".

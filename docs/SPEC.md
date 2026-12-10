@@ -288,3 +288,29 @@ time.
 - Fresh `kill 1` restart of the instance's `ws` container → deployment loads
   CLEAN on boot (was `FAILED`/`IllegalStateException`) and all three probes
   above hold before any authenticated request.
+
+
+## Public slops — as-built (passes 1–6, 2026-12-10)
+
+Design of record: the AI Slop Bot design notebook → *Public Slops, Sharing & Qualified Plays — Design* (GREENLIT 2026-12-10) and its implementation plan. The rulings that bind this build: **owner = the streamer, creator = credit only; gatekeeper = the streamer (channel) with the superuser comprehensive at platform level; no imports/copies/aliases — a public slop is used on another channel only through a trigger assignment.**
+
+### Data
+- `Slop` gains `visibility` (`PRIVATE` default / `PUBLIC` / `UNLISTED`), `publishedAt`, `shareToken` (unique, sparse), `qualifiedPlays` / `qualifiedPlays7d` / `qualifiedPlays30d`, `lastQualifiedAt`, `assignmentCount`. `playCount` stays the raw statistic.
+- Collections: `slop_plays` (append-only credit trail), `slop_play_days` (daily rollups), `slop_bindings` (one per channel+slop: streamer-source triggers, per-assignment cooldown, `enabled`, `bookmarked`).
+
+### Qualified plays
+A play credits only when an identified non-streamer chat user caused it through the trigger pipeline, the channel was live, the overlay presented it (the bundle fetch for that play, or the end report — a play cancelled before presentation is never recorded), and the actor is outside the 10-minute per-`(channel, slop, user)` window. Manual, synthetic (incl. the HTTP key), streamer, and offline plays record their reason. Event-trigger plays (sub/raid/cheer/redemption) count. A cameo inherits its parent's credit event. A binding play credits the one record with the using channel recorded.
+
+### Routes (under `/slop/api`)
+- OPEN: `GET /slop/public` (sort `popular7` default / `popular30` / `allTime` / `new` / `az`; `q`, `tags`, `moderationLevel`, `nsfw`, `scope=all|available|bookmarked`, `cursor`, `limit`), `GET /slop/public/{name}`, `GET /slop/share/{tokenOrName}`, `GET /slop/{tokenOrName}` (307 → `/share.html?s=`).
+- Session (owner or superuser): `POST /slop/{name}/visibility`, `POST /slop/{name}/share/rotate`, `GET /slop/{name}/share`; session (any user, own channel): `GET /slop/bindings`, `PUT|DELETE /slop/bindings/{name}`, `POST /slop/report/{name}`.
+- SUPERUSER: `POST /admin/slop/{name}/visibility` (any state), `/delete`, `/restore`, `GET /admin/slop/reports`.
+
+### Pages
+- `dashboard.html`: Slops page tabs My Slops / Public (scope chips, sorts, search, NSFW), public cards (Preview / Save / Assign triggers), the binding editor (`?tab=public&assign=<name>`), the pane's Sharing row + share link + qualified-play readout.
+- `share.html?s=<name|token>`: the open share page (card, sandbox preview, Bookmark, Assign triggers, Report, Twitch login prompt).
+
+### Semantics worth remembering
+- Leaving PRIVATE requires APPROVED and not suspended. An owner unpublish clears bookmarks and assignments; a verdict (reject/suspend) pulls PRIVATE but leaves bindings saved and inert. Admin restore returns a slop PRIVATE.
+- Dispatch is scoped to the playing channel (the configured `channel`, else the single registered tenant); without either, legacy unscoped dispatch stands.
+- Public payloads never carry source, share tokens, or trigger keys.
