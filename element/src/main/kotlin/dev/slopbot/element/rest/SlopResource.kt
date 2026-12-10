@@ -642,6 +642,14 @@ class SlopResource {
         return Response.ok(result).build()
     }
 
+    /** The canonical share link `/slop/<name-or-token>` — a redirect to the
+     *  open share page (the single-segment template loses to every literal
+     *  route under /slop, so it never shadows them). */
+    @GET
+    @Path("/{tokenOrName}")
+    fun shareRedirect(@PathParam("tokenOrName") tokenOrName: String): Response =
+        Response.status(307).location(java.net.URI.create("/share.html?s=" + java.net.URLEncoder.encode(tokenOrName, "UTF-8"))).build()
+
     /** The share page payload — OPEN: a token resolves any non-private slop,
      *  the canonical name only a PUBLIC one. 404 for private/retired. */
     @GET

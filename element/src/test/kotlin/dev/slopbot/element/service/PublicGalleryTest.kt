@@ -81,7 +81,7 @@ class PublicGalleryTest {
         assertEquals(16, token!!.length)
         assertTrue(token.all { it.isLetterOrDigit() || it == '-' || it == '_' })
         // The owner's readout and the open payload both resolve by token.
-        assertEquals("/slop/$token", h.engine.shareLink(name)["shareUrl"])
+        assertEquals("/share.html?s=$token", h.engine.shareLink(name)["shareUrl"])
         assertNotNull(h.engine.sharePayload(token))
         // Back to PRIVATE: the token dies.
         h.engine.setVisibility(name, "PRIVATE")
@@ -235,7 +235,7 @@ class PublicGalleryTest {
         val shareKeys = h.engine.sharePayload(token)!!.keys
         assertFalse(shareKeys.contains("shareToken"))
         assertTrue(shareKeys.contains("shareUrl")) // the link itself, never the credential
-        assertEquals("/slop/$token", h.engine.sharePayload(token)!!["shareUrl"])
+        assertEquals("/share.html?s=$token", h.engine.sharePayload(token)!!["shareUrl"])
         // The public card route answers 404 (null) for an unlisted slop.
         assertNull(h.engine.publicCard(name))
     }

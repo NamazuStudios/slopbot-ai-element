@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slop — share</title>
+<style>
+  :root { --navy: #0d1335; --deep: #070b22; --pink: #ff0099; --line: #2a3570; --muted: #8a93c8; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: radial-gradient(1200px 600px at 70% -10%, #1a2150 0%, var(--navy) 45%, var(--deep) 100%); color: #fff; font-family: system-ui, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 2rem 1.2rem 4rem; }
+  .logo { font-weight: 800; font-size: 1.15rem; letter-spacing: .02em; text-decoration: none; color: #fff; }
+  .logo em { color: var(--pink); font-style: normal; }
+  .card { background: rgba(16,23,64,.6); border: 1px solid var(--line); border-radius: 14px; padding: 1.1rem 1.2rem; margin-top: 1.2rem; }
+  h1 { margin: .9rem 0 .2rem; font-size: 1.7rem; }
+  .by { color: var(--muted); font-size: .92rem; }
+  .rating { color: #fff; margin-top: .35rem; }
+  .rating b { color: var(--pink); }
+  .stage { position: relative; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); display: grid; place-items: center; background: radial-gradient(500px 260px at 65% 20%, #1a2150 0%, transparent 60%), linear-gradient(160deg, #131a45 0%, #0a0f2c 70%); }
+  .stage .play { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(4,7,22,.3); border: 0; cursor: pointer; }
+  .stage .play span { width: 62px; height: 62px; border-radius: 50%; background: rgba(255,0,153,.85); display: grid; place-items: center; font-size: 1.5rem; color: #fff; }
+  .stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; margin-top: 1rem; }
+  .btn { border: 1px solid var(--line); background: transparent; color: #fff; padding: .5rem 1rem; border-radius: 10px; font: inherit; cursor: pointer; text-decoration: none; }
+  .btn.primary { border-color: var(--pink); background: rgba(255,0,153,.18); }
+  .btn:hover { border-color: #fff; }
+  .pill { display: inline-block; border: 1px solid var(--line); border-radius: 999px; padding: .15rem .6rem; font-size: .75rem; color: var(--muted); margin-right: .3rem; }
+  .pill.nsfw { color: #ff5c7a; border-color: #ff5c7a; }
+  .glass { position: absolute; inset: 0; display: grid; place-items: center; backdrop-filter: blur(18px); background: rgba(4,7,22,.45); cursor: pointer; font-weight: 700; letter-spacing: .1em; }
+  .muted { color: var(--muted); font-size: .85rem; }
+</style>
+</head>
+<body>
+<!-- The share page (the public-slops design, pass 4): OPEN — anyone with the
+     link can read the card and play the slop in place; bookmarking and
+     assigning triggers need a session. The raw source is never served here. -->
+<main>
+  <a class="logo" href="/">slop<em>bot</em>.gg</a>
+  <div id="content"><div class="card muted">Loading…</div></div>
+</main>
+<script src="/slop-ui.js"></script>
+<script type="module">
+  const params = new URLSearchParams(location.search);
+  const key = params.get('s') || '';
+  const content = document.getElementById('content');
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  let revealed = false;
+  let ME = null;
+  try { ME = await SLOP.me(); } catch (_) { /* anonymous */ }
+
+  if (!key) { content.innerHTML = '<div class="card">This share link is incomplete.</div>'; }
+  else {
+    let card = null;
+    try { card = await SLOP.api(`/slop/api/slop/share/${encodeURIComponent(key)}`); }
+    catch (_) { content.innerHTML = '<div class="card">This slop is not available — it may have been made private or the link rotated.</div>'; }
+    if (card) {
+      const owner = card.owner?.displayName || card.owner?.login || 'someone';
+      const login = async () => {
+        try {
+          const res = await fetch('/api/rest/oidc/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: 'twitch' }) });
+          if (!res.ok) throw new Error('could not start the login');
+          const attempt = await res.json();
+          localStorage.setItem('slopAttempt', attempt.id);
+          location.href = attempt.authorizeUrl;
+        } catch (e) { SLOP.toast('Login failed: ' + e.message, true); }
+      };
+      content.innerHTML = `
+        <div class="card">
+          <h1>${esc(card.title || card.name)}</h1>
+          <div class="by">by ${esc(card.author || 'anonymous')} · from ${esc(owner)}${card.buildSeconds ? ` · built in ${card.buildSeconds}s` : ''}</div>
+          <div class="rating">★ <b>${card.rating ?? 0}</b> plays${card.momentum7d ? ` · ${card.momentum7d} this week` : ''}</div>
+          <div class="row" style="margin-top:.6rem">${card.nsfw ? '<span class="pill nsfw">nsfw</span>' : ''}${(card.tags || []).map((t) => `<span class="pill">${esc(t)}</span>`).join('')}</div>
+          ${card.summary ? `<p class="muted">${esc(card.summary)}</p>` : ''}
+          <div class="stage" data-stage>
+            <span class="muted">${card.nsfw ? 'NSFW — click to reveal' : '▶ preview'}</span>
+            <button class="play" data-play title="play a preview"><span>▶</span></button>
+          </div>
+          <div class="row">
+            ${ME ? `
+              <button class="btn" data-bookmark>${card.bookmarked ? '★ Saved' : '☆ Save for later'}</button>
+              <a class="btn primary" href="/dashboard.html?tab=public&assign=${encodeURIComponent(card.name)}">${card.bound ? '⚡ Edit triggers on my stream' : '⚡ Assign triggers to my stream'}</a>
+            ` : `
+              <button class="btn primary" data-login>Log in with Twitch to use this on your stream</button>
+            `}
+            <span class="muted">It plays on your stream only through the triggers you assign — it stays ${esc(owner)}'s slop.</span>
+          </div>
+        </div>`;
+      content.querySelector('[data-login]')?.addEventListener('click', login);
+      content.querySelector('[data-bookmark]')?.addEventListener('click', async (e) => {
+        try { await SLOP.api(`/slop/api/slop/bindings/${encodeURIComponent(card.name)}`, { method: 'PUT', body: { bookmarked: !card.bookmarked } }); location.reload(); }
+        catch (err) { SLOP.toast('Could not save: ' + err.message, true); }
+      });
+      const stage = content.querySelector('[data-stage]');
+      stage.querySelector('[data-play]').addEventListener('click', async () => {
+        if (card.nsfw && !revealed) {
+          revealed = true;
+          stage.querySelector('.muted').textContent = '▶ preview';
+          return;
+        }
+        try {
+          const res = await fetch(card.previewUrl, { credentials: 'include' });
+          if (!res.ok) throw new Error('bundle failed (' + res.status + ')');
+          const bundle = await res.json();
+          const { mountSlop } = await import('/lib/slop-sandbox.js');
+          stage.querySelector('.muted')?.remove();
+          stage.querySelector('[data-play]')?.remove();
+          mountSlop(stage, bundle, {});
+        } catch (err) { SLOP.toast('Preview failed: ' + err.message, true); }
+      });
+    }
+  }
+</script>
+</body>
+</html>

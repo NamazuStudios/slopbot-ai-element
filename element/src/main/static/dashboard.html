@@ -597,16 +597,23 @@ aside.collapsed .drawer-queues {
   <!-- SLOPS -->
   <section class="pane active" id="pane-slops">
     <div class="slops-bar">
-      <input class="set-input" id="slop-search" style="width:280px" placeholder="Search by name…" spellcheck="false" autocomplete="off">
+      <!-- The two tabs (the public-slops design): my library, and the public
+           gallery — public slops I can bookmark or assign triggers to. -->
+      <div class="sort-group" id="slop-tabs" title="My Slops: your library · Public: every public slop, ranked">
+        <span class="sort-opt active" data-tab="mine">My Slops</span>
+        <span class="sort-opt" data-tab="public">Public</span>
+      </div>
+      <input class="set-input" id="slop-search" style="width:260px" placeholder="Search by name…" spellcheck="false" autocomplete="off">
       <div class="slops-bar-right">
+        <div class="sort-group" id="slop-scope" hidden title="public scope">
+          <span class="sort-opt active" data-scope="all">All</span>
+          <span class="sort-opt" data-scope="available">On my stream</span>
+          <span class="sort-opt" data-scope="bookmarked">Bookmarked</span>
+        </div>
         <label class="nsfw-vis" title="show NSFW slops without the glass">
           <input type="checkbox" id="nsfw-show" class="spt-check"> Show NSFW
         </label>
-        <div class="sort-group" id="slop-sort">
-          <span class="sort-opt" data-sort="oldest">Oldest</span>
-          <span class="sort-opt active" data-sort="newest">Newest</span>
-          <span class="sort-opt" data-sort="az">A-Z</span>
-        </div>
+        <div class="sort-group" id="slop-sort"></div>
       </div>
     </div>
     <div class="slops-grid" id="slops-grid"></div>
@@ -958,12 +965,192 @@ aside.collapsed .drawer-queues {
       // The ONLY user-facing build metric (the designer's ruling): the total
       // generation time. The cost/the tokens are admin-only.
       buildSeconds: e.buildSeconds ?? null,
+      // The public-slops design (GREENLIT 2026-12-10): the rating basis is the
+      // qualified-play count; visibility and usage ride the card.
+      qualifiedPlays: e.qualifiedPlays ?? 0,
+      qualifiedPlays7d: e.qualifiedPlays7d ?? 0,
+      assignmentCount: e.assignmentCount ?? 0,
+      visibility: e.visibility || 'PRIVATE',
     }));
   }
 
   function currentSlops() { return liveEntries() || PLACEHOLDER_SLOPS; }
 
+  const PUBLIC_SORTS = {
+    popular7: 'Popular', popular30: '30 days', allTime: 'All time', new: 'New', az: 'A-Z',
+  };
+  const MINE_SORTS = { oldest: 'Oldest', newest: 'Newest', az: 'A-Z' };
+  const galleryState = { tab: 'mine', scope: 'all', sort: 'popular7', items: [], total: 0 };
+  let gallerySeq = 0;
+
+  function paintSortGroup() {
+    const group = document.getElementById('slop-sort');
+    const mine = galleryState.tab === 'mine';
+    const sorts = mine ? MINE_SORTS : PUBLIC_SORTS;
+    const active = mine ? sortState.mode : galleryState.sort;
+    group.innerHTML = Object.entries(sorts).map(([k, label]) => `<span class="sort-opt${k === active ? ' active' : ''}" data-sort="${k}">${label}</span>`).join('');
+    group.querySelectorAll('.sort-opt').forEach((o) => o.addEventListener('click', () => {
+      if (mine) { sortState.mode = o.dataset.sort; } else { galleryState.sort = o.dataset.sort; loadPublic(); }
+      paintSortGroup();
+      renderSlops();
+    }));
+  }
+
+  // The public gallery: every PUBLIC slop, ranked by the chosen window and
+  // filtered by scope — "on my stream" = slops I hold a trigger assignment on,
+  // "bookmarked" = slops I saved. Anonymous visitors see the public scopes only.
+  async function loadPublic() {
+    const seq = ++gallerySeq;
+    const params = new URLSearchParams({ sort: galleryState.sort, scope: galleryState.scope, nsfw: document.getElementById('nsfw-show').checked ? 'true' : 'false' });
+    const q = (search.value || '').trim();
+    if (q) params.set('q', q);
+    try {
+      const res = await SLOP.api(`/slop/api/slop/public?${params}`);
+      if (seq !== gallerySeq) return;
+      galleryState.items = res.items || [];
+      galleryState.total = res.total ?? 0;
+    } catch (e) {
+      if (seq !== gallerySeq) return;
+      galleryState.items = [];
+      galleryState.total = 0;
+    }
+    renderSlops();
+  }
+
+  function renderPublic() {
+    const revealed = window.__nsfwRevealed;
+    grid.innerHTML = '';
+    if (!galleryState.items.length) {
+      const note = document.createElement('div');
+      note.className = 'card';
+      note.style.gridColumn = '1 / -1';
+      note.style.color = 'var(--muted)';
+      note.textContent = galleryState.scope === 'all' ? 'No public slops match.' : 'Nothing here yet — bookmark a public slop or assign it triggers.';
+      grid.appendChild(note);
+      return;
+    }
+    for (const c of galleryState.items) {
+      const el = document.createElement('div');
+      const blurred = c.nsfw && !document.getElementById('nsfw-show').checked && !revealed.has(c.name);
+      const owner = c.owner?.displayName || c.owner?.login || 'someone';
+      const tags = (c.tags || []).slice(0, 4).map((t) => `<span class="pill">${escapeHtml(t)}</span>`).join(' ');
+      el.className = 'card slop-card' + (blurred ? ' nsfw' : '');
+      el.dataset.publicCard = c.name;
+      el.innerHTML = `<div class="slop-inner"><h4>${escapeHtml(c.title || c.name)}</h4>
+        <div class="by" title="rating = qualified plays; the week count is the gallery's default sort">by ${escapeHtml(c.author || 'anonymous')} · from ${escapeHtml(owner)}<br>★ ${c.rating ?? 0} plays${c.momentum7d ? ` · ${c.momentum7d} this week` : ''}${c.buildSeconds ? ` · built in ${c.buildSeconds}s` : ''}</div>
+        <div class="row" style="margin-top:.3rem">${c.visibility === 'UNLISTED' ? '<span class="pill pending">unlisted</span>' : ''}${c.nsfw ? '<span class="pill rejected">nsfw</span>' : ''}${c.bound ? '<span class="pill ready" title="you hold a trigger assignment — it plays on your stream through its triggers">on my stream</span>' : ''}${c.bookmarked ? '<span class="pill">bookmarked</span>' : ''}</div>
+        ${tags ? `<div class="row" style="margin-top:.3rem; gap:.3rem">${tags}</div>` : ''}
+        <div class="row" style="margin-top:.5rem">
+          <button class="btn ghost" style="padding:.3rem .7rem" data-public-preview="${escapeHtml(c.name)}" title="open the share page with a playable preview">▶ preview</button>
+          <button class="btn ghost" style="padding:.3rem .7rem" data-public-bookmark="${escapeHtml(c.name)}" title="${c.bookmarked ? 'remove the bookmark' : 'save it to your list — it cannot play until you assign triggers'}">${c.bookmarked ? '★ saved' : '☆ save'}</button>
+          <button class="btn" style="padding:.3rem .7rem" data-public-assign="${escapeHtml(c.name)}" title="assign triggers — the only way it plays on your stream">${c.bound ? '⚡ edit triggers' : '⚡ assign triggers'}</button>
+        </div></div>
+        ${blurred ? `<div class="glass" data-title="${escapeHtml(c.name)}"><span class="tag">🔒 NSFW</span><em>click to reveal</em></div>` : ''}`;
+      grid.appendChild(el);
+    }
+    for (const b of grid.querySelectorAll('[data-public-preview]')) {
+      b.addEventListener('click', () => window.open((galleryState.items.find((c) => c.name === b.dataset.publicPreview)?.shareUrl) || `/share.html?s=${encodeURIComponent(b.dataset.publicPreview)}`, '_blank'));
+    }
+    for (const b of grid.querySelectorAll('[data-public-bookmark]')) {
+      b.addEventListener('click', async () => {
+        const name = b.dataset.publicBookmark;
+        const card = galleryState.items.find((c) => c.name === name);
+        try {
+          await SLOP.api(`/slop/api/slop/bindings/${encodeURIComponent(name)}`, { method: 'PUT', body: { bookmarked: !card?.bookmarked } });
+          SLOP.toast(card?.bookmarked ? 'Bookmark removed.' : 'Saved — assign triggers to make it play on your stream.');
+          await loadPublic();
+        } catch (e) { SLOP.toast('Could not save: ' + e.message, true); }
+      });
+    }
+    for (const b of grid.querySelectorAll('[data-public-assign]')) {
+      b.addEventListener('click', () => openBindingEditor(b.dataset.publicAssign));
+    }
+  }
+
+  // The binding editor — this channel's triggers on a public slop. Saving is
+  // the only "import" there is: the slop stays the owner's single record and
+  // plays here only through these triggers.
+  async function openBindingEditor(name) {
+    const card = galleryState.items.find((c) => c.name === name) || { name, title: name };
+    let existing = { triggers: [], cooldownSeconds: 60, enabled: true, bookmarked: false };
+    try {
+      const mine = await SLOP.api('/slop/api/slop/bindings');
+      existing = (mine.bindings || []).find((b) => b.name === name)?.binding || existing;
+    } catch (_) { /* a fresh binding */ }
+    const suggested = card.suggestedTriggers || [];
+    const rows = (existing.triggers || []).length ? existing.triggers.map((t) => ({ ...t })) : [];
+    const backdrop = document.createElement('div');
+    backdrop.className = 'confirm-backdrop';
+    const typeOptions = [['chat', 'chat'], ['firstchat', 'first chat'], ['follow', 'follow'], ['sub', 'sub'], ['resub', 'resub'], ['subgift', 'sub gift'], ['raid', 'raid'], ['cheer', 'cheer'], ['redemption', 'redemption']];
+    backdrop.innerHTML = `<div class="slop-modal" style="width:min(92vw,640px)">
+      <div class="spt-head"><h4><span class="ttl">${escapeHtml(card.title || name)}</span></h4><span class="trig-label">Triggers on my stream</span><button class="x" data-x="close" title="close">✕</button></div>
+      <div class="lbl" style="color:var(--muted); font-size:.8rem; margin:-.4rem 0 .6rem">This slop stays ${escapeHtml(card.owner?.displayName || card.owner?.login || 'its owner')}'s. It plays on your stream <b>only</b> through the triggers you save here — never from the deck or the !slop command. One assignment per slop.</div>
+      <div class="spt-list" data-rows></div>
+      <div class="spt-add"><select class="set-input" data-add-type>${typeOptions.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select><button class="btn ghost" data-add title="add a trigger">+</button>${suggested.length ? '<button class="btn ghost" data-suggest title="copy the creator&#39;s suggested triggers">use the creator&#39;s suggestions</button>' : ''}</div>
+      <div class="set-row" style="margin-top:.8rem">
+        <div class="lab"><b>Cooldown</b><span>seconds between plays <b>on your stream</b> — never affects the owner's channel</span></div>
+        <input class="set-input" type="text" inputmode="numeric" data-cd value="${existing.cooldownSeconds ?? 60}" style="width:80px">
+      </div>
+      <div class="set-row" style="margin-top:.5rem">
+        <div class="lab"><b>Enabled</b><span>off keeps the triggers but the slop cannot fire</span></div>
+        <input type="checkbox" class="spt-check" data-enabled ${existing.enabled !== false ? 'checked' : ''}>
+      </div>
+      <div class="spt-btnrow">
+        <button class="btn ghost danger" data-remove title="remove the assignment — the slop stops playing on your stream">Remove</button>
+        <button class="btn ghost" data-x="close">Cancel</button>
+        <button class="btn" data-save>Save triggers</button>
+      </div></div>`;
+    document.body.appendChild(backdrop);
+    const listEl = backdrop.querySelector('[data-rows]');
+    function paintRows() {
+      listEl.innerHTML = rows.length ? '' : '<div class="spt-row"><div class="spt-line1"><b>No triggers yet</b></div><div class="spt-line2"><div class="det"><span>add one below — this slop never plays on your stream without one</span></div></div></div>';
+      rows.forEach((t, i) => {
+        const row = document.createElement('div');
+        row.className = 'spt-row open';
+        const needsPatterns = t.type === 'chat' || t.type === 'firstchat';
+        row.innerHTML = `<div class="spt-line1"><b>${escapeHtml(typeOptions.find(([v]) => v === t.type)?.[1] || t.type)}</b><button class="rm" data-rm title="remove">×</button></div>
+          <div class="spt-edit">${needsPatterns ? `<input class="set-input" data-patterns placeholder="patterns, comma separated" value="${escapeHtml((t.patterns || []).join(', '))}">` : ''}</div>`;
+        row.querySelector('[data-rm]').addEventListener('click', () => { rows.splice(i, 1); paintRows(); });
+        row.querySelector('[data-patterns]')?.addEventListener('input', (e) => { t.patterns = e.target.value.split(',').map((x) => x.trim()).filter(Boolean); t.mode = t.mode || 'contains'; });
+        listEl.appendChild(row);
+      });
+    }
+    paintRows();
+    backdrop.querySelector('[data-add]').addEventListener('click', () => {
+      const type = backdrop.querySelector('[data-add-type]').value;
+      rows.push({ type, mode: type === 'chat' || type === 'firstchat' ? 'contains' : undefined, patterns: [] });
+      paintRows();
+    });
+    backdrop.querySelector('[data-suggest]')?.addEventListener('click', () => {
+      for (const t of suggested) if (!rows.some((r) => r.type === t.type && JSON.stringify(r.patterns || []) === JSON.stringify(t.patterns || []))) rows.push({ ...t });
+      paintRows();
+    });
+    const close = () => backdrop.remove();
+    backdrop.querySelectorAll('[data-x="close"]').forEach((b) => b.addEventListener('click', close));
+    backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
+    backdrop.querySelector('[data-remove]').addEventListener('click', async (e) => {
+      if (e.target.dataset.armed !== '1') { e.target.dataset.armed = '1'; e.target.textContent = 'sure?'; setTimeout(() => { e.target.dataset.armed = ''; e.target.textContent = 'Remove'; }, 2000); return; }
+      try { await SLOP.api(`/slop/api/slop/bindings/${encodeURIComponent(name)}`, { method: 'DELETE' }); SLOP.toast('Assignment removed — the slop no longer plays on your stream.'); close(); await loadPublic(); }
+      catch (err) { SLOP.toast('Remove failed: ' + err.message, true); }
+    });
+    backdrop.querySelector('[data-save]').addEventListener('click', async () => {
+      const body = {
+        triggers: rows.map((t) => ({ type: t.type, mode: t.mode, patterns: t.patterns || [], dispatch: t.dispatch || 'queue' })),
+        cooldownSeconds: Number(backdrop.querySelector('[data-cd]').value) || 0,
+        enabled: backdrop.querySelector('[data-enabled]').checked,
+        bookmarked: true,
+      };
+      try {
+        await SLOP.api(`/slop/api/slop/bindings/${encodeURIComponent(name)}`, { method: 'PUT', body });
+        SLOP.toast('Triggers saved — it plays on your stream when they match.');
+        close();
+        await loadPublic();
+      } catch (err) { SLOP.toast('Save failed: ' + err.message, true); }
+    });
+  }
+
   function renderSlops() {
+    if (galleryState.tab === 'public') { renderPublic(); return; }
     const q = (search.value || '').trim().toLowerCase();
     const showNsfw = document.getElementById('nsfw-show').checked;
     const revealed = window.__nsfwRevealed;
@@ -1000,8 +1187,10 @@ aside.collapsed .drawer-queues {
       // (the 2026-12-07 ruling: the pill is the moderation affordance)
       const pillClickable = s.stateKind === 'pending' || rejected;
       el.className = 'card slop-card' + (disabled ? ' is-disabled' : '') + (blurred ? ' nsfw' : '') + (glassed ? ' is-rejected' : '');
-      el.innerHTML = `<div class="slop-inner"><h4>${s.title}</h4><div class="by">by ${s.by} · ${s.plays} plays${s.buildSeconds ? ` · built in ${s.buildSeconds}s` : ''} · cd ${s.cooldownSeconds}s</div>
-        <div class="row"><span class="pill ${disabled ? 'disabled' : s.stateKind}${pillClickable ? ' clickable' : ''}"${pillClickable ? ` data-pill="${s.name}" title="open the preview pane"` : ''}>${disabled ? 'disabled' : s.state}</span>${s.nsfw ? '<span class="pill rejected">nsfw</span>' : ''}
+      const vis = s.visibility === 'PUBLIC' ? '<span class="pill ready" title="listed in the public gallery">public</span>' : s.visibility === 'UNLISTED' ? '<span class="pill pending" title="reachable only through its share link">unlisted</span>' : '';
+      const usage = s.assignmentCount ? ` · used on ${s.assignmentCount} channel${s.assignmentCount === 1 ? '' : 's'}` : '';
+      el.innerHTML = `<div class="slop-inner"><h4>${s.title}</h4><div class="by" title="qualified plays — chat users other than you, on stream, actually presented">by ${s.by} · ${s.qualifiedPlays} plays${s.qualifiedPlays7d ? ` (+${s.qualifiedPlays7d} this week)` : ''}${usage}${s.buildSeconds ? ` · built in ${s.buildSeconds}s` : ''} · cd ${s.cooldownSeconds}s</div>
+        <div class="row"><span class="pill ${disabled ? 'disabled' : s.stateKind}${pillClickable ? ' clickable' : ''}"${pillClickable ? ` data-pill="${s.name}" title="open the preview pane"` : ''}>${disabled ? 'disabled' : s.state}</span>${vis}${s.nsfw ? '<span class="pill rejected">nsfw</span>' : ''}
           <span style="display:flex; gap:.4rem;">
             ${s.stateKind === 'ready' ? `<button class="btn ghost" style="padding:.3rem .6rem" data-play="${s.short}" title="play now">▶</button>` : ''}
             <button class="btn ghost" style="padding:.3rem .6rem" data-gear="${s.name}" title="Preview + triggers">⚙</button>
@@ -1082,19 +1271,43 @@ aside.collapsed .drawer-queues {
       : 'no build pod is signaling — dispatching one takes ~60-90s on the first prompt';
   }
 
-  search.addEventListener('input', renderSlops);
+  function setTab(tab) {
+    galleryState.tab = tab;
+    document.getElementById('slop-scope').hidden = tab !== 'public';
+    document.querySelectorAll('#slop-tabs .sort-opt').forEach((x) => x.classList.toggle('active', x.dataset.tab === tab));
+    if (tab === 'public' && galleryState.sort === 'newest') galleryState.sort = 'popular7';
+    paintSortGroup();
+    if (tab === 'public') loadPublic(); else renderSlops();
+  }
+  document.querySelectorAll('#slop-tabs .sort-opt').forEach((o) => o.addEventListener('click', () => setTab(o.dataset.tab)));
+  document.querySelectorAll('#slop-scope .sort-opt').forEach((o) => o.addEventListener('click', () => {
+    document.querySelectorAll('#slop-scope .sort-opt').forEach((x) => x.classList.remove('active'));
+    o.classList.add('active');
+    galleryState.scope = o.dataset.scope;
+    loadPublic();
+  }));
+  let searchTimer = null;
+  search.addEventListener('input', () => {
+    if (galleryState.tab === 'public') { clearTimeout(searchTimer); searchTimer = setTimeout(loadPublic, 250); } else renderSlops();
+  });
   document.getElementById('nsfw-show').addEventListener('change', () => {
     window.__nsfwRevealed.clear();
-    renderSlops();
+    if (galleryState.tab === 'public') loadPublic(); else renderSlops();
   });
-  document.querySelectorAll('#slop-sort .sort-opt').forEach((o) => {
-    o.addEventListener('click', () => {
-      document.querySelectorAll('#slop-sort .sort-opt').forEach((x) => x.classList.remove('active'));
-      o.classList.add('active');
-      sortState.mode = o.dataset.sort;
-      renderSlops();
-    });
-  });
+  paintSortGroup();
+  // The share page's "assign triggers" lands here: open the Public tab on the
+  // slop and pop its binding editor (the one action the share link offers).
+  (async () => {
+    const params = new URLSearchParams(location.search);
+    if (params.get('tab') === 'public') setTab('public');
+    const assign = params.get('assign');
+    if (assign) {
+      if (galleryState.tab !== 'public') setTab('public');
+      await new Promise((r) => setTimeout(r, 400));
+      openBindingEditor(assign);
+      history.replaceState(null, '', location.pathname);
+    }
+  })();
 
   // the live event stream keeps the registry + queues fresh without polling
   function liveEvents() {

@@ -1442,7 +1442,7 @@ class SlopEngine @Inject constructor(
         if (doc.visibility == Slop.VISIBILITY_PRIVATE) return mapOf("ok" to false, "error" to "a private slop has no share link")
         val token = mintShareToken()
         slopDao.setShareToken(name, token)
-        return mapOf("ok" to true, "shareToken" to token, "shareUrl" to "/slop/$token")
+        return mapOf("ok" to true, "shareToken" to token, "shareUrl" to "/share.html?s=$token")
     }
 
     /** The owner's share-link readout (manage-gated — the token never rides an open surface). */
@@ -1453,7 +1453,7 @@ class SlopEngine @Inject constructor(
         return mapOf(
             "ok" to true,
             "visibility" to doc.visibility,
-            "shareUrl" to if (canonical) "/slop/${doc.name}" else "/slop/${doc.shareToken}",
+            "shareUrl" to if (canonical) "/share.html?s=${doc.name}" else "/share.html?s=${doc.shareToken}",
             "shareToken" to doc.shareToken,
         )
     }
@@ -1465,7 +1465,7 @@ class SlopEngine @Inject constructor(
             ?: return null
         if (doc.visibility == Slop.VISIBILITY_PRIVATE || doc.hidden) return null
         val card = publicCard(doc).toMutableMap()
-        card["shareUrl"] = if (doc.visibility == Slop.VISIBILITY_PUBLIC) "/slop/${doc.name}" else "/slop/${doc.shareToken}"
+        card["shareUrl"] = if (doc.visibility == Slop.VISIBILITY_PUBLIC) "/share.html?s=${doc.name}" else "/share.html?s=${doc.shareToken}"
         return card
     }
 
@@ -1499,9 +1499,15 @@ class SlopEngine @Inject constructor(
         "controls" to doc.metadata.controls,
         "buildSeconds" to doc.buildMetrics?.totalSeconds,
         "previewUrl" to "/slop/api/slop/bundle/${doc.name}",
+        "shareUrl" to "/share.html?s=${doc.name}",
         // Per-requester, from this channel's trigger assignment.
         "bound" to (binding?.enabled == true && binding.triggers.isNotEmpty()),
         "bookmarked" to (binding?.bookmarked == true),
+        // The creator's proposed triggers — offered in the binding editor as a
+        // starting template (held per the allow-list once saved).
+        "suggestedTriggers" to (registered[doc.name]?.triggers.orEmpty().filter { it.source == "creator" }.map {
+            mapOf("type" to it.type, "mode" to it.mode, "patterns" to it.patterns, "who" to it.who, "dispatch" to it.dispatch)
+        }),
     )
     }
 
