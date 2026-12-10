@@ -60,8 +60,12 @@ authenticate via the platform filter (the `Elements-SessionSecret`
 header) OR the adopted `slop_session` cookie (the browser flows) — the
 auth helper resolves the header first, then the cookie fallback. Open
 routes (the snapshot, SSE, the bundle, `POST /trigger`, the public gallery
-`/slop/public`, the share payload `/slop/share/{token}`) carry no session:
-the overlay's key and the http trigger's token are the credentials. The
-public-slops routes (visibility, share link, bindings, reports) are
-session-scoped; the admin state/delete/restore routes are SUPERUSER. See
-docs/SPEC.md "Public slops — as-built".
+`/slop/public`, the share payload `/slop/share/{token}`, the reaction tally
+`/slop/{name}/reactions`) carry no session: the overlay's key and the http
+trigger's token are the credentials. The public-slops routes (visibility,
+share link, bindings, reports) are session-scoped; the admin
+state/delete/restore routes are SUPERUSER. The reaction writes
+(`PUT|DELETE /slop/{name}/reaction`) are session-scoped with a
+10-writes/minute/user cap (429), and the admin recount route
+(`POST /admin/slop/{name}/reactions/recount`) is SUPERUSER. See
+docs/SPEC.md "Public slops — as-built" and "Slop reactions — as-built".

@@ -314,3 +314,29 @@ A play credits only when an identified non-streamer chat user caused it through 
 - Leaving PRIVATE requires APPROVED and not suspended. An owner unpublish clears bookmarks and assignments; a verdict (reject/suspend) pulls PRIVATE but leaves bindings saved and inert. Admin restore returns a slop PRIVATE.
 - Dispatch is scoped to the playing channel (the configured `channel`, else the single registered tenant); without either, legacy unscoped dispatch stands.
 - Public payloads never carry source, share tokens, or trigger keys.
+
+## Slop reactions — as-built (passes 1–4, 2026-12-10)
+
+Design of record: the AI Slop Bot design notebook → *Slop Reactions (Likes) — Design* (GREENLIT 2026-12-10; tickets #18–#20 + #17). The Facebook/Instagram-style like with three emotes — **Like 👍 / Laugh 😂 / Love ❤️** — one per user per slop, all counting into **one shared tally** that never feeds the rating (the rating stays qualified plays) or the gallery's default sort.
+
+### Data
+- `slop_reactions` — `{ slopId, slopName, userId, userLogin, emote (LIKE|LAUGH|LOVE), createdAt, updatedAt }`; **unique `(slopId, userId)`** (the one-per-user rule is the database's, not application diligence), `(slopId, emote)`, `(userId, updatedAt)`.
+- `Slop` cache: `reactionLike` / `reactionLaugh` / `reactionLove` + `lastReactedAt`; the total is DERIVED, never stored; legacy documents read as zero.
+- The write: `cast` is one `findAndModify` upsert returning the PREVIOUS emote (null = new, equal = the idempotent re-cast, other = a switch); `clear` is a `findAndDelete` returning the removed emote; the derived delta lands as a **database-side atomic `$inc`** (`applyReactionDelta`) — never read-modify-save, since public slops take writes from other streamers' pods. **No transaction** (the design's investigation); `setReactionTally` + the recount repair the crash window.
+
+### Routes (under `/slop/api`)
+- OPEN: `GET /slop/{name}/reactions` — the tally; `mineEmote` with a session.
+- Session: `PUT|DELETE /slop/{name}/reaction` — cast/switch/clear my one reaction; **429** over the 10-writes/minute/user cap (`ReactionRateCap`); 400 unknown emote / 403 not reactable / 404 unknown or hidden-off-the-owner's-surface.
+- SUPERUSER (audited): `POST /admin/slop/{name}/reactions/recount` — the reaction documents repair the counter cache.
+- Visibility: PUBLIC/UNLISTED reactable by any signed-in user; PRIVATE (and rejected/suspended/pending) is the owner's own surface; SUPERUSER opens every gate.
+- Payloads: `reactions {like,laugh,love,total}` + `mineEmote` on the public card, the gallery (one `mineFor` per page), the share payload, and the snapshot entries — a snapshot WITH a viewer serves entry COPIES carrying that viewer's emote (the cached registry is never mutated); every write mirrors the counters in place. Gallery `sort=liked`: total desc, tie-break newest published then name; the default stays Current popular.
+
+### Pages
+- `slop-ui.js` → `SLOP.reactions`: the one shared renderer (the card pill — leading emote + total, ties Like → Laugh → Love — and the three-button row), cast/switch/clear in one handler, optimistic with rollback, aria labels, 401 → the page's login prompt, 429 → a toast.
+- `dashboard.html`: the pill on both tabs' cards (metadata row — outside the NSFW/rejected glass), "Liked" in the sort switcher, the pane's stats box row. `lib/slop-pane.js` renders the row only where `SLOP.reactions` exists — the deck mounts the pane WITHOUT `slop-ui.js`, so the row never renders on stream (the design's never-on-stream rule, made structural). `share.html`: the row beside Bookmark / Assign, anonymous → the Twitch login flow.
+
+### Semantics worth remembering
+- One reaction per (user, slop) is the UNIQUE INDEX; concurrent casts serialize on the document lock and the previous-emote chain makes the derived counter delta exact.
+- Reactions survive unpublish / hide / suspend / delete and re-arm on republish — deliberately unlike bookmarks (the design's retention ruling).
+- Reaction writes never touch `slop_audit` — the collection is the record (plays made the same call); the recount is the one audited reaction action.
+- The MCP surface has NO reaction verbs — agents never react (the same posture as visibility and share tokens).
