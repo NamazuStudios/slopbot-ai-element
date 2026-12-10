@@ -74,6 +74,19 @@ class SlopReaction {
 }
 
 /**
+ * The acting user at the routes' boundary — the identity a reaction is
+ * recorded against (the design's §"Who a user is (identity)").
+ */
+data class ReactionActor(
+    /** The Elements user id — the stable identity the reaction records. */
+    val id: String,
+    /** The login — the owner-gate comparison (login == the tenant streamer). */
+    val login: String? = null,
+    /** SUPERUSER opens every gate (the comprehensive ruling). */
+    val superuser: Boolean = false,
+)
+
+/**
  * The per-slop reaction tally. The `total` is DERIVED (like + laugh + love)
  * — never stored on the record, one less cache to drift.
  */

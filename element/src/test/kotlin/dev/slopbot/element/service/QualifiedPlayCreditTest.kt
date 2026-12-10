@@ -3,6 +3,7 @@ package dev.slopbot.element.service
 import dev.slopbot.api.slop.SlopTriggerEvent
 import dev.slopbot.element.dao.SlopPatch
 import dev.slopbot.element.engine.InMemorySlopDao
+import dev.slopbot.element.engine.InMemorySlopReactionDao
 import dev.slopbot.element.engine.SlopConfig
 import dev.slopbot.element.engine.SlopEvents
 import dev.slopbot.element.model.Slop
@@ -27,6 +28,7 @@ class QualifiedPlayCreditTest {
         val config = SlopConfig(TestCommerce.configProvider())
         val engine = SlopEngine(
             dao,
+            InMemorySlopReactionDao(),
             SlopEngineTest.NoopAssetDao(),
             SlopEngineTest.RecordingHistoryDao(),
             events,

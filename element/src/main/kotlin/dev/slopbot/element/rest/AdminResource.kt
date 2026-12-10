@@ -147,6 +147,25 @@ class AdminResource {
     fun remove(@PathParam("name") name: String, @HeaderParam(SlopAuth.ACTING_IDENTITY_HEADER) actingAs: String?): Response =
         moderationAction(name, "remove", actingAs) { engine.deleteSlop(it) }
 
+    /** The reaction-counter recount (the slop-reactions design): the record —
+     *  the `slop_reactions` documents — repairs the counter cache on the
+     *  slop. SUPERUSER maintenance; audited with the acting identity. */
+    @POST
+    @Path("/{name}/reactions/recount")
+    fun reactionRecount(@PathParam("name") name: String, @HeaderParam(SlopAuth.ACTING_IDENTITY_HEADER) actingAs: String?): Response {
+        val user = auth.requireSuperuser()
+        val result = engine.recountReactions(name)
+        if (result["ok"] != true) return Response.status(404).entity(result).build()
+        audit(
+            actor = user.name,
+            actingAs = actingAs?.trim()?.lowercase(),
+            action = "reaction-recount",
+            target = name,
+            payload = result["reactions"] as? Map<String, Any?>,
+        )
+        return Response.ok(result).build()
+    }
+
     /** Admin delete — ANY slop, archived/deleted included (the comprehensive
      *  SUPERUSER ruling). The soft delete: hidden, retained, never erased. */
     @POST

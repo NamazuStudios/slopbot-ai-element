@@ -7,6 +7,7 @@ import dev.slopbot.element.dao.SlopHistoryDao
 import dev.slopbot.element.dao.SlopModification
 import dev.slopbot.element.engine.InMemorySlopAssetDao
 import dev.slopbot.element.engine.InMemorySlopDao
+import dev.slopbot.element.engine.InMemorySlopReactionDao
 import dev.slopbot.element.engine.SlopConfig
 import dev.slopbot.element.engine.SlopEvents
 import dev.slopbot.element.engine.validSlopSource
@@ -48,7 +49,7 @@ class SlopAssetAdminTest {
     private val slopDao = InMemorySlopDao()
     private val auditDao = RecordingAuditDao()
     private val admin = SlopAssetAdmin(assetDao, slopDao, assetDao.store, SlopAuditor(auditDao))
-    private val engine = SlopEngine(slopDao, assetDao, NoopHistoryDao(), SlopEvents(), SlopConfig(TestCommerce.configProvider()), TestCommerce.provider(), TestCommerce.scopes(), TestCommerce.userDao,)
+    private val engine = SlopEngine(slopDao, InMemorySlopReactionDao(), assetDao, NoopHistoryDao(), SlopEvents(), SlopConfig(TestCommerce.configProvider()), TestCommerce.provider(), TestCommerce.scopes(), TestCommerce.userDao,)
 
     // --- the acceptance case: upload → bundle find -----------------------------------
 

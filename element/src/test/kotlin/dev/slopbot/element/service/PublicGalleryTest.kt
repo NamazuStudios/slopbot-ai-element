@@ -2,6 +2,7 @@ package dev.slopbot.element.service
 
 import dev.slopbot.element.dao.SlopPatch
 import dev.slopbot.element.engine.InMemorySlopDao
+import dev.slopbot.element.engine.InMemorySlopReactionDao
 import dev.slopbot.element.engine.SlopConfig
 import dev.slopbot.element.engine.SlopEvents
 import dev.slopbot.element.model.Slop
@@ -28,7 +29,7 @@ class PublicGalleryTest {
         val events = SlopEvents()
         val config = SlopConfig(TestCommerce.configProvider())
         val engine = SlopEngine(
-            dao, SlopEngineTest.NoopAssetDao(), SlopEngineTest.RecordingHistoryDao(),
+            dao, InMemorySlopReactionDao(), SlopEngineTest.NoopAssetDao(), SlopEngineTest.RecordingHistoryDao(),
             events, config, TestCommerce.provider(), TestCommerce.scopes(), TestCommerce.userDao,
         )
 

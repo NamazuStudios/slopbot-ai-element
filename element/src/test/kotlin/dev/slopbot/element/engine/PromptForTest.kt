@@ -29,7 +29,7 @@ class PromptForTest {
     }
 
     private fun engine() = SlopEngine(
-        InMemorySlopDao(), NopAssetDao(), NopHistoryDao(), SlopEvents(),
+        InMemorySlopDao(), InMemorySlopReactionDao(), NopAssetDao(), NopHistoryDao(), SlopEvents(),
         SlopConfig(TestCommerce.configProvider()),
         TestCommerce.provider(), TestCommerce.scopes(), TestCommerce.userDao,
     )
@@ -47,7 +47,7 @@ class PromptForTest {
     fun `the brief remark shapes recover the prompt`() {
         val dao = InMemorySlopDao()
         val e = SlopEngine(
-            dao, NopAssetDao(), NopHistoryDao(), SlopEvents(),
+            dao, InMemorySlopReactionDao(), NopAssetDao(), NopHistoryDao(), SlopEvents(),
             SlopConfig(TestCommerce.configProvider()),
             TestCommerce.provider(), TestCommerce.scopes(), TestCommerce.userDao,
         )

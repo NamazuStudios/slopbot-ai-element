@@ -4,6 +4,7 @@ import dev.slopbot.element.dao.SlopAuditDao
 import dev.slopbot.element.dao.SlopAuditor
 import dev.slopbot.element.dao.SlopPatch
 import dev.slopbot.element.engine.InMemorySlopDao
+import dev.slopbot.element.engine.InMemorySlopReactionDao
 import dev.slopbot.element.engine.SlopConfig
 import dev.slopbot.element.engine.SlopEvents
 import dev.slopbot.element.model.Slop
@@ -33,7 +34,7 @@ class AdminAuthorityTest {
         val auditDao = RecordingAuditDao()
         val auditor = SlopAuditor(auditDao)
         val engine = SlopEngine(
-            dao, SlopEngineTest.NoopAssetDao(), SlopEngineTest.RecordingHistoryDao(),
+            dao, InMemorySlopReactionDao(), SlopEngineTest.NoopAssetDao(), SlopEngineTest.RecordingHistoryDao(),
             SlopEvents(), SlopConfig(TestCommerce.configProvider()), TestCommerce.provider(), TestCommerce.scopes(), TestCommerce.userDao,
         )
 

@@ -53,8 +53,13 @@ class SlopResource {
     // --- open (overlay) routes -----------------------------------------------------
 
     @GET
-    fun snapshot(@QueryParam("streamer") streamer: String?): Response =
-        Response.ok(engine.snapshotMap()).build()
+    fun snapshot(
+        @QueryParam("streamer") streamer: String?,
+        @Context request: jakarta.servlet.http.HttpServletRequest?,
+    ): Response =
+        // Signed-in callers get their mineEmote per entry (served copies, the
+        // cached registry untouched); anonymous gets the plain entries.
+        Response.ok(engine.snapshotMap(viewer = reactionActor(request))).build()
 
     /** The streamer's overlay URL — creates the key on first use. Session-authed. */
     @GET
@@ -654,8 +659,12 @@ class SlopResource {
      *  the canonical name only a PUBLIC one. 404 for private/retired. */
     @GET
     @Path("/share/{tokenOrName}")
-    fun sharePayload(@PathParam("tokenOrName") tokenOrName: String): Response {
-        val payload = engine.sharePayload(tokenOrName)
+    fun sharePayload(
+        @PathParam("tokenOrName") tokenOrName: String,
+        @Context request: jakarta.servlet.http.HttpServletRequest?,
+    ): Response {
+        // The viewer is optional — anonymous sees the tally, no mineEmote.
+        val payload = engine.sharePayload(tokenOrName, viewer = reactionActor(request))
             ?: return Response.status(404).entity(mapOf("error" to "no such slop")).build()
         return Response.ok(payload).build()
     }
@@ -674,6 +683,8 @@ class SlopResource {
         @QueryParam("limit") limitRaw: String?,
         @Context request: jakarta.servlet.http.HttpServletRequest?,
     ): Response {
+        // Anonymous → the public scopes only, and no mineEmote on any card.
+        val me = auth.currentUser(request)
         val result = engine.publicGallery(
             sort = sort,
             q = q,
@@ -683,7 +694,8 @@ class SlopResource {
             scope = scope,
             cursor = cursorRaw?.toIntOrNull() ?: 0,
             limit = limitRaw?.toIntOrNull() ?: 24,
-            channel = auth.currentUser(request)?.name, // anonymous → the public scopes only
+            channel = me?.name,
+            viewer = me?.let { reactionActor(request) },
         )
         return Response.ok(result).build()
     }
@@ -759,9 +771,79 @@ class SlopResource {
     /** One public slop's card — OPEN; 404 unless public. */
     @GET
     @Path("/public/{name}")
-    fun publicCard(@PathParam("name") name: String): Response {
-        val card = engine.publicCard(name)
+    fun publicCard(
+        @PathParam("name") name: String,
+        @Context request: jakarta.servlet.http.HttpServletRequest?,
+    ): Response {
+        val card = engine.publicCard(name, viewer = reactionActor(request))
             ?: return Response.status(404).entity(mapOf("error" to "no such slop")).build()
         return Response.ok(card).build()
     }
+
+    // --- reactions (the slop-reactions design, GREENLIT 2026-12-10, pass 2) --------
+    //
+    // One reaction per user per slop: PUT casts or switches, DELETE clears,
+    // GET reads the tally (open — mineEmote with a session). The engine's
+    // error slugs map 1:1 onto statuses; the write cap answers 429.
+
+    /** The acting user as the reactions' identity — null when anonymous. */
+    private fun reactionActor(request: jakarta.servlet.http.HttpServletRequest?): dev.slopbot.element.model.ReactionActor? {
+        val user = auth.currentUser(request) ?: return null
+        return dev.slopbot.element.model.ReactionActor(
+            id = user.id ?: user.name ?: "",
+            login = user.name,
+            superuser = auth.isSuperuser(user),
+        )
+    }
+
+    /** The engine's reaction error slug → the HTTP status. */
+    private fun reactionStatus(result: Map<String, Any?>): Response = when (result["error"]) {
+        "unknown emote" -> Response.status(400).entity(result).build()
+        "no such slop" -> Response.status(404).entity(result).build()
+        "not reactable" -> Response.status(403).entity(result).build()
+        "slow down" -> Response.status(429).entity(result).build()
+        else -> Response.ok(result).build()
+    }
+
+    /** Cast or switch my reaction — `{ "emote": "laugh" }`, case-insensitive. */
+    @PUT
+    @Path("/{name}/reaction")
+    @Consumes(MediaType.APPLICATION_JSON)
+    fun putReaction(
+        @PathParam("name") name: String,
+        body: Map<String, Any?>?,
+        @Context request: jakarta.servlet.http.HttpServletRequest,
+    ): Response {
+        val user = auth.requireAuthenticated(request)
+        val actor = dev.slopbot.element.model.ReactionActor(
+            id = user.id ?: user.name ?: "",
+            login = user.name,
+            superuser = auth.isSuperuser(user),
+        )
+        return reactionStatus(engine.react(name, actor, body?.get("emote")?.toString()))
+    }
+
+    /** Clear my reaction — idempotent (already-clear answers 200). */
+    @DELETE
+    @Path("/{name}/reaction")
+    fun deleteReaction(
+        @PathParam("name") name: String,
+        @Context request: jakarta.servlet.http.HttpServletRequest,
+    ): Response {
+        val user = auth.requireAuthenticated(request)
+        val actor = dev.slopbot.element.model.ReactionActor(
+            id = user.id ?: user.name ?: "",
+            login = user.name,
+            superuser = auth.isSuperuser(user),
+        )
+        return reactionStatus(engine.unreact(name, actor))
+    }
+
+    /** The tally — OPEN; `mineEmote` rides along when the caller is signed in. */
+    @GET
+    @Path("/{name}/reactions")
+    fun getReactions(
+        @PathParam("name") name: String,
+        @Context request: jakarta.servlet.http.HttpServletRequest?,
+    ): Response = reactionStatus(engine.reactionsOf(name, viewer = reactionActor(request)))
 }

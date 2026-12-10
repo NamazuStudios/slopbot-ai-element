@@ -9,6 +9,7 @@ import dev.slopbot.element.dao.SlopAssetDao
 import dev.getelements.elements.sdk.ElementSupplier
 import dev.slopbot.element.dao.SlopDao
 import dev.slopbot.element.dao.SlopHistoryDao
+import dev.slopbot.element.dao.SlopReactionDao
 import dev.slopbot.element.dao.SlopModification
 import dev.slopbot.element.dao.SlopPatch
 import dev.slopbot.element.model.BuildMetrics
@@ -16,6 +17,7 @@ import dev.slopbot.element.engine.CooldownRegistry
 import dev.slopbot.element.engine.FirstEverTracker
 import dev.slopbot.element.engine.FloodCap
 import dev.slopbot.element.engine.QualifiedPlays
+import dev.slopbot.element.engine.ReactionRateCap
 import dev.slopbot.element.engine.RegistryEntry
 import dev.slopbot.element.engine.SlopBouncer
 import dev.slopbot.element.engine.SlopConfig
@@ -25,10 +27,12 @@ import dev.slopbot.element.engine.SlopNamer
 import dev.slopbot.element.engine.SlopReferenceScanner
 import dev.slopbot.element.engine.TriggerEngine
 import dev.slopbot.element.model.Participant
+import dev.slopbot.element.model.ReactionDelta
 import dev.slopbot.element.model.Remark
 import dev.slopbot.element.model.Slop
 import dev.slopbot.element.model.SlopAsset
 import dev.slopbot.element.model.SlopPlay
+import dev.slopbot.element.model.SlopReaction
 import dev.slopbot.element.model.Trigger
 import jakarta.inject.Inject
 import jakarta.inject.Singleton
@@ -136,6 +140,7 @@ data class Generation(var itemId: String, var startedAt: Long, var text: String?
 @Singleton
 class SlopEngine @Inject constructor(
     private val slopDao: SlopDao,
+    private val reactionDao: SlopReactionDao,
     private val assetDao: SlopAssetDao,
     private val historyDao: SlopHistoryDao,
     val events: SlopEvents,
@@ -149,6 +154,12 @@ class SlopEngine @Inject constructor(
 
     /** The fresh commerce ops for this call — constructed inside the system scope (the platform's providers demand SUPERUSER at construction). */
     private fun commerce(block: (SlopCommerce) -> Boolean): Boolean = commerceScopes.asSystem(block)
+
+    // --- the reaction write cap (the slop-reactions design, pass 2) -----------
+    // 10 reaction writes (casts, switches, clears) per user per minute —
+    // best-effort and in-memory (the FloodCap's posture): spamming the
+    // switch button stays cheap to absorb, never a denial-of-tally.
+    private val reactionCap = ReactionRateCap()
 
     // The watchdog timer: the generation watchdog (the stale-slot check)
     // only ran when startNextBuild was CALLED — a stuck build with nothing
@@ -300,6 +311,9 @@ class SlopEngine @Inject constructor(
             qualifiedPlays7d = doc.qualifiedPlays7d,
             lastQualifiedAt = doc.lastQualifiedAt,
             assignmentCount = doc.assignmentCount,
+            reactionLike = doc.reactionLike,
+            reactionLaugh = doc.reactionLaugh,
+            reactionLove = doc.reactionLove,
         )
         registered[doc.name] = entry
         sourceCache[doc.name] = code
@@ -1459,27 +1473,27 @@ class SlopEngine @Inject constructor(
     }
 
     /** The open share-page payload: the token first, then the canonical name of a PUBLIC slop. */
-    fun sharePayload(tokenOrName: String): Map<String, Any?>? {
+    fun sharePayload(tokenOrName: String, viewer: dev.slopbot.element.model.ReactionActor? = null): Map<String, Any?>? {
         val doc = slopDao.findByShareToken(tokenOrName)
             ?: slopDao.findByName(tokenOrName)?.takeIf { it.visibility == Slop.VISIBILITY_PUBLIC }
             ?: return null
         if (doc.visibility == Slop.VISIBILITY_PRIVATE || doc.hidden) return null
-        val card = publicCard(doc).toMutableMap()
+        val card = publicCard(doc, mineEmote = viewer?.let { reactionDao.find(doc.id.toHexString(), it.id)?.emote }).toMutableMap()
         card["shareUrl"] = if (doc.visibility == Slop.VISIBILITY_PUBLIC) "/share.html?s=${doc.name}" else "/share.html?s=${doc.shareToken}"
         return card
     }
 
     /** One PUBLIC slop's card — null (404) unless it is public. */
-    fun publicCard(name: String): Map<String, Any?>? {
+    fun publicCard(name: String, viewer: dev.slopbot.element.model.ReactionActor? = null): Map<String, Any?>? {
         val doc = slopDao.findByName(name) ?: return null
         if (doc.visibility != Slop.VISIBILITY_PUBLIC || doc.hidden) return null
-        return publicCard(doc)
+        return publicCard(doc, mineEmote = viewer?.let { reactionDao.find(doc.id.toHexString(), it.id)?.emote })
     }
 
     /** The card shape shared by the gallery, the share page, and the public
      *  card route — public fields only: never the source, never a share token,
      *  never a trigger key. */
-    private fun publicCard(doc: Slop, channel: String? = null): Map<String, Any?> {
+    private fun publicCard(doc: Slop, channel: String? = null, mineEmote: String? = null): Map<String, Any?> {
         val binding = channel?.let { slopDao.findBinding(it, doc.name) }
         return mapOf(
         "name" to doc.name,
@@ -1500,9 +1514,14 @@ class SlopEngine @Inject constructor(
         "buildSeconds" to doc.buildMetrics?.totalSeconds,
         "previewUrl" to "/slop/api/slop/bundle/${doc.name}",
         "shareUrl" to "/share.html?s=${doc.name}",
+        // The reaction tally (the slop-reactions design): the shared total is
+        // derived — one cache read per card, no per-card fan-out.
+        "reactions" to reactionCounts(doc),
         // Per-requester, from this channel's trigger assignment.
         "bound" to (binding?.enabled == true && binding.triggers.isNotEmpty()),
         "bookmarked" to (binding?.bookmarked == true),
+        // Per-requester: the viewer's own emote (lowercase wire form; null when anonymous).
+        "mineEmote" to SlopReaction.wire(mineEmote),
         // The creator's proposed triggers — offered in the binding editor as a
         // starting template (held per the allow-list once saved).
         "suggestedTriggers" to (registered[doc.name]?.triggers.orEmpty().filter { it.source == "creator" }.map {
@@ -1510,6 +1529,14 @@ class SlopEngine @Inject constructor(
         }),
     )
     }
+
+    /** The reaction map riding every card shape — the total is derived, never stored. */
+    private fun reactionCounts(doc: Slop): Map<String, Any?> = mapOf(
+        "like" to doc.reactionLike,
+        "laugh" to doc.reactionLaugh,
+        "love" to doc.reactionLove,
+        "total" to (doc.reactionLike + doc.reactionLaugh + doc.reactionLove),
+    )
 
     /**
      * The open public gallery — every PUBLIC slop, filtered and ranked. The
@@ -1526,6 +1553,7 @@ class SlopEngine @Inject constructor(
         cursor: Int = 0,
         limit: Int = 24,
         channel: String? = null,
+        viewer: dev.slopbot.element.model.ReactionActor? = null,
     ): Map<String, Any?> {
         var docs = slopDao.listPublic().asSequence()
         val query = q?.trim()?.lowercase().orEmpty()
@@ -1558,18 +1586,152 @@ class SlopEngine @Inject constructor(
         val sorted: List<Slop> = when (sort) {
             "popular30" -> scoped.sortedWith(compareByDescending<Slop> { it.qualifiedPlays30d }.thenByDescending { it.publishedAt ?: 0L }.thenBy { it.name }).toList()
             "allTime" -> scoped.sortedWith(compareByDescending<Slop> { it.qualifiedPlays }.thenByDescending { it.publishedAt ?: 0L }.thenBy { it.name }).toList()
+            // Most liked (the slop-reactions design): the shared reaction
+            // total, descending — a separate social signal from the rating,
+            // never feeding Current popular or any default.
+            "liked" -> scoped.sortedWith(
+                compareByDescending<Slop> { it.reactionLike + it.reactionLaugh + it.reactionLove }
+                    .thenByDescending { it.publishedAt ?: 0L }
+                    .thenBy { it.name },
+            ).toList()
             "new" -> scoped.sortedWith(compareByDescending<Slop> { it.publishedAt ?: 0L }.thenBy { it.name }).toList()
             "az" -> scoped.sortedBy { it.displayName.lowercase() }.toList()
             else -> scoped.sortedWith(compareByDescending<Slop> { it.qualifiedPlays7d }.thenByDescending { it.publishedAt ?: 0L }.thenBy { it.name }).toList()
         }
         val page = sorted.drop(cursor).take(limit.coerceIn(1, 100))
+        // One mineFor lookup for the whole page — the viewer's emote per card.
+        val mineBySlop = viewer?.let { v ->
+            reactionDao.mineFor(page.map { it.id.toHexString() }, v.id)
+        } ?: emptyMap()
         val next = cursor + page.size
         return mapOf(
-            "items" to page.map { publicCard(it, channel) },
+            "items" to page.map { publicCard(it, channel, mineEmote = mineBySlop[it.id.toHexString()]) },
             "sort" to (sort ?: "popular7"),
             "total" to sorted.size,
             "nextCursor" to if (next < sorted.size) next else null,
         )
+    }
+
+    // --- reactions (the slop-reactions design, GREENLIT 2026-12-10, pass 2) ------
+    //
+    // One reaction per user per slop, three emotes (LIKE/LAUGH/LOVE) counting
+    // into one shared tally — a social signal that never touches the rating
+    // (the qualified-play count) or the gallery's default sort.
+
+    /**
+     * The visibility gate: PUBLIC and UNLISTED slops are reactable by any
+     * signed-in user; a PRIVATE slop is the owner's own surface; and hidden,
+     * rejected, suspended, or pending slops stay reactable only through the
+     * owner's surface (or a superuser's — SUPERUSER is comprehensive).
+     */
+    private fun reactionGate(doc: Slop, actor: dev.slopbot.element.model.ReactionActor): Boolean {
+        if (actor.superuser) return true
+        val owner = doc.streamer?.login?.equals(actor.login ?: "", ignoreCase = true) == true
+        if (owner) return true
+        if (doc.hidden || doc.suspended) return false
+        if (doc.moderation != Slop.MODERATION_APPROVED) return false
+        return doc.visibility == Slop.VISIBILITY_PUBLIC || doc.visibility == Slop.VISIBILITY_UNLISTED
+    }
+
+    /** The hidden-reads-as-absent rule (the 2026-12-07 soft-delete shape). */
+    private fun reactionHiddenFrom(doc: Slop, actor: dev.slopbot.element.model.ReactionActor): Boolean =
+        doc.hidden && !actor.superuser && doc.streamer?.login?.equals(actor.login ?: "", ignoreCase = true) != true
+
+    /**
+     * Cast or switch my reaction. The previous emote rides back from the
+     * cast's single findAndModify round trip, and the derived counter delta
+     * lands as one database-side atomic `$inc`. Idempotent: re-casting the
+     * active emote changes nothing (200).
+     */
+    fun react(
+        name: String,
+        actor: dev.slopbot.element.model.ReactionActor,
+        emoteRaw: String?,
+    ): Map<String, Any?> {
+        val emote = SlopReaction.parse(emoteRaw) ?: return mapOf("error" to "unknown emote")
+        val doc = slopDao.findByName(name) ?: return mapOf("error" to "no such slop")
+        if (reactionHiddenFrom(doc, actor)) return mapOf("error" to "no such slop")
+        if (!reactionGate(doc, actor)) return mapOf("error" to "not reactable")
+        if (!reactionCap.take(actor.id)) return mapOf("error" to "slow down")
+
+        val slopId = doc.id.toHexString()
+        val previous = reactionDao.cast(slopId, name, actor.id, actor.login ?: "", emote)
+        val delta = when {
+            previous == null -> ReactionDelta.of(emote)             // a new reaction
+            previous == emote -> ReactionDelta()                   // the idempotent re-cast
+            else -> ReactionDelta.switch(previous, emote)          // the switch
+        }
+        applyReactionDelta(name, delta)
+        val fresh = slopDao.findByName(name) ?: doc
+        return mapOf("emote" to SlopReaction.wire(emote), "reactions" to reactionCounts(fresh))
+    }
+
+    /**
+     * Clear my reaction — idempotent (already-clear answers 200 with the
+     * unchanged tally). The removed emote rides back from the delete.
+     */
+    fun unreact(name: String, actor: dev.slopbot.element.model.ReactionActor): Map<String, Any?> {
+        val doc = slopDao.findByName(name) ?: return mapOf("error" to "no such slop")
+        if (reactionHiddenFrom(doc, actor)) return mapOf("error" to "no such slop")
+        if (!reactionGate(doc, actor)) return mapOf("error" to "not reactable")
+        if (!reactionCap.take(actor.id)) return mapOf("error" to "slow down")
+
+        val removed = reactionDao.clear(doc.id.toHexString(), actor.id)
+        if (removed != null) applyReactionDelta(name, ReactionDelta.ofRemoval(removed))
+        val fresh = slopDao.findByName(name) ?: doc
+        return mapOf("emote" to null, "reactions" to reactionCounts(fresh))
+    }
+
+    /**
+     * The OPEN tally read — counts for everyone; `mineEmote` when the caller
+     * carries a session. Reads follow the same gate as writes (a PRIVATE
+     * slop's tally is the owner's own surface).
+     */
+    fun reactionsOf(name: String, viewer: dev.slopbot.element.model.ReactionActor? = null): Map<String, Any?> {
+        val doc = slopDao.findByName(name) ?: return mapOf("error" to "no such slop")
+        if (viewer == null || !reactionGate(doc, viewer) || reactionHiddenFrom(doc, viewer)) {
+            if (viewer != null) return mapOf("error" to "not reactable")
+            // Anonymous: the open read stands only for the open surfaces.
+            if (doc.hidden || doc.suspended || doc.moderation != Slop.MODERATION_APPROVED ||
+                (doc.visibility != Slop.VISIBILITY_PUBLIC && doc.visibility != Slop.VISIBILITY_UNLISTED)
+            ) return mapOf("error" to "not reactable")
+        }
+        val mine = viewer?.let { reactionDao.find(doc.id.toHexString(), it.id)?.emote }
+        return mapOf("reactions" to reactionCounts(doc), "mineEmote" to SlopReaction.wire(mine))
+    }
+
+    /**
+     * The recount repair — SUPERUSER maintenance (the route gates and audits
+     * it): the tally counted off the reaction documents (the record) repairs
+     * the counter cache, never the other way around.
+     */
+    fun recountReactions(name: String): Map<String, Any?> {
+        val doc = slopDao.findByName(name) ?: return mapOf("ok" to false)
+        val tally = reactionDao.tally(doc.id.toHexString())
+        slopDao.setReactionTally(name, tally, null)
+        registered[name]?.let {
+            it.reactionLike = tally.like
+            it.reactionLaugh = tally.laugh
+            it.reactionLove = tally.love
+        }
+        val fresh = slopDao.findByName(name) ?: doc
+        return mapOf("ok" to true, "reactions" to reactionCounts(fresh))
+    }
+
+    /**
+     * Applies one counter transition: the database-side atomic `$inc` on the
+     * record, mirrored onto the live registry entry in place — the same
+     * in-place pattern the qualified-play credit uses, so the snapshot never
+     * serves a stale count between a cast and the next boot.
+     */
+    private fun applyReactionDelta(name: String, delta: ReactionDelta) {
+        if (delta.none) return
+        slopDao.applyReactionDelta(name, delta, System.currentTimeMillis())
+        registered[name]?.let {
+            it.reactionLike += delta.like
+            it.reactionLaugh += delta.laugh
+            it.reactionLove += delta.love
+        }
     }
 
     // --- trigger assignments — using a public slop (pass 3) ----------------------------
@@ -1735,8 +1897,19 @@ class SlopEngine @Inject constructor(
     /**
      * The status snapshot — registry, queue, cooldowns, config echo, and
      * connection liveness (`irc.connected`, `lastTrafficAgoMs`).
+     *
+     * With a signed-in [viewer], every registry entry is served as a COPY
+     * carrying that viewer's `mineEmote` (one mineFor lookup for the whole
+     * registry — the shared cached entries are never mutated); anonymous
+     * serves the cached entries untouched.
      */
-    fun snapshotMap(): Map<String, Any?> = mapOf(
+    fun snapshotMap(viewer: dev.slopbot.element.model.ReactionActor? = null): Map<String, Any?> {
+        val mineBySlop = viewer?.let { v -> reactionDao.mineFor(registered.values.map { it.id }, v.id) }
+        val registryView: Any = when (viewer) {
+            null -> registered.values.toList()
+            else -> registered.values.map { it.copy(mineEmote = SlopReaction.wire(mineBySlop?.get(it.id))) }
+        }
+        return mapOf(
         "queue" to queue.values.toList(),
         "pod" to mapOf("state" to podState()),
         "generation" to generation?.let {
@@ -1749,7 +1922,7 @@ class SlopEngine @Inject constructor(
             "pausedPlay" to pausedPlay,
         ),
         "history" to history.take(10),
-        "registered" to registered.values.toList(),
+        "registered" to registryView,
         "cooldownUntil" to cooldowns.liveUntil(),
         "irc" to mapOf(
             "connected" to ircConnected,
@@ -1784,6 +1957,7 @@ class SlopEngine @Inject constructor(
         "config" to config.snapshot(),
         "overlaySeenAt" to overlaySeenAt,
     )
+    }
 
     override fun snapshot(): SlopSnapshot {
         val plays = mapOf(

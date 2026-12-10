@@ -3,6 +3,7 @@ package dev.slopbot.element.ws
 import dev.slopbot.element.service.TestCommerce
 import dev.slopbot.element.dao.SlopPatch
 import dev.slopbot.element.engine.InMemorySlopDao
+import dev.slopbot.element.engine.InMemorySlopReactionDao
 import dev.slopbot.element.engine.SlopConfig
 import dev.slopbot.element.engine.SlopEvents
 import dev.slopbot.element.engine.validSlopSource
@@ -59,7 +60,7 @@ class PodWebsocketTest {
         val dao = InMemorySlopDao()
         val events = SlopEvents()
         val config = SlopConfig(TestCommerce.configProvider())
-        val engine = SlopEngine(dao, NoopAssetDao(), NoopHistoryDao(), events, config, TestCommerce.provider(), TestCommerce.scopes(), TestCommerce.userDao,)
+        val engine = SlopEngine(dao, InMemorySlopReactionDao(), NoopAssetDao(), NoopHistoryDao(), events, config, TestCommerce.provider(), TestCommerce.scopes(), TestCommerce.userDao,)
         val protocol = PodWsProtocol(engine, events)
 
         /** The recorded outbound command frames (what the pod would receive). */

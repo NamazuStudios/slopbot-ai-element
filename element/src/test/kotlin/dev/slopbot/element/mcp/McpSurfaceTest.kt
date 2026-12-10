@@ -4,6 +4,7 @@ import dev.slopbot.element.service.TestCommerce
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.sun.net.httpserver.HttpServer
 import dev.slopbot.element.engine.InMemorySlopDao
+import dev.slopbot.element.engine.InMemorySlopReactionDao
 import dev.slopbot.element.engine.SlopConfig
 import dev.slopbot.element.engine.SlopEvents
 import dev.slopbot.element.engine.validSlopSource
@@ -48,6 +49,7 @@ class McpSurfaceTest {
     private val events = SlopEvents()
     private val engine = SlopEngine(
         dao,
+        InMemorySlopReactionDao(),
         object : dev.slopbot.element.dao.SlopAssetDao {
             val assets = mutableListOf<dev.slopbot.element.model.SlopAsset>()
             val store = dev.slopbot.element.dao.InMemorySourceStore()
