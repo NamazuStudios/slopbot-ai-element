@@ -624,19 +624,13 @@ class SlopResource {
         return Response.ok(result).build()
     }
 
-    /** The owner's share-token rotation — the previous link dies instantly. */
-    @POST
-    @Path("/{name}/share/rotate")
-    fun rotateShareToken(@PathParam("name") name: String, @Context request: jakarta.servlet.http.HttpServletRequest): Response {
-        val entry = engine.registryEntry(name)
-        auth.requireStreamerOrSuperuser(request, entry?.streamer?.login)
-        val result = engine.rotateShareToken(name)
-        if (result["ok"] != true) return Response.status(409).entity(result).build()
-        auditor.record(actor = auth.currentUser(request)?.name, actingAs = null, action = "share-rotate", target = name, payload = null)
-        return Response.ok(result).build()
-    }
+    // NB: the share-token rotation route is RETIRED (the designer's permalink
+    // ruling, 2026-12-10): the share link is the record's database id —
+    // permanent by construction, nothing to rotate. The engine's rotate call
+    // is gone with it; legacy token links keep resolving via the share
+    // payload's resolve path.
 
-    /** The owner's share-link readout (manage-gated — the token never rides an open surface). */
+    /** The owner's share-link readout (manage-gated — the link never rides an open surface). */
     @GET
     @Path("/{name}/share")
     fun shareLink(@PathParam("name") name: String, @Context request: jakarta.servlet.http.HttpServletRequest): Response {
@@ -674,6 +668,7 @@ class SlopResource {
     @Path("/public")
     fun publicGallery(
         @QueryParam("sort") sort: String?,
+        @QueryParam("dir") dir: String?,
         @QueryParam("q") q: String?,
         @QueryParam("tags") tags: String?,
         @QueryParam("moderationLevel") moderationLevel: String?,
@@ -687,6 +682,7 @@ class SlopResource {
         val me = auth.currentUser(request)
         val result = engine.publicGallery(
             sort = sort,
+            dir = dir,
             q = q,
             tags = tags?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }?.ifEmpty { null },
             moderationLevel = moderationLevel,

@@ -60,12 +60,17 @@ authenticate via the platform filter (the `Elements-SessionSecret`
 header) OR the adopted `slop_session` cookie (the browser flows) — the
 auth helper resolves the header first, then the cookie fallback. Open
 routes (the snapshot, SSE, the bundle, `POST /trigger`, the public gallery
-`/slop/public`, the share payload `/slop/share/{token}`, the reaction tally
-`/slop/{name}/reactions`) carry no session: the overlay's key and the http
-trigger's token are the credentials. The public-slops routes (visibility,
-share link, bindings, reports) are session-scoped; the admin
-state/delete/restore routes are SUPERUSER. The reaction writes
-(`PUT|DELETE /slop/{name}/reaction`) are session-scoped with a
-10-writes/minute/user cap (429), and the admin recount route
-(`POST /admin/slop/{name}/reactions/recount`) is SUPERUSER. See
-docs/SPEC.md "Public slops — as-built" and "Slop reactions — as-built".
+`/slop/public` (with `sort` + `dir`), the share payload `/slop/share/{token}`,
+the reaction tally `/slop/{name}/reactions`) carry no session: the
+overlay's key and the http trigger's token are the credentials. The
+public-slops routes (visibility, share link, bindings, reports) are
+session-scoped; the admin state/delete/restore routes are SUPERUSER.
+The reaction writes (`PUT|DELETE /slop/{name}/reaction`) are
+session-scoped with a 100-writes/minute/user cap (429), and the admin
+recount route (`POST /admin/slop/{name}/reactions/recount`) is
+SUPERUSER. The share link is the record's PERMANENT ID (`/slop/<id>`,
+`SlopDao.findById`) — nothing is minted, the rotate route is retired,
+and legacy 16-char token links keep resolving. See docs/SPEC.md
+"Public slops — as-built", "Slop reactions — as-built", and "Designer
+revisions — as-built" (the identical-cards ruling, the corner cluster
+with the bookmark toggle, and the one-tap-like common control).

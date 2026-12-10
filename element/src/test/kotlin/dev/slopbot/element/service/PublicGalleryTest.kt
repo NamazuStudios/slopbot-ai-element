@@ -72,23 +72,24 @@ class PublicGalleryTest {
     }
 
     @Test
-    fun `unlisted mints a token and going private retires it`() {
+    fun `unlisted publishes without minting - the record's id is the permalink`() {
         val h = Harness()
         val name = h.seed("Hidden Gem")
         val result = h.engine.setVisibility(name, "UNLISTED")
         assertEquals(true, result["ok"])
-        val token = h.dao.findByName(name)!!.shareToken
-        assertNotNull(token)
-        assertEquals(16, token!!.length)
-        assertTrue(token.all { it.isLetterOrDigit() || it == '-' || it == '_' })
-        // The owner's readout and the open payload both resolve by token.
-        assertEquals("/share.html?s=$token", h.engine.shareLink(name)["shareUrl"])
-        assertNotNull(h.engine.sharePayload(token))
-        // Back to PRIVATE: the token dies.
-        h.engine.setVisibility(name, "PRIVATE")
+        // Nothing is minted anymore — the id IS the share link.
         assertNull(h.dao.findByName(name)!!.shareToken)
-        assertNull(h.engine.sharePayload(token))
+        val id = h.dao.findByName(name)!!.id.toHexString()
+        assertEquals("/share.html?s=$id", h.engine.shareLink(name)["shareUrl"])
+        assertNotNull(h.engine.sharePayload(id))
+        // Back to PRIVATE: the SAME link 404s — visibility gates it, nothing dies.
+        h.engine.setVisibility(name, "PRIVATE")
+        assertNull(h.engine.sharePayload(id))
         assertEquals(false, h.engine.shareLink(name)["ok"])
+        // Returning re-arms the SAME permalink: the link posted anywhere comes back to life.
+        h.engine.setVisibility(name, "UNLISTED")
+        assertNotNull(h.engine.sharePayload(id))
+        assertEquals("/slop/$id", h.engine.shareLink(name)["permalink"])
     }
 
     @Test
@@ -118,26 +119,33 @@ class PublicGalleryTest {
     }
 
     @Test
-    fun `the share link resolves tokens and canonical names, and rotation kills the old link`() {
+    fun `the share link resolves the id permalink, canonical names, and legacy tokens - rotation is retired`() {
         val h = Harness()
         val unlisted = h.seed("Unlisted")
         h.engine.setVisibility(unlisted, "UNLISTED")
-        val old = h.dao.findByName(unlisted)!!.shareToken!!
+        val id = h.dao.findByName(unlisted)!!.id.toHexString()
         val public = h.seed("Public")
         h.engine.setVisibility(public, "PUBLIC")
         // Canonical name resolves only a PUBLIC slop.
         assertNotNull(h.engine.sharePayload(public))
         assertNull(h.engine.sharePayload(unlisted)) // unlisted is not discoverable by name
-        assertNotNull(h.engine.sharePayload(old))
-        assertNull(h.engine.sharePayload("no-such-token"))
-        // Rotation.
-        val rotated = h.engine.rotateShareToken(unlisted)
-        val fresh = rotated["shareToken"].toString()
-        assertNotEquals(old, fresh)
-        assertNull(h.engine.sharePayload(old))
-        assertNotNull(h.engine.sharePayload(fresh))
-        // A private slop has nothing to rotate.
-        assertEquals(false, h.engine.rotateShareToken(h.seed("Private"))["ok"])
+        // The id permalink resolves any non-private, non-hidden slop.
+        assertNotNull(h.engine.sharePayload(id))
+        assertNotNull(h.engine.sharePayload(h.dao.findByName(public)!!.id.toHexString()))
+        assertNull(h.engine.sharePayload("63524f0b0000000000000000")) // a well-formed id that matches nothing
+        assertNull(h.engine.sharePayload("no-such-name-token-or-id"))
+        // A LEGACY token (the pre-revision shape) keeps resolving while visible —
+        // a link that worked yesterday must never die.
+        h.dao.update(unlisted, SlopPatch(shareToken = "legacytok1234567"))
+        assertNotNull(h.engine.sharePayload("legacytok1234567"))
+        // Visibility gates every form of the link.
+        h.engine.setVisibility(unlisted, "PRIVATE")
+        assertNull(h.engine.sharePayload("legacytok1234567"))
+        assertNull(h.engine.sharePayload(id))
+        // And returning re-arms both forms of the permalink.
+        h.engine.setVisibility(unlisted, "UNLISTED")
+        assertNotNull(h.engine.sharePayload("legacytok1234567"))
+        assertNotNull(h.engine.sharePayload(id))
     }
 
     @Test
@@ -158,12 +166,23 @@ class PublicGalleryTest {
         h.dao.findByName(a)!!.publishedAt = 100L
         h.dao.findByName(b)!!.publishedAt = 200L
         h.dao.findByName(c)!!.publishedAt = 300L
+        // And distinct created timestamps (the seeds tie to the millisecond).
+        h.dao.findByName(a)!!.timestamp = 1000L
+        h.dao.findByName(b)!!.timestamp = 2000L
+        h.dao.findByName(c)!!.timestamp = 3000L
         assertEquals(listOf(b, c, a), h.names(h.engine.publicGallery()))                       // popular7, the default
         assertEquals(listOf(b, c, a), h.names(h.engine.publicGallery(sort = "popular7")))
         assertEquals(listOf(c, b, a), h.names(h.engine.publicGallery(sort = "popular30")))
         assertEquals(listOf(a, c, b), h.names(h.engine.publicGallery(sort = "allTime")))
-        assertEquals(listOf(c, b, a), h.names(h.engine.publicGallery(sort = "new")))             // newest publish first
-        assertEquals(listOf(a, b, c), h.names(h.engine.publicGallery(sort = "az")))
+        assertEquals(listOf(a, c, b), h.names(h.engine.publicGallery(sort = "views")))         // views = the qualified tally
+        assertEquals(listOf(c, b, a), h.names(h.engine.publicGallery(sort = "created")))       // created date, newest first
+        assertEquals(listOf(a, b, c), h.names(h.engine.publicGallery(sort = "created", dir = "asc"))) // the arrow flips it
+        assertEquals(listOf(a, b, c), h.names(h.engine.publicGallery(sort = "title")))          // title, A→Z
+        assertEquals(listOf(c, b, a), h.names(h.engine.publicGallery(sort = "title", dir = "desc"))) // the arrow flips it
+        assertEquals(listOf(a, c, b), h.names(h.engine.publicGallery(sort = "popular7", dir = "asc"))) // counts flip too
+        // The legacy aliases keep their behavior.
+        assertEquals(listOf(c, b, a), h.names(h.engine.publicGallery(sort = "new")))           // created desc
+        assertEquals(listOf(a, b, c), h.names(h.engine.publicGallery(sort = "az")))            // title asc
     }
 
     @Test
@@ -230,13 +249,15 @@ class PublicGalleryTest {
         assertFalse(publicKeys.any { it.contains("token", ignoreCase = true) })
         assertFalse(publicKeys.any { it.contains("key", ignoreCase = true) })
         // A PUBLIC card exposes no token because there is none; the UNLISTED
-        // share payload must not carry its own token either.
+        // share payload resolves by the record's ID (the permalink ruling,
+        // 2026-12-10 — nothing is minted) and must not carry a token either.
         h.engine.setVisibility(name, "UNLISTED")
-        val token = h.dao.findByName(name)!!.shareToken!!
-        val shareKeys = h.engine.sharePayload(token)!!.keys
+        val id = h.dao.findByName(name)!!.id.toHexString()
+        assertNull(h.dao.findByName(name)!!.shareToken)
+        val shareKeys = h.engine.sharePayload(id)!!.keys
         assertFalse(shareKeys.contains("shareToken"))
         assertTrue(shareKeys.contains("shareUrl")) // the link itself, never the credential
-        assertEquals("/share.html?s=$token", h.engine.sharePayload(token)!!["shareUrl"])
+        assertEquals("/share.html?s=$id", h.engine.sharePayload(id)!!["shareUrl"])
         // The public card route answers 404 (null) for an unlisted slop.
         assertNull(h.engine.publicCard(name))
     }

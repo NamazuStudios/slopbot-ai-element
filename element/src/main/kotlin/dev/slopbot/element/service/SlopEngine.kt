@@ -309,6 +309,7 @@ class SlopEngine @Inject constructor(
             publishedAt = doc.publishedAt,
             qualifiedPlays = doc.qualifiedPlays,
             qualifiedPlays7d = doc.qualifiedPlays7d,
+            qualifiedPlays30d = doc.qualifiedPlays30d,
             lastQualifiedAt = doc.lastQualifiedAt,
             assignmentCount = doc.assignmentCount,
             reactionLike = doc.reactionLike,
@@ -1394,20 +1395,20 @@ class SlopEngine @Inject constructor(
     // unpublish clears the bookmarks and assignments outright (the designer's
     // ruling), while a platform verdict merely leaves them inert.
 
-    /** A fresh share token — 12 random bytes, base64url → 16 URL-safe chars. */
-    private fun mintShareToken(): String {
-        val bytes = ByteArray(12)
-        java.security.SecureRandom().nextBytes(bytes)
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
-    }
+    // NB: the share-token minter is GONE (the designer's permalink ruling,
+    // 2026-12-10): the share link is the record's database id — nothing is
+    // minted and nothing rotates. Legacy tokens on old records keep resolving.
 
     private val visibilities = setOf(Slop.VISIBILITY_PRIVATE, Slop.VISIBILITY_PUBLIC, Slop.VISIBILITY_UNLISTED)
 
     /**
      * The owner's (or a superuser's) publish / unpublish. Leaving PRIVATE
-     * requires APPROVED and not suspended; returning to PRIVATE retires the
-     * share token and — when the slop was public — clears every bookmark and
-     * trigger assignment on it.
+     * requires APPROVED and not suspended; the share link is the record's
+     * PERMANENT ID (the designer's ruling, 2026-12-10) — nothing is minted
+     * and nothing retires, so going PRIVATE 404s the same link and returning
+     * re-arms it. When a published slop goes PRIVATE, every bookmark and
+     * trigger assignment on it clears (the owner's withdrawal leaves nothing
+     * of the slop on other channels).
      */
     fun setVisibility(name: String, visibility: String): Map<String, Any?> {
         val entry = registered[name]
@@ -1421,9 +1422,10 @@ class SlopEngine @Inject constructor(
             if (doc.suspended) return mapOf("ok" to false, "error" to "a suspended slop cannot be published")
         }
         val wasPublic = doc.visibility != Slop.VISIBILITY_PRIVATE
-        val token = if (state == Slop.VISIBILITY_UNLISTED) (doc.shareToken ?: mintShareToken()) else null
+        // The permalink is the record's id: no minting, no rotation, no
+        // retiring. A legacy token (the pre-revision shape), if one exists,
+        // stays on the record and keeps resolving while the slop is visible.
         slopDao.update(name, SlopPatch(visibility = state, publishedAt = doc.publishedAt ?: now()))
-        slopDao.setShareToken(name, token)
         entry.visibility = state
         entry.publishedAt = doc.publishedAt ?: now()
         var cleared = 0
@@ -1433,33 +1435,29 @@ class SlopEngine @Inject constructor(
             entry.assignmentCount = 0
         }
         events.broadcast("registry", mapOf("registered" to registered.values.toList()))
-        return mapOf("ok" to true, "visibility" to state, "shareToken" to token, "bindingsCleared" to cleared)
+        return mapOf(
+            "ok" to true,
+            "visibility" to state,
+            "shareUrl" to if (state == Slop.VISIBILITY_PUBLIC) "/share.html?s=${doc.name}" else "/share.html?s=${doc.id.toHexString()}",
+            "bindingsCleared" to cleared,
+        )
     }
 
     /**
      * A moderation verdict pulls a public slop PRIVATE: the share page goes
      * 404 and every assignment stops — but the bindings stay saved (inert), so
-     * a reinstatement does not silently strip every channel's setup.
+     * a reinstatement does not silently strip every channel's setup. The
+     * permalink (the record's id) is untouched — visibility gates it.
      */
     private fun pullFromPublic(name: String, why: String) {
         val doc = slopDao.findByName(name) ?: return
         if (doc.visibility == Slop.VISIBILITY_PRIVATE) return
         slopDao.update(name, SlopPatch(visibility = Slop.VISIBILITY_PRIVATE))
-        slopDao.setShareToken(name, null)
         registered[name]?.visibility = Slop.VISIBILITY_PRIVATE
         log.info("slop {} pulled from the public surface: {}", name, why)
     }
 
-    /** Rotate the share token — the previous link dies instantly. */
-    fun rotateShareToken(name: String): Map<String, Any?> {
-        val doc = slopDao.findByName(name) ?: return mapOf("ok" to false, "error" to "no such slop")
-        if (doc.visibility == Slop.VISIBILITY_PRIVATE) return mapOf("ok" to false, "error" to "a private slop has no share link")
-        val token = mintShareToken()
-        slopDao.setShareToken(name, token)
-        return mapOf("ok" to true, "shareToken" to token, "shareUrl" to "/share.html?s=$token")
-    }
-
-    /** The owner's share-link readout (manage-gated — the token never rides an open surface). */
+    /** The owner's share-link readout (manage-gated — the link never rides an open surface). */
     fun shareLink(name: String): Map<String, Any?> {
         val doc = slopDao.findByName(name) ?: return mapOf("ok" to false, "error" to "no such slop")
         if (doc.visibility == Slop.VISIBILITY_PRIVATE) return mapOf("ok" to false, "error" to "a private slop has no share link")
@@ -1467,19 +1465,35 @@ class SlopEngine @Inject constructor(
         return mapOf(
             "ok" to true,
             "visibility" to doc.visibility,
-            "shareUrl" to if (canonical) "/share.html?s=${doc.name}" else "/share.html?s=${doc.shareToken}",
+            // The permalink: the record's id — permanent by construction (the
+            // designer's ruling, 2026-12-10). PUBLIC also keeps the canonical
+            // name link; both resolve.
+            "shareUrl" to if (canonical) "/share.html?s=${doc.name}" else "/share.html?s=${doc.id.toHexString()}",
+            "permalink" to "/slop/${doc.id.toHexString()}",
+            // Legacy tokens (pre-revision links) still resolve; none are minted.
             "shareToken" to doc.shareToken,
         )
     }
 
-    /** The open share-page payload: the token first, then the canonical name of a PUBLIC slop. */
+    /**
+     * The open share-page payload. The permalink (the designer's ruling,
+     * 2026-12-10) is the record's id; the resolve order is: a legacy token
+     * (pre-revision links, kept alive — a link that worked yesterday must
+     * never die), the canonical name (PUBLIC only), then the id (any
+     * non-private, non-hidden slop). Everything is gated by visibility.
+     */
     fun sharePayload(tokenOrName: String, viewer: dev.slopbot.element.model.ReactionActor? = null): Map<String, Any?>? {
         val doc = slopDao.findByShareToken(tokenOrName)
             ?: slopDao.findByName(tokenOrName)?.takeIf { it.visibility == Slop.VISIBILITY_PUBLIC }
+            ?: slopDao.findById(tokenOrName)
             ?: return null
         if (doc.visibility == Slop.VISIBILITY_PRIVATE || doc.hidden) return null
+        // The permalink (the designer's ruling, 2026-12-10): PUBLIC carries the
+        // canonical name link; everything else carries the record's ID —
+        // permanent, nothing minted. A legacy token still resolves this
+        // payload, but the link it hands back is the id permalink.
         val card = publicCard(doc, mineEmote = viewer?.let { reactionDao.find(doc.id.toHexString(), it.id)?.emote }).toMutableMap()
-        card["shareUrl"] = if (doc.visibility == Slop.VISIBILITY_PUBLIC) "/share.html?s=${doc.name}" else "/share.html?s=${doc.shareToken}"
+        card["shareUrl"] = if (doc.visibility == Slop.VISIBILITY_PUBLIC) "/share.html?s=${doc.name}" else "/share.html?s=${doc.id.toHexString()}"
         return card
     }
 
@@ -1545,6 +1559,7 @@ class SlopEngine @Inject constructor(
      */
     fun publicGallery(
         sort: String? = null,
+        dir: String? = null,
         q: String? = null,
         tags: List<String>? = null,
         moderationLevel: String? = null,
@@ -1583,20 +1598,33 @@ class SlopEngine @Inject constructor(
             }
             else -> docs
         }
+        // The sort control (the designer's revision, 2026-12-10): a FIELD plus
+        // an explicit direction — `dir=asc|desc` overrides each field's
+        // default; the labels name the field, never the direction.
+        //   views = the qualified-play tally (the designer's ruling: the view
+        //   concept this document already tallies — "allTime" stays as the
+        //   legacy alias); created replaces oldest/newest; title replaces A–Z.
+        val explicitDesc = when (dir?.trim()?.lowercase()) {
+            "asc" -> false
+            "desc" -> true
+            else -> null
+        }
+        fun ordered(desc: Boolean, key: (Slop) -> Comparable<*>): List<Slop> {
+            val byName = compareBy<Slop> { it.name }
+            val base = compareBy(key)
+            return scoped.sortedWith((if (desc) base.reversed() else base).thenBy { it.name }).toList()
+        }
         val sorted: List<Slop> = when (sort) {
-            "popular30" -> scoped.sortedWith(compareByDescending<Slop> { it.qualifiedPlays30d }.thenByDescending { it.publishedAt ?: 0L }.thenBy { it.name }).toList()
-            "allTime" -> scoped.sortedWith(compareByDescending<Slop> { it.qualifiedPlays }.thenByDescending { it.publishedAt ?: 0L }.thenBy { it.name }).toList()
-            // Most liked (the slop-reactions design): the shared reaction
-            // total, descending — a separate social signal from the rating,
-            // never feeding Current popular or any default.
-            "liked" -> scoped.sortedWith(
-                compareByDescending<Slop> { it.reactionLike + it.reactionLaugh + it.reactionLove }
-                    .thenByDescending { it.publishedAt ?: 0L }
-                    .thenBy { it.name },
-            ).toList()
-            "new" -> scoped.sortedWith(compareByDescending<Slop> { it.publishedAt ?: 0L }.thenBy { it.name }).toList()
-            "az" -> scoped.sortedBy { it.displayName.lowercase() }.toList()
-            else -> scoped.sortedWith(compareByDescending<Slop> { it.qualifiedPlays7d }.thenByDescending { it.publishedAt ?: 0L }.thenBy { it.name }).toList()
+            "popular30" -> ordered(explicitDesc ?: true) { it.qualifiedPlays30d }
+            // views — the qualified-play tally; allTime is the legacy alias.
+            "views", "allTime" -> ordered(explicitDesc ?: true) { it.qualifiedPlays }
+            // likes — the shared reaction tally (the reactions design's metric).
+            "liked" -> ordered(explicitDesc ?: true) { it.reactionLike + it.reactionLaugh + it.reactionLove }
+            // created date (replaces oldest/newest); default newest first.
+            "created", "new" -> ordered(explicitDesc ?: true) { it.timestamp }
+            // title (replaces A–Z); default ascending.
+            "title", "az" -> ordered(explicitDesc ?: false) { it.displayName.lowercase() }
+            else -> ordered(explicitDesc ?: true) { it.qualifiedPlays7d }   // current popular (default)
         }
         val page = sorted.drop(cursor).take(limit.coerceIn(1, 100))
         // One mineFor lookup for the whole page — the viewer's emote per card.

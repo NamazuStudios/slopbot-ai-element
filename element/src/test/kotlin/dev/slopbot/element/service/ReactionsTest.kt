@@ -176,16 +176,18 @@ class ReactionsTest {
     }
 
     @Test
-    fun `the write cap answers slow down after ten writes in a minute`() {
+    fun `the write cap answers slow down after a hundred writes in a minute`() {
         val h = Harness()
         val name = h.seed("Capped", visibility = Slop.VISIBILITY_PUBLIC)
 
-        // Ten writes land (alternating so each is a real write).
-        for (i in 1..10) {
+        // A hundred writes land (alternating so each is a real write) — the
+        // designer's revised ceiling (2026-12-10: a human under Twitch-only
+        // login is never throttled; a script always is).
+        for (i in 1..100) {
             val emote = if (i % 2 == 0) "like" else "love"
             assertNull(h.engine.react(name, viewer, emote)["error"])
         }
-        // The eleventh is over the cap.
+        // The hundred-and-first is over the cap.
         assertEquals("slow down", h.engine.react(name, viewer, "laugh")["error"])
         // The cap is per user — someone else is unaffected.
         assertNull(h.engine.react(name, viewer2, "laugh")["error"])
@@ -208,13 +210,14 @@ class ReactionsTest {
         assertEquals(1L, h.reactionsOf(anon)["total"])
         assertNull(anon["mineEmote"])
 
-        // The share payload of an UNLISTED slop.
+        // The share payload of an UNLISTED slop — resolved by the record's ID
+        // (the permalink ruling, 2026-12-10: nothing is minted anymore).
         val unlisted = h.seed("Shareable", visibility = Slop.VISIBILITY_UNLISTED)
         h.engine.react(unlisted, viewer, "love")
-        val token = h.dao.findByName(unlisted)!!.shareToken!!
-        val share = h.engine.sharePayload(token, viewer)!!
+        val unlistedId = h.dao.findByName(unlisted)!!.id.toHexString()
+        val share = h.engine.sharePayload(unlistedId, viewer)!!
         assertEquals("love", share["mineEmote"])
-        assertNull(h.engine.sharePayload(token, null)!!["mineEmote"])
+        assertNull(h.engine.sharePayload(unlistedId, null)!!["mineEmote"])
 
         // The open tally read.
         val tally = h.engine.reactionsOf(unlisted, viewer)

@@ -60,13 +60,14 @@ window.SLOP = (() => {
     return es;
   }
 
-  // --- the reaction renderer (the slop-reactions design, GREENLIT 2026-12-10)
-  // One shared implementation for every surface: the card pill and the
-  // three-button row render from the same counts, and cast / switch / clear
-  // ride one handler. Elements declare themselves declaratively:
-  //   <span class="pill reactions-pill" data-reactions="<name>" data-role="pill"
+  // --- the reaction renderer (the slop-reactions design, revised & ruled 2026-12-10)
+  // ONE common control everywhere — the cards' corner, the preview pane's
+  // header, the share page: the main body one-taps LIKE always (the
+  // designer's ruling), the chevron expands to the three-emote choice view,
+  // and right-click anywhere on the control expands on desktop (never the
+  // only path). Elements declare themselves declaratively:
+  //   <span data-reactions="<name>" data-role="pill|button"
   //         data-like data-laugh data-love data-mine></span>
-  //   <div class="reactions-row" data-reactions="<name>" data-role="row" ...></div>
   // and a page calls SLOP.reactions.bind(root, { onAnonymous }) per render.
   const reactions = (() => {
     const EMOTES = [
@@ -83,7 +84,8 @@ window.SLOP = (() => {
       return { like, laugh, love, total: typeof c.total === 'number' ? c.total : like + laugh + love };
     };
 
-    // The leading emote — ties resolve Like → Laugh → Love (the design's rule).
+    // The leading emote — ties resolve Like → Laugh → Love (the design's
+    // rule). It is the DISPLAY only: one tap always casts Like (the ruling).
     const lead = (raw) => {
       const c = counts(raw);
       let best = 'like';
@@ -98,34 +100,65 @@ window.SLOP = (() => {
       mine: el.dataset.mine || null,
     });
 
+    // Only one menu open at a time, document-wide; Esc and an outside click
+    // close it (the design's states rule).
+    let openMenu = null;
+    const closeMenu = () => {
+      if (!openMenu) return;
+      const el = openMenu;
+      el.dataset.open = '0';
+      const chev = el.querySelector('.react-chev');
+      if (chev) chev.setAttribute('aria-expanded', 'false');
+      const menu = el.querySelector('.react-menu');
+      if (menu) menu.hidden = true;
+      openMenu = null;
+    };
+    document.addEventListener('click', (ev) => {
+      if (openMenu && !openMenu.contains(ev.target)) closeMenu();
+    });
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && openMenu) closeMenu();
+    });
+
+    const toggleMenu = (el, force) => {
+      const want = force !== undefined ? force : el.dataset.open !== '1';
+      if (openMenu && openMenu !== el) closeMenu();
+      el.dataset.open = want ? '1' : '0';
+      const chev = el.querySelector('.react-chev');
+      const menu = el.querySelector('.react-menu');
+      if (chev) { chev.setAttribute('aria-expanded', String(want)); chev.classList.toggle('open', want); }
+      if (menu) menu.hidden = !want;
+      openMenu = want ? el : null;
+    };
+
     const paint = (el) => {
-      const { c, mine } = stateOf(el);
-      if (el.dataset.role === 'pill') {
-        const e = c.total ? lead(c) : null;
-        el.innerHTML = e ? `${e.glyph} <b>${c.total}</b>` : `☆ <b>${c.total}</b>`;
-        el.classList.toggle('mine', !!mine);
-        el.setAttribute('role', 'button');
-        el.setAttribute('tabindex', '0');
-        el.setAttribute('aria-label', `${c.total} reaction${c.total === 1 ? '' : 's'}${mine ? ` — yours is ${mine}` : ''}`);
-        el.title = c.total
-          ? `reactions — click to ${mine === lead(c).key ? `clear your ${mine}` : `react ${lead(c).key}`}`
-          : 'react — click to be the first';
-      } else {
-        el.innerHTML = EMOTES.map((e) => {
-          const n = c[e.key];
-          const on = mine === e.key;
-          return `<button type="button" class="btn react-btn${on ? ' on' : ''}" data-emote="${e.key}"
-            aria-label="${e.label}, ${n} reaction${n === 1 ? '' : 's'}${on ? ', your reaction' : ''}"
-            title="${on ? 'click to clear your reaction' : `${e.label.toLowerCase()} this slop`}">${e.glyph} ${e.label} <b>${n}</b></button>`;
-        }).join('');
-        el.querySelectorAll('[data-emote]').forEach((b) => {
-          b.addEventListener('click', () => cast(el, b.dataset.emote));
-        });
-      }
+      const { name, c, mine } = stateOf(el);
+      const e = lead(c);
+      const open = el.dataset.open === '1';
+      const total = c.total;
+      const menu = EMOTES.map((em) => {
+        const n = c[em.key];
+        const on = mine === em.key;
+        return `<button type="button" class="btn react-btn${on ? ' on' : ''}" data-emote="${em.key}"
+          aria-label="${em.label}, ${n} reaction${n === 1 ? '' : 's'}${on ? ', your reaction' : ''}"
+          title="${on ? 'click to clear your reaction' : em.label.toLowerCase() + ' this slop'}">${em.glyph} ${em.label} <b>${n}</b></button>`;
+      }).join('');
+      el.innerHTML =
+        `<span class="react-body" role="button" tabindex="0"
+           aria-label="like — ${total} reaction${total === 1 ? '' : 's'}${mine ? `; yours is ${mine}` : ''}"
+           title="one tap likes (👍) — open the arrow for Laugh or Love, or right-click">${e ? e.glyph : '☆'} <b>${total}</b></span>` +
+        `<span class="react-chev${open ? ' open' : ''}" role="button" tabindex="0" aria-expanded="${open}"
+           aria-label="choose your reaction type" title="choose your reaction type">▾</span>` +
+        `<span class="react-menu" ${open ? '' : 'hidden'}>${menu}</span>`;
+      el.querySelector('.react-body').addEventListener('click', () => cast(el, 'like'));
+      el.querySelector('.react-chev').addEventListener('click', () => toggleMenu(el));
+      el.querySelectorAll('[data-emote]').forEach((b) => {
+        b.addEventListener('click', () => { cast(el, b.dataset.emote); closeMenu(); });
+      });
     };
 
     // Every [data-reactions] element for the same slop stays in sync — the
-    // card pill, the pane's row, the share page's row.
+    // card corner, the pane's header, the share page's corner.
     function applyToAll(origin, name, state) {
       const root = origin.closest('[data-reactions-root]') || document;
       root.querySelectorAll(`[data-reactions="${CSS.escape(name)}"]`).forEach((el) => {
@@ -141,15 +174,8 @@ window.SLOP = (() => {
     // optimistically and reverts on failure (the design's states rule).
     async function cast(el, emote) {
       const { name, c, mine } = stateOf(el);
-      if (el.dataset.role === 'pill') {
-        // The pill casts the leading emote (or Like when empty); the active
-        // leading emote toggles off.
-        const l = c.total ? lead(c).key : 'like';
-        emote = mine === l ? null : l;
-      } else {
-        emote = mine === emote ? null : emote;
-      }
-      if (!emote && !mine) return; // clicking clear with nothing cast is a no-op
+      emote = mine === emote ? null : emote;   // clicking the active emote clears
+      if (!emote && !mine) return;            // clearing with nothing cast is a no-op
       const before = { ...c, mine };
       const next = emote
         ? {
@@ -181,7 +207,7 @@ window.SLOP = (() => {
         applyToAll(el, name, { ...counts(res.reactions), mine: res.emote ?? null });
       } catch (e) {
         applyToAll(el, name, before);
-        if (e.status === 429) toast('Easy there — reactions are capped at 10 a minute.', true);
+        if (e.status === 429) toast('Easy there — reactions are capped at 100 a minute.', true);
         else if (e.status === 401) { if (typeof el.__onAnonymous === 'function') el.__onAnonymous(); else toast('Sign in to react.', true); }
         else toast('Could not save that reaction: ' + e.message, true);
       }
@@ -191,25 +217,73 @@ window.SLOP = (() => {
       EMOTES,
       counts,
       lead,
-      // The declarative markup helper: the pill for cards, the row for panes.
+      // The declarative markup helper: 'pill' for the cards' corner,
+      // 'button' for the pane/share header cluster.
       html: (name, role, raw, mine) => {
         const c = counts(raw);
-        const cls = role === 'pill' ? 'pill reactions-pill' : 'reactions-row';
-        return `<span class="${cls}" data-reactions="${name}" data-role="${role}" data-like="${c.like}" data-laugh="${c.laugh}" data-love="${c.love}" data-mine="${mine || ''}"></span>`;
+        const cls = role === 'button' ? 'reactions-btn' : 'pill reactions-pill';
+        return `<span class="reactions-ctl ${cls}" data-reactions="${name}" data-role="${role}" data-like="${c.like}" data-laugh="${c.laugh}" data-love="${c.love}" data-mine="${mine || ''}" data-open="0"></span>`;
       },
-      // Wire every reaction element under root (call once per render pass).
+      // Wire every reaction control under root (call once per render pass).
       bind: (root, opts = {}) => {
         root.querySelectorAll('[data-reactions]').forEach((el) => {
           el.__onAnonymous = opts.onAnonymous || null;
           paint(el);
-          if (el.dataset.role === 'pill') {
-            el.addEventListener('click', () => cast(el, 'pill'));
-            el.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); cast(el, 'pill'); } });
-          }
+          el.addEventListener('contextmenu', (ev) => { ev.preventDefault(); toggleMenu(el, true); });
         });
       },
     };
   })();
 
-  return { api, me, snapshot, events, toast, reactions };
+  // --- the bookmark toggle (the designer's ruling, 2026-12-10: the upper
+  // right of every card carries a bookmark icon; the pane gets the same).
+  // Elements: <button class="bm-ico" data-bookmark="<name>" data-on="1|0">.
+  // It rides the public-slops binding route — one bookmark per (channel, slop).
+  const bookmark = (() => {
+    const applyToAll = (origin, name, on) => {
+      const root = origin.closest('[data-reactions-root]') || document;
+      root.querySelectorAll(`[data-bookmark="${CSS.escape(name)}"]`).forEach((el) => {
+        el.dataset.on = on ? '1' : '0';
+        el.classList.toggle('on', !!on);
+        el.setAttribute('aria-pressed', String(!!on));
+        el.setAttribute('aria-label', on ? 'remove the bookmark' : 'save this slop to your list');
+        el.title = on ? 'bookmarked — click to remove' : 'save to your list — it cannot play until you assign triggers';
+      });
+    };
+
+    async function toggle(el) {
+      const name = el.dataset.bookmark;
+      const on = el.dataset.on === '1';
+      applyToAll(el, name, !on);
+      let who = null;
+      try { who = await me(); } catch (_) { /* anonymous */ }
+      if (!who) {
+        applyToAll(el, name, on);
+        if (typeof el.__onAnonymous === 'function') el.__onAnonymous();
+        else toast('Sign in to bookmark.', true);
+        return;
+      }
+      try {
+        await api(`/slop/api/slop/bindings/${encodeURIComponent(name)}`, { method: 'PUT', body: { bookmarked: !on } });
+        toast(!on ? 'Saved — assign triggers to make it play on your stream.' : 'Bookmark removed.');
+        if (typeof el.__onChange === 'function') el.__onChange(!on);
+      } catch (e) {
+        applyToAll(el, name, on);
+        if (e.status === 401) { if (typeof el.__onAnonymous === 'function') el.__onAnonymous(); else toast('Sign in to bookmark.', true); }
+        else toast('Could not save the bookmark: ' + e.message, true);
+      }
+    }
+
+    return {
+      html: (name, on) => `<button type="button" class="bm-ico${on ? ' on' : ''}" data-bookmark="${name}" data-on="${on ? '1' : '0'}" aria-pressed="${!!on}" title="save to your list — it cannot play until you assign triggers">🔖</button>`,
+      bind: (root, opts = {}) => {
+        root.querySelectorAll('[data-bookmark]').forEach((el) => {
+          el.__onAnonymous = opts.onAnonymous || null;
+          el.addEventListener('click', () => toggle(el));
+        });
+      },
+    };
+  })();
+
+  return { api, me, snapshot, events, toast, reactions, bookmark };
 })();

@@ -41,6 +41,19 @@ class StandardSlopDao @Inject constructor(
             .filter(Filters.eq("name", name))
             .firstOrNull()
 
+    override fun findById(id: String): Slop? {
+        // The permalink's resolve path — anything that is not a valid ObjectId
+        // (a name, a legacy token, garbage) simply does not match.
+        val oid = try {
+            org.bson.types.ObjectId(id)
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        return datastore.find(Slop::class.java)
+            .filter(Filters.eq("_id", oid))
+            .firstOrNull()
+    }
+
     override fun names(): Set<String> =
         datastore.find(Slop::class.java)
             .iterator()

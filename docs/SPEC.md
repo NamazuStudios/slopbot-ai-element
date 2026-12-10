@@ -303,7 +303,7 @@ A play credits only when an identified non-streamer chat user caused it through 
 
 ### Routes (under `/slop/api`)
 - OPEN: `GET /slop/public` (sort `popular7` default / `popular30` / `allTime` / `new` / `az`; `q`, `tags`, `moderationLevel`, `nsfw`, `scope=all|available|bookmarked`, `cursor`, `limit`), `GET /slop/public/{name}`, `GET /slop/share/{tokenOrName}`, `GET /slop/{tokenOrName}` (307 → `/share.html?s=`).
-- Session (owner or superuser): `POST /slop/{name}/visibility`, `POST /slop/{name}/share/rotate`, `GET /slop/{name}/share`; session (any user, own channel): `GET /slop/bindings`, `PUT|DELETE /slop/bindings/{name}`, `POST /slop/report/{name}`.
+- Session (owner or superuser): `POST /slop/{name}/visibility`, `GET /slop/{name}/share` (the permalink is the record's id — no rotate route exists); session (any user, own channel): `GET /slop/bindings`, `PUT|DELETE /slop/bindings/{name}`, `POST /slop/report/{name}`.
 - SUPERUSER: `POST /admin/slop/{name}/visibility` (any state), `/delete`, `/restore`, `GET /admin/slop/reports`.
 
 ### Pages
@@ -340,3 +340,27 @@ Design of record: the AI Slop Bot design notebook → *Slop Reactions (Likes) �
 - Reactions survive unpublish / hide / suspend / delete and re-arm on republish — deliberately unlike bookmarks (the design's retention ruling).
 - Reaction writes never touch `slop_audit` — the collection is the record (plays made the same call); the recount is the one audited reaction action.
 - The MCP surface has NO reaction verbs — agents never react (the same posture as visibility and share tokens).
+
+## Designer revisions — as-built (2026-12-10, the revision pass)
+
+The designer's live-review rulings from trying the feature on the test instance, landed as one stacked pass on the pass-1–4 line.
+
+### The share permalink
+
+- The share link is the record's **database id**: `/slop/<id>` and `/share.html?s=<id>` — permanent by construction, nothing minted, nothing rotated. The `shareToken` minter and the rotate route are **gone** (the route 404s); legacy 16-char token links keep resolving forever (`findByShareToken` stays first in the resolve path — a link that worked yesterday must never die), they just stop being produced. Visibility gates every form: PRIVATE 404s the id link, returning re-arms the SAME link; PUBLIC keeps the canonical `/slop/<name>` alongside. `SlopDao.findById(hex)` is the permalink's resolve path (invalid hex → null).
+- The pane's Sharing row keeps the readout + Copy; the header gains the standard share icon (⇱) that copies the permalink — built locally from the entry's id, so a viewer on someone else's public slop copies the same link with no owner-gated call.
+
+### The sort control — one vocabulary, both tabs
+
+- The gallery route gains `dir=asc|desc`; the fields: `popular7` (default, desc) / `popular30` / `views` (the qualified-play tally — "All time" retired, kept only as a legacy alias) / `liked` (the reaction total) / `created` (replaces oldest/newest; desc default = newest first) / `title` (replaces A–Z; asc default). The legacy slugs (`allTime`, `new`, `az`) keep working.
+- **Public cards and My Slops are IDENTICAL** (the designer's ruling): one card renderer, one model, one sort vocabulary with the direction arrow on the active chip. The mine tab sorts client-side off the snapshot (the registry entry now carries `qualifiedPlays30d` too); only the action affordances differ by relationship — own slops manage (play / ⚙ / 🗑), public slops use (preview / assign triggers, never a direct play or delete).
+
+### The common reaction control + the corner cluster
+
+- One control everywhere — the cards' **upper-right corner**, the pane's header, the share page: the main body **one-taps LIKE always** (the leading emote stays the display, never the action); the **chevron** opens the three-emote choice menu; **right-click** anywhere on the control opens it on desktop (never the only path). Esc or an outside click closes; one menu open at a time; both zones keyboard-operable.
+- The corner's second icon is the **bookmark toggle** (the viewer's list, the binding route): shown on public/unlisted slops that are not the viewer's own — cards, the pane header, and the share page's corner. The public card's old "☆ save" row button is gone; the icon is the affordance.
+- The pane's stats box keeps a plain reaction-count readout; the interactive control lives in the header (the deck mounts neither — the never-on-stream rule is structural: no `SLOP` there, no corner).
+
+### The write cap
+
+- **100 reaction writes/minute/user** (casts and clears alike) — the designer's revision from 10, on the Twitch-only-login reasoning. The 429 answer is unchanged.

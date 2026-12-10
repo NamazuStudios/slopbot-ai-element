@@ -44,6 +44,7 @@ data class RegistryEntry(
     /** The lifetime qualified-play count — the rating basis. */
     var qualifiedPlays: Long = 0,
     var qualifiedPlays7d: Long = 0,
+    var qualifiedPlays30d: Long = 0,
     var lastQualifiedAt: Long? = null,
     /** Channels with an active trigger assignment (owner-facing usage). */
     var assignmentCount: Int = 0,

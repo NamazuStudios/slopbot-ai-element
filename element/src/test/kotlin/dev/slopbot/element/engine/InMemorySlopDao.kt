@@ -24,6 +24,9 @@ class InMemorySlopDao : SlopDao {
 
     override fun findByName(name: String): Slop? = slops[name]
 
+    override fun findById(id: String): Slop? =
+        slops.values.firstOrNull { it.id.toHexString() == id }
+
     override fun names(): Set<String> = slops.keys.toSet()
 
     override fun put(slop: Slop, source: String, tags: List<String>, streamerLogin: String?): Slop {

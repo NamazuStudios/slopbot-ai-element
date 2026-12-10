@@ -56,6 +56,13 @@ interface SlopDao {
     /** One slop by its unique name. */
     fun findByName(name: String): Slop?
 
+    /**
+     * One slop by its record id (hex) — the share permalink's resolve path
+     * (the designer's ruling, 2026-12-10: the id IS the share link). Null for
+     * anything that is not a valid id.
+     */
+    fun findById(id: String): Slop?
+
     /** All known names — the naming collision check. */
     fun names(): Set<String>
 
