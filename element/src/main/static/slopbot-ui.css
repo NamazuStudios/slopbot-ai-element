@@ -93,15 +93,9 @@ body::before {
 /* ONE heart per user per slop: a single toggle button in the action row
    (height-matched to its siblings via .btn), in the pane header, and on the
    share page's corner. */
-/* The heart (the designer's rulings, 2026-12-10/11): translucent ALWAYS —
-   never a solid fill in either state. OFF: the quiet translucent base; ON
-   (liked): the translucent pink highlight with the pink border and glyph —
-   the background toggles with the class and nothing overrides it solid. */
-.heart-btn {
-  display: inline-flex; align-items: center; gap: .28rem; padding: .3rem .7rem; font-size: .85rem;
-  background: rgba(255, 255, 255, .05) !important;
-}
-.heart-btn:hover { background: rgba(255, 255, 255, .09) !important; }
+/* The heart (the 2026-12-11 ruling): its resting state IS the .btn ghost box
+   the other action buttons use \u2014 matching play/settings exactly. Only the
+   LIKED state differs: the translucent pink highlight, never solid. */
 .heart-btn.on {
   border-color: var(--pink); color: var(--pink-soft);
   background: rgba(255, 0, 153, .12) !important;
@@ -117,8 +111,30 @@ body::before {
   padding-top: .28rem; padding-bottom: .28rem; line-height: 1.1;
   font-size: .78rem; vertical-align: middle;
 }
+/* Anchors wearing .btn (the card share link) render as the button strip. */
+a.btn { text-decoration: none; display: inline-flex; align-items: center; gap: .28rem; }
+
+/* The ONE toggle shape (the 2026-12-11 ruling: every toggle is a slider):
+   the pill switch — used in the slops bar (Show NSFW) and everywhere a
+   checkbox used to be. The pane's injected styles carry the same base for
+   the modals; the deck keeps its own sheet untouched. */
+.toggle {
+  position: relative; width: 30px; height: 17px; border-radius: 999px;
+  border: 1px solid var(--line); background: rgba(255,255,255,.08);
+  cursor: pointer; padding: 0; transition: background .15s, border-color .15s;
+  flex: none;
+}
+.toggle::after {
+  content: ''; position: absolute; width: 13px; height: 13px; border-radius: 50%;
+  top: 1px; left: 1px; background: var(--muted); transition: left .15s, background .15s;
+}
+.toggle.on { border-color: var(--pink); background: rgba(255, 0, 153, .18); }
+.toggle.on::after { left: 15px; background: var(--pink); }
+
 /* The bookmark toggle — the corner's second icon (the viewer's list). */
-.bm-ico { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: .95rem; padding: .15rem .4rem; border-radius: 8px; line-height: 1; }
+.bm-ico { border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: .15rem .4rem; border-radius: 8px; line-height: 1; }
+.bm-ico svg { display: block; }
+.bm-ico.on svg { fill: currentColor; }
 .bm-ico:hover { color: #fff; background: rgba(255,255,255,.08); }
 .bm-ico.on { color: var(--pink); }
 .bm-ico:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }

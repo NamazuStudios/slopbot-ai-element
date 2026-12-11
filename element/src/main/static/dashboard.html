@@ -597,23 +597,27 @@ aside.collapsed .drawer-queues {
   <!-- SLOPS -->
   <section class="pane active" id="pane-slops">
     <div class="slops-bar">
-      <!-- The two tabs (the public-slops design): my library, and the public
-           gallery — public slops I can bookmark or assign triggers to. -->
-      <div class="sort-group" id="slop-tabs" title="My Slops: your library · Public: every public slop, ranked">
-        <span class="sort-opt active" data-tab="mine">My Slops</span>
-        <span class="sort-opt" data-tab="public">Public</span>
+      <!-- The consolidated view selector (the designer's ruling, 2026-12-11):
+           ONE list, four views — All (everything visible to you: your records
+           plus every public slop), My Slops (only yours), On My Stream (has
+           triggers), Bookmarked (saved). The "Public" tab is retired. -->
+      <div class="sort-group" id="slop-view" title="All: your records + every public slop · My Slops: only yours · On My Stream: has triggers · Bookmarked: saved">
+        <span class="sort-opt active" data-view="all">All</span>
+        <span class="sort-opt" data-view="mine">My Slops</span>
+        <span class="sort-opt" data-view="available">On My Stream</span>
+        <span class="sort-opt" data-view="bookmarked">Bookmarked</span>
       </div>
       <input class="set-input" id="slop-search" style="width:260px" placeholder="Search by name…" spellcheck="false" autocomplete="off">
       <div class="slops-bar-right">
-        <div class="sort-group" id="slop-scope" hidden title="public scope">
-          <span class="sort-opt active" data-scope="all">All</span>
-          <span class="sort-opt" data-scope="available">On my stream</span>
-          <span class="sort-opt" data-scope="bookmarked">Bookmarked</span>
-        </div>
         <label class="nsfw-vis" title="show NSFW slops without the glass">
-          <input type="checkbox" id="nsfw-show" class="spt-check"> Show NSFW
+          <button type="button" class="toggle" id="nsfw-show"></button> Show NSFW
         </label>
+        <!-- The sort row (the 2026-12-11 rulings): FIELD chips, a separate
+             ↑/↓ direction arrow, and ONE window button cycling
+             7 Days → 30 Days → All Time for the Plays ranking. -->
+        <div class="sort-group" id="slop-window"></div>
         <div class="sort-group" id="slop-sort"></div>
+        <button type="button" class="btn ghost sort-arrow" id="slop-dir" title="the sort direction — click to flip"></button>
       </div>
     </div>
     <div class="slops-grid" id="slops-grid"></div>
@@ -1005,80 +1009,110 @@ aside.collapsed .drawer-queues {
   // replaces oldest/newest; title replaces A–Z; counting sorts default
   // descending, created defaults newest-first, title defaults A→Z; clicking
   // the ACTIVE chip flips the arrow.
-  const SORTS = {
-    popular7: 'Popular', popular30: '30 days', views: 'Views', liked: 'Likes', created: 'Created', title: 'Title',
+  // The sort row (the designer's ruling, 2026-12-11): FIELD chips — Plays,
+  // Likes, Created, Title — plus a SEPARATE ↑/↓ direction arrow, plus ONE
+  // window button cycling 7 Days → 30 Days → All Time for the Plays ranking.
+  const FIELDS = { plays: 'Plays', liked: 'Likes', created: 'Created', title: 'Title' };
+  const FIELD_DEFAULTS = { plays: 'desc', liked: 'desc', created: 'desc', title: 'asc' };
+  const WINDOWS = ['7d', '30d', 'all'];
+  const WINDOW_LABELS = { '7d': '7 Days', '30d': '30 Days', all: 'All Time' };
+  const WINDOW_SORTS = { '7d': 'popular7', '30d': 'popular30', all: 'views' };
+  const galleryState = { view: 'all', sort: 'plays', window: '7d', dir: 'desc', items: [], total: 0 };
+  // Legacy sort values migrate onto the field+window vocabulary.
+  const MIGRATE = {
+    oldest: ['created', null], newest: ['created', null], new: ['created', null], az: ['title', null],
+    allTime: ['plays', 'all'], views: ['plays', 'all'], popular7: ['plays', '7d'], popular30: ['plays', '30d'],
   };
-  const SORT_DEFAULTS = {
-    popular7: 'desc', popular30: 'desc', views: 'desc', liked: 'desc', created: 'desc', title: 'asc',
-  };
-  const galleryState = { tab: 'mine', scope: 'all', sort: 'popular7', dir: 'desc', items: [], total: 0 };
-  // Legacy state values migrate to the field+arrow vocabulary.
-  const MIGRATE = { oldest: ['created', 'asc'], newest: ['created', 'desc'], az: ['title', 'asc'], allTime: ['views', 'desc'], new: ['created', 'desc'] };
 
-  function paintSortGroup() {
+  function sortParam() {
+    return galleryState.sort === 'plays' ? WINDOW_SORTS[galleryState.window] : galleryState.sort;
+  }
+
+  function paintSortRow() {
     const group = document.getElementById('slop-sort');
-    const active = galleryState.sort;
-    const dir = galleryState.dir;
-    group.innerHTML = Object.entries(SORTS).map(([k, label]) => {
-      const arrow = k === active ? ` <b class="sort-dir">${dir === 'asc' ? '↑' : '↓'}</b>` : '';
-      return `<span class="sort-opt${k === active ? ' active' : ''}" data-sort="${k}" title="${k === active ? 'click to flip the direction' : 'sort by ' + label.toLowerCase()}">${label}${arrow}</span>`;
-    }).join('');
+    group.innerHTML = Object.entries(FIELDS).map(([k, label]) =>
+      `<span class="sort-opt${k === galleryState.sort ? ' active' : ''}" data-sort="${k}" title="sort by ${label.toLowerCase()}">${label}</span>`).join('');
     group.querySelectorAll('.sort-opt').forEach((o) => o.addEventListener('click', () => {
-      const k = o.dataset.sort;
-      if (k === galleryState.sort) galleryState.dir = galleryState.dir === 'asc' ? 'desc' : 'asc';
-      else { galleryState.sort = k; galleryState.dir = SORT_DEFAULTS[k]; }
-      if (galleryState.tab !== 'mine') loadPublic();   // the mine tab sorts client-side
-      paintSortGroup();
-      renderSlops();
+      if (galleryState.sort !== o.dataset.sort) {
+        galleryState.sort = o.dataset.sort;
+        galleryState.dir = FIELD_DEFAULTS[galleryState.sort];
+        loadGallery();
+      }
+      paintSortRow();
     }));
+    paintWindowGroup();
+    paintDirArrow();
+  }
+
+  // The window cycle — ONE button, one click at a time: 7 Days → 30 Days →
+  // All Time. It drives the Plays ranking; on the other fields it shows its
+  // state dimmed and takes effect when Plays is active again.
+  function paintWindowGroup() {
+    const group = document.getElementById('slop-window');
+    const inert = galleryState.sort !== 'plays';
+    group.innerHTML = `<span class="sort-opt${inert ? '" style="opacity:.5' : ' active'}" data-window="${galleryState.window}" title="${inert ? 'the plays window — active when sorting by Plays' : 'the plays ranking window — click to cycle 7 days / 30 days / all time'}">${WINDOW_LABELS[galleryState.window]}</span>`;
+    group.querySelector('[data-window]').addEventListener('click', () => {
+      galleryState.window = WINDOWS[(WINDOWS.indexOf(galleryState.window) + 1) % WINDOWS.length];
+      if (galleryState.sort === 'plays') loadGallery();
+      paintWindowGroup();
+    });
+  }
+
+  // The direction arrow — its own control, never embedded in a chip.
+  function paintDirArrow() {
+    const btn = document.getElementById('slop-dir');
+    btn.textContent = galleryState.dir === 'asc' ? '↑' : '↓';
+    btn.title = `sorting ${galleryState.dir === 'asc' ? 'ascending' : 'descending'} — click to flip`;
+    btn.onclick = () => { galleryState.dir = galleryState.dir === 'asc' ? 'desc' : 'asc'; loadGallery(); paintDirArrow(); };
   }
   let gallerySeq = 0;
 
   // The public gallery: every PUBLIC slop, ranked by the chosen window and
   // filtered by scope — "on my stream" = slops I hold a trigger assignment on,
   // "bookmarked" = slops I saved. Anonymous visitors see the public scopes only.
-  async function loadPublic() {
+  // The ONE loader (the consolidated-views ruling, 2026-12-11): every view —
+  // All, My Slops, On My Stream, Bookmarked — is the same server route with
+  // a scope; the server owns the feed (own records merged in, sorted, paged).
+  async function loadGallery() {
     const seq = ++gallerySeq;
-    const params = new URLSearchParams({ sort: galleryState.sort, dir: galleryState.dir, scope: galleryState.scope, nsfw: document.getElementById('nsfw-show').checked ? 'true' : 'false' });
+    const params = new URLSearchParams({
+      sort: sortParam(), dir: galleryState.dir, scope: galleryState.view,
+      nsfw: document.getElementById('nsfw-show').classList.contains('on') ? 'true' : 'false',
+    });
     const q = (search.value || '').trim();
     if (q) params.set('q', q);
     try {
       const res = await SLOP.api(`/slop/api/slop/public?${params}`);
       if (seq !== gallerySeq) return;
-      // The gallery items map into the SAME card model the registry entries
-      // use (the designer's ruling, 2026-12-10: identical cards) — the fields
-      // only the owner sees (cooldown, delete, direct play) stay null.
-      galleryState.items = (res.items || []).map((c) => ({
+      // The gallery items map into the ONE card model (the identical-cards
+      // ruling) — `own` picks the action row; the moderation state drives
+      // the own card's status pill; `deleted` rides only the superuser view.
+      galleryState.items = (res.items || []).map((c) => {
+        const m = c.moderation || 'APPROVED';
+        return {
         name: c.name,
         title: c.title || c.name,
         by: c.author || 'anonymous',
         owner: c.owner?.displayName || c.owner?.login || 'someone',
-        state: 'Ready',
-        stateKind: 'ready',
-        plays: 0,
+        state: m === 'PENDING' ? 'Pending Approval' : (m === 'REJECTED' ? 'Rejected' : 'Ready'),
+        stateKind: m === 'PENDING' ? 'pending' : (m === 'REJECTED' ? 'rejected' : 'ready'),
+        rejected: m === 'REJECTED',
         created: c.publishedAt ?? 0,
         added: Math.round((c.publishedAt ?? 0) / 1000) || 0,
-        enabled: true,
         nsfw: Boolean(c.nsfw),
         short: c.name,
-        suspended: false,
-        cooldownSeconds: null,
-        buildSeconds: c.buildSeconds ?? null,
+        deleted: Boolean(c.deleted),
         qualifiedPlays: c.rating ?? 0,
-        qualifiedPlays7d: c.momentum7d ?? 0,
-        qualifiedPlays30d: c.momentum30d ?? 0,
-        assignmentCount: null,
-        visibility: c.visibility || 'PUBLIC',
         hearts: (c.hearts?.count ?? c.hearts ?? 0),
         mine: Boolean(c.mine),
-        own: false,
-        bookmarkable: true,          // public/unlisted and not the viewer's
+        own: Boolean(c.own),
         bookmarked: Boolean(c.bookmarked),
         bound: Boolean(c.bound),
         tags: c.tags || [],
         shareUrl: c.shareUrl || `/share.html?s=${encodeURIComponent(c.name)}`,
         suggestedTriggers: c.suggestedTriggers || [],
-      }));
+        };
+      });
       galleryState.total = res.total ?? 0;
     } catch (e) {
       if (seq !== gallerySeq) return;
@@ -1095,103 +1129,80 @@ aside.collapsed .drawer-queues {
   // (preview / assign triggers — never a direct play or a delete).
   function renderSlops() {
     const revealed = window.__nsfwRevealed;
-    const showNsfw = document.getElementById('nsfw-show').checked;
-    const mine = galleryState.tab === 'mine';
-    let items;
-    if (mine) {
-      const q = (search.value || '').trim().toLowerCase();
-      items = currentSlops().filter((s) => !q || s.title.toLowerCase().includes(q));
-      // Pending first (the 2026-12-09 ruling): quick access to review, above
-      // the chosen sort — the pin is the PRIMARY key, the field breaks ties.
-      const dirMul = galleryState.dir === 'asc' ? 1 : -1;
-      const field = {
-        popular7: (a, b) => (b.qualifiedPlays7d - a.qualifiedPlays7d) * (galleryState.dir === 'asc' ? -1 : 1),
-        popular30: (a, b) => (b.qualifiedPlays30d - a.qualifiedPlays30d) * (galleryState.dir === 'asc' ? -1 : 1),
-        views: (a, b) => (b.qualifiedPlays - a.qualifiedPlays) * (galleryState.dir === 'asc' ? -1 : 1),
-        liked: (a, b) => (b.hearts - a.hearts) * (galleryState.dir === 'asc' ? -1 : 1),
-        created: (a, b) => (a.created - b.created) * dirMul,
-        title: (a, b) => a.title.localeCompare(b.title) * dirMul,
-      }[galleryState.sort] || (() => 0);
-      items = [...items].sort((a, b) => {
-        const ap = a.stateKind === 'pending' ? 0 : 1;
-        const bp = b.stateKind === 'pending' ? 0 : 1;
-        return ap !== bp ? ap - bp : field(a, b) || a.title.localeCompare(b.title);
-      });
-    } else {
-      items = galleryState.items;   // the server already sorted (sort + dir)
-    }
+    const showNsfw = document.getElementById('nsfw-show').classList.contains('on');
+    // The server owns the feed (the consolidated-views ruling): every view
+    // arrives scoped and sorted; the renderer is ONE path over ONE model.
+    const items = galleryState.items;
     grid.innerHTML = '';
     if (!items.length) {
       const note = document.createElement('div');
       note.className = 'card';
       note.style.gridColumn = '1 / -1';
       note.style.color = 'var(--muted)';
-      note.textContent = mine
-        ? (SNAPSHOT ? `No slops match "${(search.value || '').trim()}".` : 'Loading your registry…')
-        : (galleryState.scope === 'all' ? 'No public slops match.' : 'Nothing here yet — bookmark a public slop or assign it triggers.');
+      note.textContent = SNAPSHOT
+        ? (galleryState.view === 'all' ? 'No slops match.' : 'Nothing here yet — bookmark a slop or assign it triggers.')
+        : 'Loading…';
       grid.appendChild(note);
       return;
     }
     for (const c of items) {
       const el = document.createElement('div');
-      const disabled = c.enabled === false;
       const blurred = c.nsfw && !showNsfw && !revealed.has(c.name);
       const glassed = Boolean(c.rejected) && !revealed.has(c.name);
       // the status pill opens the preview pane for pending/rejected slops
       // (the 2026-12-07 ruling: the pill is the moderation affordance)
       const pillClickable = Boolean(c.own) && (c.stateKind === 'pending' || c.rejected);
-      el.className = 'card slop-card' + (disabled ? ' is-disabled' : '') + (blurred ? ' nsfw' : '') + (glassed ? ' is-rejected' : '');
+      el.className = 'card slop-card' + (blurred ? ' nsfw' : '') + (glassed ? ' is-rejected' : '');
       el.dataset.publicCard = c.own ? '' : c.name;
-      // The cards' last look (the designer's ruling, 2026-12-10: the corner
-      // cluster was the wrong space) — the like control sits INLINE in the
-      // actions row, before play / settings / trash (or preview / assign).
+      // The corner (the 2026-12-11 ruling): the bookmark icon rides the
+      // upper right of EVERY card, every view — a simple SVG glyph, one per
+      // (channel, slop), the same binder the pane and share page use.
+      const corner = `<span class="card-corner">${SLOP.bookmark.html(c.name, c.bookmarked)}</span>`;
+      // The like control sits INLINE in the actions row (the 2026-12-10
+      // ruling), its resting state the same .btn ghost box as the rest.
       const like = SLOP.heart.html(c.name, 'row', c.hearts, c.mine);
-      const vis = c.visibility === 'PUBLIC' ? '<span class="pill ready" title="listed in the public gallery">public</span>' : c.visibility === 'UNLISTED' ? '<span class="pill pending" title="reachable only through its share link">unlisted</span>' : '';
-      const usage = c.assignmentCount ? ` · used on ${c.assignmentCount} channel${c.assignmentCount === 1 ? '' : 's'}` : '';
       const fromLine = c.own ? '' : ` · from ${escapeHtml(c.owner)}`;
-      const byline = `by ${escapeHtml(c.by)}${fromLine}<br>★ ${c.qualifiedPlays ?? 0} plays${c.qualifiedPlays7d ? ` · ${c.qualifiedPlays7d} this week` : ''}${usage}${c.buildSeconds ? ` · built in ${c.buildSeconds}s` : ''}${c.cooldownSeconds != null ? ` · cd ${c.cooldownSeconds}s` : ''}`;
-      const pills = `<span class="pill ${disabled ? 'disabled' : c.stateKind}${pillClickable ? ' clickable' : ''}"${pillClickable ? ` data-pill="${escapeHtml(c.name)}" title="open the preview pane"` : ''}>${disabled ? 'disabled' : c.state}</span>${vis}${c.nsfw ? '<span class="pill rejected">nsfw</span>' : ''}${c.bound ? '<span class="pill ready" title="you hold a trigger assignment — it plays on your stream through its triggers">on my stream</span>' : ''}${c.bookmarked ? '<span class="pill">bookmarked</span>' : ''}`;
+      // The byline carries ONE metric (the 2026-12-11 ruling): the play
+      // count. Cooldown, build time, usage — the pane's business.
+      const byline = `by ${escapeHtml(c.by)}${fromLine}<br>★ ${c.qualifiedPlays ?? 0} plays`;
+      // No "public/unlisted" pill (the 2026-12-11 ruling: public is not a
+      // card designator); the deleted pill rides only the superuser view.
+      const pills = `<span class="pill ${c.stateKind}${pillClickable ? ' clickable' : ''}"${pillClickable ? ` data-pill="${escapeHtml(c.name)}" title="open the preview pane"` : ''}>${c.state}</span>${c.nsfw ? '<span class="pill rejected">nsfw</span>' : ''}${c.bound ? '<span class="pill ready" title="you hold a trigger assignment — it plays on your stream through its triggers">on my stream</span>' : ''}${c.deleted ? '<span class="pill rejected" title="deleted — recoverable by a superuser">deleted</span>' : ''}`;
       // Trash is DISABLED on slops the viewer does not own (the designer's
       // ruling) — present but inert, with the reason on the title.
       const delBtn = `<button class="btn ghost" style="padding:.3rem .6rem" data-del="${escapeHtml(c.name)}" title="${c.own ? 'delete' : 'not yours — only the owner deletes this slop'}"${c.own ? '' : ' disabled'}>🗑</button>`;
+      // The share link (the 2026-12-11 ruling): a real ANCHOR on every card —
+      // click opens the share page; middle/ctrl-click opens it in a tab.
+      const share = `<a class="btn ghost" style="padding:.3rem .6rem" href="${c.shareUrl}" target="_blank" rel="noopener" title="the permanent share link — opens the share page">🔗</a>`;
       const actions = c.own
         ? `<span style="display:flex; gap:.4rem; align-items:center;">
             ${like}
             ${c.stateKind === 'ready' ? `<button class="btn ghost" style="padding:.3rem .6rem" data-play="${escapeHtml(c.short)}" title="play now">▶</button>` : ''}
             <button class="btn ghost" style="padding:.3rem .6rem" data-gear="${escapeHtml(c.name)}" title="Preview + triggers">⚙</button>
+            ${share}
             ${delBtn}
           </span>`
         : `<span style="display:flex; gap:.4rem; align-items:center;">
             ${like}
             <button class="btn ghost" style="padding:.3rem .7rem" data-public-preview="${escapeHtml(c.name)}" title="open the share page with a playable preview">▶ preview</button>
-            <button class="btn ghost" style="padding:.3rem .7rem" data-public-bookmark="${escapeHtml(c.name)}" title="${c.bookmarked ? 'remove the bookmark' : 'save it to your list — it cannot play until you assign triggers'}">${c.bookmarked ? '★ saved' : '☆ save'}</button>
+            ${share}
             <button class="btn" style="padding:.3rem .7rem" data-public-assign="${escapeHtml(c.name)}" title="assign triggers — the only way it plays on your stream">${c.bound ? '⚡ edit triggers' : '⚡ assign triggers'}</button>
           </span>`;
-      el.innerHTML = `<div class="slop-inner"><h4>${escapeHtml(c.title)}</h4><div class="by" title="rating = qualified plays; the week count is the gallery's default sort">${byline}</div>
+      el.innerHTML = `<div class="slop-inner">${corner}<h4>${escapeHtml(c.title)}</h4><div class="by" title="rating = qualified plays">${byline}</div>
         <div class="row" style="margin-top:.3rem">${pills}</div>
         <div class="row" style="margin-top:.5rem">${actions}</div></div>
         ${glassed ? `<div class="glass" data-title="${escapeHtml(c.name)}"><span class="tag">✕ Rejected</span>${c.own ? `<span class="ask"><b data-glass-del="${escapeHtml(c.name)}" class="del" title="delete this slop">🗑 delete</b></span>` : ''}<em>click to reveal · re-approvable</em></div>` : ''}
         ${blurred ? `<div class="glass" data-title="${escapeHtml(c.name)}"><span class="tag">🔒 NSFW</span><em>click to reveal</em></div>` : ''}`;
       grid.appendChild(el);
     }
-    // The inline heart toggles — one binder for the grid, whatever the tab.
+    // The inline heart toggles — one binder for the grid, whatever the view.
     SLOP.heart.bind(grid);
+    // The corner bookmark toggles — the same binder, the same binding route.
+    SLOP.bookmark.bind(grid);
     for (const b of grid.querySelectorAll('[data-public-preview]')) {
       b.addEventListener('click', () => {
         const card = galleryState.items.find((x) => x.name === b.dataset.publicPreview);
         window.open((card && card.shareUrl) || `/share.html?s=${encodeURIComponent(b.dataset.publicPreview)}`, '_blank');
-      });
-    }
-    // The bookmark toggle rides the row's save button again (the corner is gone).
-    for (const b of grid.querySelectorAll('[data-public-bookmark]')) {
-      b.addEventListener('click', async () => {
-        const name = b.dataset.publicBookmark;
-        const card = galleryState.items.find((c) => c.name === name);
-        try {
-          await SLOP.api(`/slop/api/slop/bindings/${encodeURIComponent(name)}`, { method: 'PUT', body: { bookmarked: !card?.bookmarked } });
-          SLOP.toast(card?.bookmarked ? 'Bookmark removed.' : 'Saved — assign triggers to make it play on your stream.');
-          await loadPublic();
-        } catch (e) { SLOP.toast('Could not save: ' + e.message, true); }
       });
     }
     for (const b of grid.querySelectorAll('[data-public-assign]')) {
@@ -1225,7 +1236,7 @@ aside.collapsed .drawer-queues {
       </div>
       <div class="set-row" style="margin-top:.5rem">
         <div class="lab"><b>Enabled</b><span>off keeps the triggers but the slop cannot fire</span></div>
-        <input type="checkbox" class="spt-check" data-enabled ${existing.enabled !== false ? 'checked' : ''}>
+        <button type="button" class="toggle${existing.enabled !== false ? ' on' : ''}" data-enabled title="Enabled is per-channel — off keeps the triggers but this slop cannot fire on your stream"></button>
       </div>
       <div class="spt-btnrow">
         <button class="btn ghost danger" data-remove title="remove the assignment — the slop stops playing on your stream">Remove</button>
@@ -1262,21 +1273,20 @@ aside.collapsed .drawer-queues {
     backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
     backdrop.querySelector('[data-remove]').addEventListener('click', async (e) => {
       if (e.target.dataset.armed !== '1') { e.target.dataset.armed = '1'; e.target.textContent = 'sure?'; setTimeout(() => { e.target.dataset.armed = ''; e.target.textContent = 'Remove'; }, 2000); return; }
-      try { await SLOP.api(`/slop/api/slop/bindings/${encodeURIComponent(name)}`, { method: 'DELETE' }); SLOP.toast('Assignment removed — the slop no longer plays on your stream.'); close(); await loadPublic(); }
+      try { await SLOP.api(`/slop/api/slop/bindings/${encodeURIComponent(name)}`, { method: 'DELETE' }); close(); await loadGallery(); }
       catch (err) { SLOP.toast('Remove failed: ' + err.message, true); }
     });
     backdrop.querySelector('[data-save]').addEventListener('click', async () => {
       const body = {
         triggers: rows.map((t) => ({ type: t.type, mode: t.mode, patterns: t.patterns || [], dispatch: t.dispatch || 'queue' })),
         cooldownSeconds: Number(backdrop.querySelector('[data-cd]').value) || 0,
-        enabled: backdrop.querySelector('[data-enabled]').checked,
+        enabled: backdrop.querySelector('[data-enabled]').classList.contains('on'),
         bookmarked: true,
       };
       try {
         await SLOP.api(`/slop/api/slop/bindings/${encodeURIComponent(name)}`, { method: 'PUT', body });
-        SLOP.toast('Triggers saved — it plays on your stream when they match.');
         close();
-        await loadPublic();
+        await loadGallery();
       } catch (err) { SLOP.toast('Save failed: ' + err.message, true); }
     });
   }
@@ -1351,50 +1361,44 @@ aside.collapsed .drawer-queues {
       : 'no build pod is signaling — dispatching one takes ~60-90s on the first prompt';
   }
 
-  function setTab(tab) {
-    galleryState.tab = tab;
-    document.getElementById('slop-scope').hidden = tab !== 'public';
-    document.querySelectorAll('#slop-tabs .sort-opt').forEach((x) => x.classList.toggle('active', x.dataset.tab === tab));
-    if (tab === 'public' && galleryState.sort === 'newest') galleryState.sort = 'popular7';
-    paintSortGroup();
-    if (tab === 'public') loadPublic(); else renderSlops();
+  // The view selector (the consolidated-views ruling, 2026-12-11): one
+  // click sets the scope and reloads — All / My Slops / On My Stream /
+  // Bookmarked, all served by the one route.
+  function setView(view) {
+    galleryState.view = view;
+    document.querySelectorAll('#slop-view .sort-opt').forEach((x) => x.classList.toggle('active', x.dataset.view === view));
+    loadGallery();
   }
-  document.querySelectorAll('#slop-tabs .sort-opt').forEach((o) => o.addEventListener('click', () => setTab(o.dataset.tab)));
-  document.querySelectorAll('#slop-scope .sort-opt').forEach((o) => o.addEventListener('click', () => {
-    document.querySelectorAll('#slop-scope .sort-opt').forEach((x) => x.classList.remove('active'));
-    o.classList.add('active');
-    galleryState.scope = o.dataset.scope;
-    loadPublic();
-  }));
+  document.querySelectorAll('#slop-view .sort-opt').forEach((o) => o.addEventListener('click', () => setView(o.dataset.view)));
   let searchTimer = null;
-  search.addEventListener('input', () => {
-    if (galleryState.tab === 'public') { clearTimeout(searchTimer); searchTimer = setTimeout(loadPublic, 250); } else renderSlops();
-  });
-  document.getElementById('nsfw-show').addEventListener('change', () => {
+  search.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadGallery, 250); });
+  document.getElementById('nsfw-show').addEventListener('click', function () {
+    this.classList.toggle('on');
     window.__nsfwRevealed.clear();
-    if (galleryState.tab === 'public') loadPublic(); else renderSlops();
+    loadGallery();
   });
-  paintSortGroup();
-  // The share page's "assign triggers" lands here: open the Public tab on the
-  // slop and pop its binding editor (the one action the share link offers).
+  paintSortRow();
+  // The share page's "assign triggers" lands here: pop the binding editor
+  // (the one action the share link offers). The legacy ?tab=public deep link
+  // just means "the slops page" now; ?view= picks a consolidated view.
   (async () => {
     const params = new URLSearchParams(location.search);
-    if (params.get('tab') === 'public') setTab('public');
+    if (params.get('view')) setView(params.get('view'));
     const assign = params.get('assign');
     if (assign) {
-      if (galleryState.tab !== 'public') setTab('public');
       await new Promise((r) => setTimeout(r, 400));
       openBindingEditor(assign);
       history.replaceState(null, '', location.pathname);
     }
   })();
+  loadGallery();   // every view is the server's feed now — load it
 
   // the live event stream keeps the registry + queues fresh without polling
   function liveEvents() {
     if (ES) ES.close();
     ES = SLOP.events((type, data) => {
       if (!SNAPSHOT) return;
-      if (type === 'registry' && data.registered) { SNAPSHOT.registered = data.registered; renderSlops(); }
+      if (type === 'registry' && data.registered) { SNAPSHOT.registered = data.registered; loadGallery(); }
       if (type === 'plays' && data.current !== undefined) {
         SNAPSHOT.plays = { ...SNAPSHOT.plays, current: data.current, upcoming: data.upcoming ?? SNAPSHOT.plays.upcoming, paused: data.paused };
       }
@@ -1614,7 +1618,7 @@ aside.collapsed .drawer-queues {
     if (cpOn) patch.redeemTitle = document.getElementById('cp-reward').value.trim();
     try {
       const res = await SLOP.api('/slop/api/slop/config', { body: patch });
-      if (res.ok) SLOP.toast('Settings saved.');
+      if (res.ok) { /* saved — the UI state is the confirmation */ }
       else SLOP.toast('Save rejected: ' + (res.error || 'unknown'), true);
     } catch (e) {
       SLOP.toast('Save failed: ' + e.message, true);
@@ -1671,7 +1675,7 @@ aside.collapsed .drawer-queues {
       if (cancelAll.dataset.asking === '1') {
         window.slopSureReset(cancelAll);
         SLOP.api('/slop/api/slop/plays/cancel-all', { method: 'POST' })
-          .then(async () => { SLOP.toast('All playback stopped.'); await loadSnapshot(); })
+          .then(async () => { await loadSnapshot(); })
           .catch((err) => SLOP.toast('Stop failed: ' + err.message, true));
         return;
       }
@@ -1685,7 +1689,7 @@ aside.collapsed .drawer-queues {
       if (stopOne.dataset.asking === '1') {
         window.slopSureReset(stopOne);
         SLOP.api('/slop/api/slop/plays/stop', { method: 'POST' })
-          .then(async () => { SLOP.toast('Stopped.'); await loadSnapshot(); })
+          .then(async () => { await loadSnapshot(); })
           .catch((err) => SLOP.toast('Stop failed: ' + err.message, true));
         return;
       }
@@ -1747,7 +1751,7 @@ aside.collapsed .drawer-queues {
         if (glassDel.dataset.asking === '1') {
           window.slopSureReset(glassDel);
           SLOP.api(`/slop/api/slop/delete/${encodeURIComponent(glassDel.dataset.glassDel)}`, { method: 'POST' })
-            .then(() => SLOP.toast('Slop Deleted'))
+            .then(() => {})
             .catch((err) => SLOP.toast('Delete failed: ' + err.message, true));
           return;
         }
@@ -1773,7 +1777,7 @@ aside.collapsed .drawer-queues {
     const play = e.target.closest('[data-play]');
     if (play) {
       SLOP.api(`/slop/api/slop/play/${encodeURIComponent(play.dataset.play)}`, { body: { via: 'dashboard' } })
-        .then(() => SLOP.toast('Playing ' + play.dataset.play))
+        .then(() => {})
         .catch((e) => SLOP.toast('Play failed: ' + e.message, true));
       return;
     }
@@ -1786,7 +1790,7 @@ aside.collapsed .drawer-queues {
         window.slopSureReset(del);
         if (SNAPSHOT) {
           SLOP.api(`/slop/api/slop/delete/${encodeURIComponent(del.dataset.del)}`, { method: 'POST' })
-            .then(() => SLOP.toast('Slop Deleted'))
+            .then(() => {})
             .catch((e) => SLOP.toast('Delete failed: ' + e.message, true));
         } else {
           const i = PLACEHOLDER_SLOPS.findIndex((s) => s.name === del.dataset.del);
@@ -1862,7 +1866,6 @@ aside.collapsed .drawer-queues {
     try {
       const res = await SLOP.api('/slop/api/slop/generate', { body });
       if (res.ok) {
-        SLOP.toast('Build queued — watch the build queue.');
         document.getElementById('build-prompt').value = '';
       } else {
         SLOP.toast('The build was rejected: ' + (res.error || 'out of Slop Tokens?'), true);
@@ -1902,7 +1905,7 @@ aside.collapsed .drawer-queues {
     const stop = e.target.closest('[data-stop]');
     if (stop) {
       stop.disabled = true;
-      try { await SLOP.api(`/slop/api/slop/queue/${encodeURIComponent(stop.dataset.stop)}/cancel`, { method: 'POST' }); SLOP.toast('stopped — the tokens credited back'); } catch (err) { SLOP.toast('stop failed: ' + err.message, true); }
+      try { await SLOP.api(`/slop/api/slop/queue/${encodeURIComponent(stop.dataset.stop)}/cancel`, { method: 'POST' }); } catch (err) { SLOP.toast('stop failed: ' + err.message, true); }
       await loadSnapshot();
       return;
     }
@@ -1913,21 +1916,21 @@ aside.collapsed .drawer-queues {
       const current = item?.input ?? '';
       const edited = window.prompt('Regenerate with this prompt (edit freely):', current);
       if (edited === null) { regen.disabled = false; return; } // cancelled
-      try { await SLOP.api(`/slop/api/slop/queue/${encodeURIComponent(regen.dataset.regen)}/regenerate`, { method: 'POST', body: { prompt: edited } }); SLOP.toast('regenerating…'); } catch (err) { SLOP.toast('regenerate failed: ' + err.message, true); }
+      try { await SLOP.api(`/slop/api/slop/queue/${encodeURIComponent(regen.dataset.regen)}/regenerate`, { method: 'POST', body: { prompt: edited } }); } catch (err) { SLOP.toast('regenerate failed: ' + err.message, true); }
       await loadSnapshot();
       return;
     }
     const accept = e.target.closest('[data-accept]');
     if (accept) {
       accept.disabled = true;
-      try { await SLOP.api(`/slop/api/slop/queue/${encodeURIComponent(accept.dataset.accept)}/accept`, { method: 'POST' }); SLOP.toast('accepted — the slop is live'); } catch (err) { SLOP.toast('accept failed: ' + err.message, true); }
+      try { await SLOP.api(`/slop/api/slop/queue/${encodeURIComponent(accept.dataset.accept)}/accept`, { method: 'POST' }); } catch (err) { SLOP.toast('accept failed: ' + err.message, true); }
       await loadSnapshot();
       return;
     }
     const decline = e.target.closest('[data-decline]');
     if (decline) {
       decline.disabled = true;
-      try { await SLOP.api(`/slop/api/slop/queue/${encodeURIComponent(decline.dataset.decline)}/decline`, { method: 'POST' }); SLOP.toast('rejected — the slop is deleted'); } catch (err) { SLOP.toast('reject failed: ' + err.message, true); }
+      try { await SLOP.api(`/slop/api/slop/queue/${encodeURIComponent(decline.dataset.decline)}/decline`, { method: 'POST' }); } catch (err) { SLOP.toast('reject failed: ' + err.message, true); }
       await loadSnapshot();
       return;
     }
@@ -2087,8 +2090,7 @@ aside.collapsed .drawer-queues {
       // snapped the rect back to its old position while the save was
       // still in flight (the async race behind "it doesn't save").
       if (SNAPSHOT?.config) SNAPSHOT.config.streamerCam = { x: cam.x, y: cam.y, w: cam.w, h: cam.h };
-      SLOP.toast('Camera frame saved.');
-    } catch (e) { SLOP.toast('Camera frame save failed: ' + e.message, true); }
+      } catch (e) { SLOP.toast('Camera frame save failed: ' + e.message, true); }
   };
   stage.addEventListener('pointerup', () => { if (drag) { drag = null; saveCam(); } else drag = null; });
   document.getElementById('cam-reset').addEventListener('click', () => {
@@ -2299,7 +2301,6 @@ aside.collapsed .drawer-queues {
             const deckCopyChip = document.getElementById('deck-copy');
             if (deckCopyChip) deckCopyChip.dataset.copy = newDeckUrl;
             try { await navigator.clipboard.writeText(newUrl); } catch (_) {}
-            SLOP.toast('Overlay key regenerated — the new URL is on your clipboard.');
           } catch (e) {
             SLOP.toast('Regenerate failed: ' + e.message, true);
           }

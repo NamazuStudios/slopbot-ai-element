@@ -1543,7 +1543,9 @@ class SlopEngine @Inject constructor(
         "controls" to doc.metadata.controls,
         "buildSeconds" to doc.buildMetrics?.totalSeconds,
         "previewUrl" to "/slop/api/slop/bundle/${doc.name}",
-        "shareUrl" to "/share.html?s=${doc.name}",
+        // The card's share link (2026-12-11): PUBLIC carries the canonical
+        // name link; everything else the record's ID — the permanent form.
+        "shareUrl" to if (doc.visibility == Slop.VISIBILITY_PUBLIC) "/share.html?s=${doc.name}" else "/share.html?s=${doc.id.toHexString()}",
         // The reaction tally (the slop-reactions design): the shared total is
         // derived — one cache read per card, no per-card fan-out.
         "hearts" to heartCounts(doc),
@@ -1554,6 +1556,12 @@ class SlopEngine @Inject constructor(
         // TRUE only ever appears inside a deleted view, where the merge
         // filters guarantee the viewer is the owner or a superuser.
         "deleted" to (doc.hidden),
+        // The consolidated views (2026-12-11): `own` picks the card's action
+        // row; the moderation state drives the own card's status pill
+        // (Pending Approval / Rejected / Ready) — never sensitive, and a
+        // public doc is APPROVED by construction anyway.
+        "own" to isOwnRecord(doc, channel),
+        "moderation" to doc.moderation,
         "bound" to (binding?.enabled == true && binding.triggers.isNotEmpty()),
         "bookmarked" to (binding?.bookmarked == true),
         // Per-requester: the viewer's own emote (lowercase wire form; null when anonymous).
@@ -1570,6 +1578,10 @@ class SlopEngine @Inject constructor(
     private fun heartCounts(doc: Slop): Map<String, Any?> = mapOf(
         "count" to doc.reactionCount,
     )
+
+    /** The viewer-owns test the consolidated views ride (a login match). */
+    private fun isOwnRecord(doc: Slop, channel: String?): Boolean =
+        channel != null && doc.streamer?.login?.equals(channel, ignoreCase = true) == true
 
     /**
      * The open public gallery — every PUBLIC slop, filtered and ranked. The
@@ -1618,6 +1630,14 @@ class SlopEngine @Inject constructor(
             }
             docs = (docs + unlisted)
         }
+        // The viewer's OWN records join the feed (the consolidated-views
+        // ruling, 2026-12-11): pending/rejected included — the four-view
+        // selector's All and My Slops show the viewer's library, glassed by
+        // state client-side, exactly as the deck's registry does.
+        if (channel != null) {
+            docs = (docs + slopDao.findByStreamer(channel).asSequence().filter { !it.hidden })
+                .distinctBy { it.id }
+        }
         val query = q?.trim()?.lowercase().orEmpty()
         if (query.isNotEmpty()) {
             docs = docs.filter { d ->
@@ -1632,10 +1652,18 @@ class SlopEngine @Inject constructor(
         if (!moderationLevel.isNullOrBlank()) {
             docs = docs.filter { it.metadata.moderationLevel.equals(moderationLevel.trim(), ignoreCase = true) }
         }
-        if (!nsfw) docs = docs.filter { !it.nsfw }
-        // `available` = this channel has a firing trigger assignment;
-        // `bookmarked` = this channel saved it. Anonymous → empty.
+        // NSFW stays behind the glass toggle — one exemption (the
+        // consolidated-views ruling, 2026-12-11): the viewer's OWN records
+        // always show (glassed), whatever the toggle says.
+        if (!nsfw) docs = docs.filter { !it.nsfw || isOwnRecord(it, channel) }
+        // `mine` = the viewer's own records only; `available` = this channel
+        // has a firing trigger assignment; `bookmarked` = this channel saved
+        // it. Anonymous → empty for all three.
         val scoped = when (scope) {
+            "mine" -> {
+                val ch = channel ?: return mapOf("items" to emptyList<Any>(), "sort" to (sort ?: "popular7"), "total" to 0, "nextCursor" to null)
+                docs.filter { isOwnRecord(it, ch) }
+            }
             "available", "bookmarked" -> {
                 val ch = channel ?: return mapOf("items" to emptyList<Any>(), "sort" to (sort ?: "popular7"), "total" to 0, "nextCursor" to null)
                 val wanted = slopDao.listBindings(ch)

@@ -292,4 +292,45 @@ class PublicGalleryTest {
         // includeUnlisted is superuser-only: a normal viewer's list is unchanged.
         assertEquals(listOf(pub), h.names(h.engine.publicGallery(viewer = other, includeUnlisted = true)))
     }
+
+    @Test
+    fun `the consolidated views - own records join every feed, mine is own-only, nsfw exempts own`() {
+        val h = Harness()
+        val pub = h.seed("Published")
+        h.engine.setVisibility(pub, "PUBLIC")
+        val pending = h.seed("PendingOwn", approved = false)
+        val rejected = h.seed("RejectedOwn")
+        h.dao.update(rejected, SlopPatch(moderation = Slop.MODERATION_REJECTED))
+        val nsfwOwn = h.seed("NsfwOwn", nsfw = true)
+        h.engine.setVisibility(nsfwOwn, "PUBLIC")
+        val foreign = h.seed("Foreign", streamer = "someoneelse")
+        h.engine.setVisibility(foreign, "PUBLIC")
+
+        // Anonymous: no own merge — the plain public feed, NSFW gated.
+        assertEquals(setOf(pub, foreign), h.names(h.engine.publicGallery()).toSet())
+
+        val me = "savorysailor"
+        // All (the default scope): the viewer's own records — pending/rejected
+        // included — join every PUBLIC slop, once each.
+        assertEquals(setOf(pub, foreign, pending, rejected, nsfwOwn),
+            h.names(h.engine.publicGallery(channel = me)).toSet())
+        // My Slops: own only, every moderation state.
+        assertEquals(setOf(pub, pending, rejected, nsfwOwn),
+            h.names(h.engine.publicGallery(channel = me, scope = "mine")).toSet())
+        // The NSFW gate exempts the viewer's OWN records; a foreign NSFW slop stays behind the toggle.
+        val foreignNsfw = h.seed("ForeignNsfw", streamer = "someoneelse", nsfw = true)
+        h.engine.setVisibility(foreignNsfw, "PUBLIC")
+        assertEquals(setOf(pub, foreign, pending, rejected, nsfwOwn),
+            h.names(h.engine.publicGallery(channel = me)).toSet())
+        // The card carries own + moderation for the unified renderer.
+        val all = h.engine.publicGallery(channel = me)
+        fun cardOf(n: String): Map<*, *> =
+            (all["items"] as List<*>).first { (it as Map<*, *>)["name"] == n } as Map<*, *>
+        assertEquals(true, cardOf(pending)["own"])
+        assertEquals(Slop.MODERATION_PENDING, cardOf(pending)["moderation"])
+        assertEquals(true, cardOf(rejected)["own"])
+        assertEquals(Slop.MODERATION_REJECTED, cardOf(rejected)["moderation"])
+        assertEquals(false, cardOf(foreign)["own"])
+        assertEquals(Slop.MODERATION_APPROVED, cardOf(foreign)["moderation"])
+    }
 }

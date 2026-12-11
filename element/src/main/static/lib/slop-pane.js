@@ -291,7 +291,7 @@
             ${mulligan?.free ? `<div class="mulligan-topline" data-mulligan-countdown data-grace-remaining="${mulligan.graceRemainingMs ?? 0}">Free Regeneration Available for ${fmtMMS(Math.floor((mulligan.graceRemainingMs ?? 0) * 2 / 3 / 1000))}</div>` : ''}
             <div class="spt-stage" data-stage>
               <span class="scene-title">${title}</span>
-              <button type="button" class="x stage-share" data-permalink title="the permanent share link — opens it, with a copy button">🔗</button>
+              <a class="x stage-share" data-permalink href="${regEntry.id ? '/share.html?s=' + regEntry.id : '#'}" target="_blank" rel="noopener" title="the permanent share link — opens it, with a copy button">🔗</a>
               <button class="play" title="preview this slop"><span>▶</span></button>
             </div>
             <div class="spt-test">
@@ -305,7 +305,7 @@
             <div class="spt-enabled card set-card">
               <div class="set-row">
                 <div class="lab"><b>NSFW</b><span>the card renders glassed in the dashboard until revealed</span></div>
-                <div class="set-ctl"><input type="checkbox" data-nsfw class="spt-check" ${slop.nsfw ? 'checked' : ''}></div>
+                <div class="set-ctl"><button type="button" class="toggle${slop.nsfw ? ' on' : ''}" data-nsfw title="the NSFW flag — saves immediately"></button></div>
               </div>
               <!-- Sharing (the public-slops design): the ONE Public toggle —
                    a checkbox. Publishing needs an APPROVED slop; unlisting
@@ -313,7 +313,7 @@
               <div class="set-row" style="margin-top:.6rem; padding-top:.6rem; border-top:1px solid var(--line);" data-sharing>
                 <div class="lab"><b>Public</b><span>public slops are available for everyone to use</span></div>
                 <div class="set-ctl" style="display:flex; align-items:center;">
-                  <input type="checkbox" class="spt-check" data-vis="PUBLIC" ${regEntry.visibility === 'PUBLIC' ? 'checked' : ''} title="public slops are available for everyone to use">
+                  <button type="button" class="toggle${regEntry.visibility === 'PUBLIC' ? ' on' : ''}" data-vis="PUBLIC" title="public slops are available for everyone to use — saves immediately"></button>
                 </div>
               </div>
             </div>
@@ -345,7 +345,7 @@
               <span class="trig-label">Triggers</span>
               <span class="spt-right-ctl">
                 <label class="spt-kv" title="Enabled is a TRIGGER function (per-channel): off keeps the triggers but this slop cannot fire on this channel — saved immediately through the binding route">
-                  <input type="checkbox" class="spt-check" data-channel-enabled ${channelEnabled !== false ? 'checked' : ''}> Enabled
+                  <button type="button" class="toggle${channelEnabled !== false ? ' on' : ''}" data-channel-enabled></button> Enabled
                 </label>
                 <label class="spt-cd" title="the per-channel cooldown between plays on this channel — 0 is off">
                   cooldown <button type="button" class="toggle${(cooldownSeconds ?? 60) > 0 ? ' on' : ''}" data-cooldown-toggle title="the per-channel cooldown — click to turn it off (0) or on"></button>
@@ -393,15 +393,15 @@
     // retired; a superuser deletes. Optimistic, reverted on failure.
     const chEnabledBox = modal.querySelector('[data-channel-enabled]');
     if (chEnabledBox) {
-      chEnabledBox.checked = channelEnabled !== false;
-      chEnabledBox.addEventListener('change', async () => {
-        const target = chEnabledBox.checked;
+      chEnabledBox.classList.toggle('on', channelEnabled !== false);
+      chEnabledBox.addEventListener('click', async () => {
+        const target = !chEnabledBox.classList.contains('on');
+        chEnabledBox.classList.toggle('on', target);   // optimistic
         try {
           await host.api(`/slop/api/slop/bindings/${encodeURIComponent(name)}`, { method: 'PUT', body: { enabled: target } });
           channelEnabled = target;
-          host.toast(target ? 'Enabled — this slop can fire on your stream.' : 'Disabled on your stream — the triggers stay saved.');
         } catch (e) {
-          chEnabledBox.checked = !target;  // revert — the save failed
+          chEnabledBox.classList.toggle('on', !target);  // revert — the save failed
           host.toast('Could not change Enabled: ' + e.message, true);
         }
       });
@@ -412,26 +412,26 @@
       // there is no private state; unlisting PRESERVES every binding.
       visButtons.forEach((b) => {
         const isPublic = visibility === 'PUBLIC';
-        b.checked = isPublic;
+        b.classList.toggle('on', isPublic);
         b.disabled = !canPublish;
       });
       // (No share-row readout to refresh — the 🔗 popup owns the link.)
     }
     paintSharing();
     for (const b of visButtons) {
-      b.addEventListener('change', async () => {
+      b.addEventListener('click', async () => {
         if (b.disabled) return;
-        // The checkbox IS the affordance (2026-12-10): checked = public,
-        // unchecked = unlisted. No private state; unlisting PRESERVES.
-        const target = b.checked ? 'PUBLIC' : 'UNLISTED';
+        // The slider IS the affordance (2026-12-11): on = public, off =
+        // unlisted. No private state; unlisting PRESERVES every binding.
+        const target = b.classList.contains('on') ? 'UNLISTED' : 'PUBLIC';
+        b.classList.toggle('on', target === 'PUBLIC');   // optimistic
         try {
           await host.api(`/slop/api/slop/${encodeURIComponent(name)}/visibility`, { method: 'POST', body: { visibility: target } });
           visibility = target;
           regEntry.visibility = visibility;
-          host.toast(target === 'PUBLIC' ? 'Public — this slop is now available for everyone to use.' : 'Unlisted — reachable only through its permanent link.');
           host.reload?.();
         } catch (e) {
-          b.checked = !b.checked;  // revert
+          b.classList.toggle('on', target !== 'PUBLIC');  // revert
           host.toast('Could not change sharing: ' + e.message, true);
         }
         paintSharing();
@@ -445,7 +445,8 @@
     // tab, and a copy button sits beside it. The permalink is the record's
     // id, built locally — no readout call, so a viewer on someone else's
     // public slop shares the same link the owner's readout shows.
-    modal.querySelector('[data-permalink]')?.addEventListener('click', () => {
+    modal.querySelector('[data-permalink]')?.addEventListener('click', (e) => {
+      e.preventDefault();  // the popup carries the link + copy; the href stays for middle/ctrl-click
       const id = regEntry.id || '';
       if (!id) return;
       const url = new URL(`/share.html?s=${id}`, location.origin).href;
@@ -465,7 +466,6 @@
       pop.addEventListener('click', (e) => { if (e.target === pop) close(); });
       pop.querySelector('[data-copy]').addEventListener('click', () => {
         navigator.clipboard?.writeText(url)
-          .then(() => host.toast('Share link copied — it is this slop\'s permanent id.'))
           .catch(() => host.toast('Copy failed — select the link text instead.', true));
       });
     });
@@ -626,7 +626,6 @@
             edit.querySelector('[data-key-copy]')?.addEventListener('click', () => {
               if (!keyInput.value) { host.toast('No key yet — save the triggers first.'); return; }
               navigator.clipboard?.writeText(keyInput.value)
-                .then(() => host.toast('Key copied.'))
                 .catch(() => host.toast('Copy failed — select the field manually.', true));
             });
             edit.querySelector('[data-key-rotate]')?.addEventListener('click', async () => {
@@ -635,7 +634,6 @@
                 const res = await host.api(`/slop/api/slop/triggers/${encodeURIComponent(name)}/rotate-key`, { method: 'POST' });
                 slopTriggerKey = res.triggerKey;
                 keyInput.value = res.triggerKey;
-                host.toast('Key rotated — the old one is dead.');
               } catch (e) { host.toast('Rotate failed: ' + e.message, true); }
             });
           }
@@ -666,12 +664,13 @@
     }
     paint();
 
-    nsfwBox.addEventListener('change', () => {
-      slop.nsfw = nsfwBox.checked;
+    nsfwBox.addEventListener('click', () => {
+      const target = !nsfwBox.classList.contains('on');
+      nsfwBox.classList.toggle('on', target);   // optimistic
+      slop.nsfw = target;
       if (loaded) {
-        host.api(`/slop/api/slop/nsfw/${encodeURIComponent(name)}`, { body: { nsfw: nsfwBox.checked } })
-          .then(() => host.toast(nsfwBox.checked ? 'Marked NSFW — glassed in the dashboard.' : 'NSFW cleared.'))
-          .catch((e) => host.toast('NSFW update failed: ' + e.message, true));
+        host.api(`/slop/api/slop/nsfw/${encodeURIComponent(name)}`, { body: { nsfw: target } })
+          .catch((e) => { nsfwBox.classList.toggle('on', !target); host.toast('NSFW update failed: ' + e.message, true); });
       }
     });
     modal.querySelector('[data-add]').addEventListener('click', () => {
@@ -771,8 +770,7 @@
       rejectBtn.title = owned ? '' : 'not yours — the owner (or the admin surface) moderates this slop';
       if (deleteBtn) { if (!owned) { deleteBtn.disabled = true; deleteBtn.title = 'not yours — only the owner deletes this slop'; } }
     };
-    const acted = async (msg) => {
-      host.toast(msg);
+    const acted = async () => {
       await host.reload();
       refreshVerdictState();
       // refresh the stats box in place (the prompt box is static)
@@ -823,7 +821,6 @@
         previewReplayFn = null;
         backdrop.remove();
         await host.reload();
-        host.toast('Rejected — glassed, out of plays, re-approvable.');
       } catch (e) { host.toast('Reject failed: ' + e.message, true); }
     });
     sureAct(deleteBtn, async () => {
@@ -834,7 +831,6 @@
         previewMount?.stop(); previewMount = null;
         backdrop.remove();
         await host.reload();
-        host.toast('Slop Deleted');
       } catch (e) { host.toast('Delete failed: ' + e.message, true); }
     });
 
@@ -852,9 +848,6 @@
           previewReplayFn = null;
           backdrop.remove();
           await host.reload();
-          host.toast(res.billed
-            ? 'Regenerating — billed to the slop account.'
-            : `Regenerating — free mulligan (${res.mulligans ?? 1} of ${res.max ?? 5}).`);
         } else {
           host.toast('Regenerate failed: ' + (res.error || 'unknown'), true);
           regenBtn.disabled = false;
@@ -894,7 +887,6 @@
           try {
             await host.api(`/slop/api/slop/title/${encodeURIComponent(name)}`, { method: 'POST', body: { title: v } });
             title = v;
-            host.toast('Renamed.');
           } catch (e) { host.toast('Rename failed: ' + e.message, true); }
         }
         input.replaceWith(titleSpan);
@@ -995,7 +987,6 @@
               dirty = false;
               saveBtn.textContent = 'Close';
               saveBtn.classList.remove('dirty-btn');
-              host.toast('Saved.');
             }
           })();
           return;

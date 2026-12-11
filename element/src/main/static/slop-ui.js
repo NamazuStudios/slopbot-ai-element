@@ -17,14 +17,13 @@ window.SLOP = (() => {
     var st = document.createElement('style');
     st.id = 'slop-heart-style';
     st.textContent = [
-      '.heart-btn { display: inline-flex; align-items: center; gap: .28rem; padding: .3rem .7rem; font-size: .85rem;',
-      '  border: 1px solid var(--line, #2a3570); color: #fff; cursor: pointer; border-radius: 10px; font-family: inherit;',
-      '  background: rgba(255, 255, 255, .05) !important; }',
-      '.heart-btn:hover { background: rgba(255, 255, 255, .09) !important; }',
-      '.heart-btn.on { border-color: var(--pink, #ff0099); color: var(--pink-soft, #ff7ac2);',
-      '  background: rgba(255, 0, 153, .12) !important; }',
+      '/* The heart (2026-12-11): its resting state IS the .btn ghost box the',
+      '   other action buttons use \u2014 no separate skin, matching play/settings',
+      '   exactly. Only the LIKED state differs: the translucent pink highlight,',
+      '   never solid. */',
+      '.heart-btn.on { border-color: var(--pink, #ff0099); color: var(--pink-soft, #ff7ac2); background: rgba(255, 0, 153, .12) !important; }',
       '.heart-btn.on:hover, .heart-btn.on:active { background: rgba(255, 0, 153, .16) !important; }',
-      '.heart-btn.hdr { padding: .18rem .55rem; font-size: .82rem; }',
+      '.heart-btn.hdr { padding: .18rem .55rem; font-size: .8rem; line-height: 1.2; }',
     ].join('\n');
     document.head.appendChild(st);
   })();
@@ -187,7 +186,6 @@ window.SLOP = (() => {
       }
       try {
         await api(`/slop/api/slop/bindings/${encodeURIComponent(name)}`, { method: 'PUT', body: { bookmarked: !on } });
-        toast(!on ? 'Saved — assign triggers to make it play on your stream.' : 'Bookmark removed.');
         if (typeof el.__onChange === 'function') el.__onChange(!on);
       } catch (e) {
         applyToAll(el, name, on);
@@ -197,7 +195,7 @@ window.SLOP = (() => {
     }
 
     return {
-      html: (name, on) => `<button type="button" class="bm-ico${on ? ' on' : ''}" data-bookmark="${name}" data-on="${on ? '1' : '0'}" aria-pressed="${!!on}" title="save to your list — it cannot play until you assign triggers">🔖</button>`,
+      html: (name, on) => `<button type="button" class="bm-ico${on ? ' on' : ''}" data-bookmark="${name}" data-on="${on ? '1' : '0'}" aria-pressed="${!!on}" title="${on ? 'bookmarked — click to remove' : 'save to your list'}"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg></button>`,
       bind: (root, opts = {}) => {
         root.querySelectorAll('[data-bookmark]').forEach((el) => {
           el.__onAnonymous = opts.onAnonymous || null;
