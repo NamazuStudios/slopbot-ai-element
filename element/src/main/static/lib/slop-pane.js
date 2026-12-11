@@ -232,13 +232,20 @@
             }
           } catch (_) { /* a fresh binding — the defaults stand */ }
         }
-        const api = await host.api(`/slop/api/slop/triggers/${encodeURIComponent(name)}`);
-        slopCommand = api.slopCommand !== false;
-        promptText = api.prompt || null;
-        mulligan = api.mulligan || null;
-        slopTriggerKey = api.triggerKey || null;
+        // The record's trigger context is OWNER-GATED — the share page
+        // mounts this pane for any visitor, and its read failing (a 403 for
+        // a non-owner) must NOT kill the editor: the binding list above is
+        // the visitor's own, the defaults stand, and the pane stays loaded.
+        // (2026-12-11 — the share-page embed ruling.)
+        try {
+          const api = await host.api(`/slop/api/slop/triggers/${encodeURIComponent(name)}`);
+          slopCommand = api.slopCommand !== false;
+          promptText = api.prompt || null;
+          mulligan = api.mulligan || null;
+          slopTriggerKey = api.triggerKey || null;
+        } catch (_) { /* not this viewer's record context — the defaults stand */ }
         loaded = true;
-      } catch (e) { host.toast('Could not load triggers: ' + e.message, true); }
+      } catch (e) { host.toast('Could not load the pane: ' + e.message, true); }
     } else {
       list = (TRIGGERS[name] || []).map((t) => ({ ...t, tiers: t.tiers ? { ...t.tiers } : undefined }));
     }
@@ -279,11 +286,12 @@
             <button class="btn spt-hdr-verdict" data-verdict-accept title="${accepted ? 'the slop is accepted — close the pane' : rejected ? 're-approve — it can air again' : 'approve — it can air'}">${accepted ? 'Close' : 'Accept'}</button>
             <button class="btn ghost spt-hdr-verdict" data-verdict-reject${rejected ? ' disabled' : ''} title="reject — glassed, out of plays, re-approvable">Reject</button>
             <button class="btn ghost danger spt-hdr-verdict" data-verdict-delete title="delete this slop">Delete</button>
-            <button class="btn ghost spt-hdr-verdict" data-verdict-regenerate${promptText ? '' : ' disabled'} title="${promptText ? "re-run the build from this slop's original prompt" : 'no recorded prompt — regeneration needs the original prompt'}">Regenerate</button>
+            <button class="btn ghost spt-hdr-verdict" data-verdict-regenerate title="re-run the build from this slop's original prompt${mulligan?.free ? ' — free within the mulligan window' : ' — beyond the mulligan window it bills the slop account'}">Regenerate</button>
           </span>
           <span class="spt-head-actions">
             ${REACT ? SLOP.heart.html(name, 'hdr', regEntry.reactionCount ?? 0, regEntry.mine ?? false) : ''}
             <button type="button" class="x bm-slot" data-bm-slot hidden title="bookmark"></button>
+            <a class="x" data-permalink href="${regEntry.id ? '/share.html?s=' + regEntry.id : '#'}" target="_blank" rel="noopener" title="the permanent share link — shows the link with copy and open options">🔗</a>
           </span>
         </div>
         <div class="spt-cols">
@@ -291,7 +299,6 @@
             ${mulligan?.free ? `<div class="mulligan-topline" data-mulligan-countdown data-grace-remaining="${mulligan.graceRemainingMs ?? 0}">Free Regeneration Available for ${fmtMMS(Math.floor((mulligan.graceRemainingMs ?? 0) * 2 / 3 / 1000))}</div>` : ''}
             <div class="spt-stage" data-stage>
               <span class="scene-title">${title}</span>
-              <a class="x stage-share" data-permalink href="${regEntry.id ? '/share.html?s=' + regEntry.id : '#'}" target="_blank" rel="noopener" title="the permanent share link — opens it, with a copy button">🔗</a>
               <button class="play" title="preview this slop"><span>▶</span></button>
             </div>
             <div class="spt-test">
@@ -373,7 +380,7 @@
     document.body.appendChild(backdrop);
     // Wire the reaction row where the renderer exists (the dashboard; the
     // deck never mounts it — the design's never-on-stream rule).
-    if (REACT) SLOP.heart.bind(backdrop);
+    if (REACT) SLOP.heart.bind(backdrop, typeof host.onAnonymous === 'function' ? { onAnonymous: host.onAnonymous } : undefined);
     // The modal handle comes FIRST — every wiring below hangs off it. (The
     // 2026-12-11 fix: the old order touched `modal` before its declaration,
     // and that TDZ throw killed EVERY handler after it — the verdicts, Save,
@@ -385,7 +392,7 @@
     // (The Share Link row is retired; the 🔗 on the preview's corner is the
     // one share affordance.)
     let visibility = regEntry.visibility || 'UNLISTED';
-    const canPublish = accepted && !rejected;
+    const canPublish = owned && accepted && !rejected;
     // The per-channel Enabled toggle (the designer's rulings, 2026-12-10/11):
     // a TRIGGER function — on/off on YOUR channel while PRESERVING the
     // triggers, saved IMMEDIATELY through the binding route (the same PUT
@@ -400,8 +407,10 @@
         try {
           await host.api(`/slop/api/slop/bindings/${encodeURIComponent(name)}`, { method: 'PUT', body: { enabled: target } });
           channelEnabled = target;
+          host.reload?.();  // the binding's on/off is On My Stream membership — refresh
         } catch (e) {
           chEnabledBox.classList.toggle('on', !target);  // revert — the save failed
+          if (e.status === 401 && typeof host.onUnauthorized === 'function') { host.onUnauthorized(); return; }
           host.toast('Could not change Enabled: ' + e.message, true);
         }
       });
@@ -454,10 +463,11 @@
       pop.className = 'confirm-backdrop';
       pop.innerHTML = `<div class="slop-modal share-pop">
           <div class="share-pop-head"><b>Share link</b><button class="x" data-x="close" title="close">✕</button></div>
-          <div class="det" style="color:var(--muted); font-size:.78rem; margin:.2rem 0 .6rem">this slop's permanent id — anyone with the link can preview it and assign it to their stream</div>
+          <div class="det" style="color:var(--muted); font-size:.78rem; margin:.2rem 0 .6rem">this slop's permanent link — anyone who holds it can preview the slop and assign it to their stream</div>
           <div style="display:flex; gap:.4rem; align-items:center;">
-            <a class="set-input share-link" href="${url}" target="_blank" rel="noopener" title="open the share page in a new tab">${url}</a>
-            <button type="button" class="btn ghost" data-copy title="copy the permalink">Copy</button>
+            <a class="set-input share-link" href="${url}" target="_blank" rel="noopener" title="the share page">${url}</a>
+            <button type="button" class="btn ghost" data-copy title="copy the link">Copy</button>
+            <button type="button" class="btn ghost" data-open title="open the share page in a new tab">Open ↗</button>
           </div>
         </div>`;
       document.body.appendChild(pop);
@@ -467,6 +477,10 @@
       pop.querySelector('[data-copy]').addEventListener('click', () => {
         navigator.clipboard?.writeText(url)
           .catch(() => host.toast('Copy failed — select the link text instead.', true));
+      });
+      pop.querySelector('[data-open]').addEventListener('click', () => {
+        window.open(url, '_blank', 'noopener');
+        close();
       });
     });
     // The bookmark slot (the designer's ruling): shown only for slops the
@@ -484,7 +498,7 @@
           const found = list.find((b) => b && b.name === name);
           const bookmarked = Boolean(found && found.bookmarked);
           bmSlot.outerHTML = window.SLOP.bookmark.html(name, bookmarked);
-          window.SLOP.bookmark.bind(modal);
+          window.SLOP.bookmark.bind(modal, typeof host.onAnonymous === 'function' ? { onAnonymous: host.onAnonymous } : undefined);
         })
         .catch(() => { /* transient — the slot stays hidden */ });
     }
@@ -536,7 +550,7 @@
           </div>
           <div class="spt-line2">
             ${t.type !== 'playslop' ? '<button class="tst" title="test this trigger in the preview loop">▶</button>' : ''}
-            <button type="button" class="toggle${t.enabled ? ' on' : ''}" data-row-toggle title="enable/disable this trigger"></button>
+            <button type="button" class="toggle${t.enabled ? ' on' : ''}" data-row-toggle title="enable/disable this trigger — saved with the trigger set (the Save button)"></button>
             <div class="det"><span data-det></span></div>
             ${removable ? '<button class="rm" title="Remove this trigger">✕</button>' : ''}
           </div>`;
@@ -745,8 +759,9 @@
     // engine's records — the operator's library — so every local record is
     // operable. (The 2026-12-10 login-match guard retires with it: it left
     // the verdicts dead on records seeded under other logins — the same
-    // class of miss that emptied the page.)
-    const owned = true;
+    // class of miss that emptied the page.) The SHARE PAGE overrides it
+    // (host.viewerOwns → false): there the visitor is never the operator.
+    const owned = host.viewerOwns?.() !== false;
     const rejectBody = () => ({}); // the reason input was removed (the 2026-12-08 revision)
     // The LIVE verdict (the 2026-12-09 fix): the stale `accepted` snapshot
     // captured at open never flipped after an approve — so the freshly
@@ -769,6 +784,13 @@
       rejectBtn.disabled = !owned || m === 'REJECTED';
       rejectBtn.title = owned ? '' : 'not yours — the owner (or the admin surface) moderates this slop';
       if (deleteBtn) { if (!owned) { deleteBtn.disabled = true; deleteBtn.title = 'not yours — only the owner deletes this slop'; } }
+      // Regenerate is enabled ALWAYS for the owner (the 2026-12-11 ruling:
+      // the mulligan window is a billing hint, not a gate) — only a
+      // non-owner's pane (the share page) keeps it inert.
+      if (regenBtn) {
+        regenBtn.disabled = !owned;
+        if (!owned) regenBtn.title = 'the owner regenerates this slop';
+      }
     };
     const acted = async () => {
       await host.reload();
@@ -947,16 +969,22 @@
               enabled: channelEnabled !== false,
             } });
           }
-          const payload = { triggers: list.filter((t) => t.type !== 'playslop'), slopCommand: playslopOn, cooldownSeconds: cooldownOn ? Math.max(0, cooldownSeconds ?? 60) : 0 };
-          const res = await host.api(`/slop/api/slop/triggers/${encodeURIComponent(name)}`, { body: payload });
-          // a freshly minted (or retired) http key rides the response —
-          // refresh the pane's key editor in place
-          if (res && res.triggerKey !== undefined) {
-            slopTriggerKey = res.triggerKey || null;
-            const keyInput = modal.querySelector('[data-http-key]');
-            if (keyInput) keyInput.value = slopTriggerKey || '';
+          // The RECORD's saved list is the owner's write alone (2026-12-11,
+          // the share-page embed): a visitor's Save persists their own
+          // binding — above — and never the record's list.
+          if (owned) {
+            const payload = { triggers: list.filter((t) => t.type !== 'playslop'), slopCommand: playslopOn, cooldownSeconds: cooldownOn ? Math.max(0, cooldownSeconds ?? 60) : 0 };
+            const res = await host.api(`/slop/api/slop/triggers/${encodeURIComponent(name)}`, { body: payload });
+            // a freshly minted (or retired) http key rides the response —
+            // refresh the pane's key editor in place
+            if (res && res.triggerKey !== undefined) {
+              slopTriggerKey = res.triggerKey || null;
+              const keyInput = modal.querySelector('[data-http-key]');
+              if (keyInput) keyInput.value = slopTriggerKey || '';
+            }
           }
         } catch (e) {
+          if (e.status === 401 && typeof host.onUnauthorized === 'function') { host.onUnauthorized(); return false; }
           host.toast('Save failed: ' + e.message, true);
           return false; // stay open, stay dirty
         }
@@ -987,6 +1015,11 @@
               dirty = false;
               saveBtn.textContent = 'Close';
               saveBtn.classList.remove('dirty-btn');
+              // The binding changed: the grid's views (On My Stream, the
+              // bound pill) read it — refresh through the host (2026-12-11:
+              // the reported "saving a trigger doesn't show up" was exactly
+              // this missing reload).
+              host.reload?.();
             }
           })();
           return;

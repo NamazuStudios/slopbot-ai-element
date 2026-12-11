@@ -1173,7 +1173,7 @@ aside.collapsed .drawer-queues {
       const delBtn = `<button class="btn ghost" style="padding:.3rem .6rem" data-del="${escapeHtml(c.name)}" title="${c.own ? 'delete' : 'not yours — only the owner deletes this slop'}"${c.own ? '' : ' disabled'}>🗑</button>`;
       // The share link (the 2026-12-11 ruling): a real ANCHOR on every card —
       // click opens the share page; middle/ctrl-click opens it in a tab.
-      const share = `<a class="btn ghost" style="padding:.3rem .6rem" href="${c.shareUrl}" target="_blank" rel="noopener" title="the permanent share link — opens the share page">🔗</a>`;
+      const share = `<a class="btn ghost" style="padding:.3rem .6rem" data-share href="${c.shareUrl}" target="_blank" rel="noopener" title="the permanent share link — shows the link with copy and open options">🔗</a>`;
       const actions = c.own
         ? `<span style="display:flex; gap:.4rem; align-items:center;">
             ${like}
@@ -1199,6 +1199,15 @@ aside.collapsed .drawer-queues {
     SLOP.heart.bind(grid);
     // The corner bookmark toggles — the same binder, the same binding route.
     SLOP.bookmark.bind(grid);
+    // The card share links: a click pops the dialog (copy + open in a new
+    // tab); the anchor's href stays live for middle/ctrl-click.
+    for (const a of grid.querySelectorAll('[data-share]')) {
+      a.addEventListener('click', (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;  // the modifier path navigates
+        e.preventDefault();
+        SLOP.share.dialog(a.href);
+      });
+    }
     for (const b of grid.querySelectorAll('[data-public-preview]')) {
       b.addEventListener('click', () => {
         const card = galleryState.items.find((x) => x.name === b.dataset.publicPreview);
@@ -2318,7 +2327,7 @@ aside.collapsed .drawer-queues {
     snapshot: () => SNAPSHOT,
     me: () => ME,
     currentSlops,
-    reload: loadSnapshot,
+    reload: async () => { await loadSnapshot(); loadGallery(); },   // binding writes change the grid's views (2026-12-11)
     escapeHtml,
     lineMatches: SlopPane.lineMatches,
     triggersPlaceholder: SlopPane.triggersPlaceholder,

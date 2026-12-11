@@ -83,6 +83,34 @@ window.SLOP = (() => {
     return es;
   }
 
+  // --- the share dialog (the 2026-12-11 ruling): every share affordance --
+  // --- pops the link with copy and open options, never a bare navigate. ---
+  // The pane carries its own copy (it must run on the deck without this
+  // module); this one serves the dashboard cards and the share page.
+  const shareDialog = (url) => {
+    const pop = document.createElement('div');
+    pop.className = 'confirm-backdrop';
+    pop.innerHTML = `<div class="slop-modal share-pop">
+        <div class="share-pop-head"><b>Share link</b><button class="x" data-x="close" title="close">\u2715</button></div>
+        <div class="det" style="color:var(--muted); font-size:.78rem; margin:.2rem 0 .6rem">this slop's permanent link \u2014 anyone who holds it can preview the slop and assign it to their stream</div>
+        <div style="display:flex; gap:.4rem; align-items:center;">
+          <a class="set-input share-link" href="${url}" target="_blank" rel="noopener" title="the share page">${url}</a>
+          <button type="button" class="btn ghost" data-copy title="copy the link">Copy</button>
+          <button type="button" class="btn ghost" data-open title="open the share page in a new tab">Open \u2197</button>
+        </div>
+      </div>`;
+    document.body.appendChild(pop);
+    const close = () => pop.remove();
+    pop.querySelector('[data-x]').addEventListener('click', close);
+    pop.addEventListener('click', (e) => { if (e.target === pop) close(); });
+    pop.querySelector('[data-copy]').addEventListener('click', () => {
+      navigator.clipboard?.writeText(url)
+        .catch(() => toast('Copy failed \u2014 select the link text instead.', true));
+    });
+    pop.querySelector('[data-open]').addEventListener('click', () => { window.open(url, '_blank', 'noopener'); close(); });
+    return close;
+  };
+
   // --- the heart (the simplified reactions design, 2026-12-10): ONE
   // toggle per user per slop — the emote vocabulary, the choice menu, and
   // the per-emote counters are retired. One click hearts, a second clears.
@@ -207,5 +235,5 @@ window.SLOP = (() => {
     };
   })();
 
-  return { api, me, snapshot, events, toast, reactions: heart, heart, bookmark };
+  return { api, me, snapshot, events, toast, reactions: heart, heart, bookmark, share: { dialog: shareDialog } };
 })();

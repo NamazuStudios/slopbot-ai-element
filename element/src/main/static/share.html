@@ -11,41 +11,37 @@
   main { max-width: 980px; margin: 0 auto; padding: 2rem 1.2rem 4rem; }
   .logo { font-weight: 800; font-size: 1.15rem; letter-spacing: .02em; text-decoration: none; color: #fff; }
   .logo em { color: var(--pink); font-style: normal; }
-  .card { background: rgba(16,23,64,.6); border: 1px solid var(--line); border-radius: 14px; padding: 1.1rem 1.2rem; margin-top: 1.2rem; position: relative; }
-  .share-corner { position: absolute; top: .8rem; right: .9rem; display: inline-flex; gap: .4rem; align-items: center; z-index: 5; }
-  h1 { margin: .9rem 0 .2rem; font-size: 1.7rem; }
+  .card { background: rgba(16,23,64,.6); border: 1px solid var(--line); border-radius: 14px; padding: 1.1rem 1.2rem; margin-top: 1.2rem; }
+  h1 { margin: .9rem 0 .2rem; font-size: 1.6rem; }
   .by { color: var(--muted); font-size: .92rem; }
   .rating { color: #fff; margin-top: .35rem; }
   .rating b { color: var(--pink); }
-  .stage { position: relative; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); display: grid; place-items: center; background: radial-gradient(500px 260px at 65% 20%, #1a2150 0%, transparent 60%), linear-gradient(160deg, #131a45 0%, #0a0f2c 70%); }
-  .stage .play { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(4,7,22,.3); border: 0; cursor: pointer; }
-  .stage .play span { width: 62px; height: 62px; border-radius: 50%; background: rgba(255,0,153,.85); display: grid; place-items: center; font-size: 1.5rem; color: #fff; }
-  .stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
   .row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; margin-top: 1rem; }
   .btn { border: 1px solid var(--line); background: transparent; color: #fff; padding: .5rem 1rem; border-radius: 10px; font: inherit; cursor: pointer; text-decoration: none; }
   .btn.primary { border-color: var(--pink); background: rgba(255,0,153,.18); }
   .btn:hover { border-color: #fff; }
-  .pill { display: inline-block; border: 1px solid var(--line); border-radius: 999px; padding: .15rem .6rem; font-size: .75rem; color: var(--muted); margin-right: .3rem; }
-  .pill.nsfw { color: #ff5c7a; border-color: #ff5c7a; }
-  .glass { position: absolute; inset: 0; display: grid; place-items: center; backdrop-filter: blur(18px); background: rgba(4,7,22,.45); cursor: pointer; font-weight: 700; letter-spacing: .1em; }
   .muted { color: var(--muted); font-size: .85rem; }
 </style>
 </head>
 <body>
-<!-- The share page (the public-slops design, pass 4): OPEN — anyone with the
-     link can read the card and play the slop in place; bookmarking and
-     assigning triggers need a session. The raw source is never served here. -->
+<!-- The share page (the 2026-12-11 ruling): the settings pane IS the page —
+     it opens on arrival; every thing a visitor needs lives inside it (the
+     preview player, their own trigger binding, the heart, the bookmark, the
+     share dialog). Anonymous actions prompt the Twitch sign-in; the record's
+     moderation affordances stay the owner's. Closing the pane reveals the
+     minimal record card behind it. -->
 <main>
   <a class="logo" href="/">slop<em>bot</em>.gg</a>
   <div id="content"><div class="card muted">Loading…</div></div>
 </main>
 <script src="/slop-ui.js"></script>
+<script src="/slop-confirm.js"></script>
+<script src="/lib/slop-pane.js"></script>
 <script type="module">
   const params = new URLSearchParams(location.search);
   const key = params.get('s') || '';
   const content = document.getElementById('content');
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  let revealed = false;
   let ME = null;
   try { ME = await SLOP.me(); } catch (_) { /* anonymous */ }
 
@@ -53,7 +49,7 @@
   else {
     let card = null;
     try { card = await SLOP.api(`/slop/api/slop/share/${encodeURIComponent(key)}`); }
-    catch (_) { content.innerHTML = '<div class="card">This slop is not available — it may have been made private or the link rotated.</div>'; }
+    catch (_) { content.innerHTML = '<div class="card">This slop is not available — it may have been deleted or the link is wrong.</div>'; }
     if (card) {
       const owner = card.owner?.displayName || card.owner?.login || 'someone';
       const login = async () => {
@@ -65,64 +61,67 @@
           location.href = attempt.authorizeUrl;
         } catch (e) { SLOP.toast('Login failed: ' + e.message, true); }
       };
+
+      // The permalink id — the shareUrl carries the canonical id form; the
+      // raw key covers a legacy token link.
+      const idFromLink = String(card.shareUrl || '').split('s=')[1] || key;
+
+      // The synthetic registry entry: the pane reads the counts off the
+      // host's snapshot, and the share payload carries the real ones.
+      const regEntry = {
+        name: card.name, title: card.title || card.name, id: idFromLink,
+        author: card.author || 'anonymous', streamer: card.owner || null,
+        reactionCount: card.hearts?.count ?? card.hearts ?? 0, mine: Boolean(card.mine),
+        visibility: card.visibility, moderationLevel: card.moderationLevel,
+        buildSeconds: card.buildSeconds ?? null,
+        qualifiedPlays: card.rating ?? 0, qualifiedPlays7d: card.momentum7d ?? 0,
+        assignmentCount: null, cooldownSeconds: null,
+        moderation: 'APPROVED', pending: false,
+      };
+      const snapshot = () => ({
+        config: { channel: (ME && ME.name) || null },
+        registered: [regEntry],
+        queue: [],
+      });
+
+      SlopPane.setHost({
+        api: (path, opts) => SLOP.api(path, opts),
+        toast: (text, bad) => SLOP.toast(text, bad),
+        snapshot,
+        me: () => SLOP.me(),
+        currentSlops: () => [{ name: card.name, title: card.title || card.name, nsfw: Boolean(card.nsfw) }],
+        reload: async () => {},
+        escapeHtml: esc,
+        lineMatches: SlopPane.lineMatches,
+        triggersPlaceholder: SlopPane.triggersPlaceholder,
+        // The visitor never operates the record: the moderation row, the
+        // record's trigger write, and Regenerate stay the owner's.
+        viewerOwns: () => false,
+        // A gated action while anonymous prompts the sign-in.
+        onUnauthorized: login,
+      });
+
+      // The minimal card behind the pane — what the ✕ reveals.
       content.innerHTML = `
         <div class="card">
           <h1>${esc(card.title || card.name)}</h1>
-          <div class="by">by ${esc(card.author || 'anonymous')} · from ${esc(owner)}${card.buildSeconds ? ` · built in ${card.buildSeconds}s` : ''}</div>
-          <div class="rating">★ <b>${card.rating ?? 0}</b> plays${card.momentum7d ? ` · ${card.momentum7d} this week` : ''} · ${card.visibility === 'PUBLIC' ? '<b>Public</b> — available for everyone to use' : 'Unlisted — reachable only through this link'}</div>
-          <div class="card-corner share-corner">
-            ${SLOP.heart.html(card.name, 'hdr', card.hearts?.count ?? card.hearts ?? 0, Boolean(card.mine))}
-            ${ME ? SLOP.bookmark.html(card.name, Boolean(card.bookmarked)) : ''}
-          </div>
-          <div class="row" style="margin-top:.6rem">${card.nsfw ? '<span class="pill nsfw">nsfw</span>' : ''}${(card.tags || []).map((t) => `<span class="pill">${esc(t)}</span>`).join('')}</div>
-          ${card.summary ? `<p class="muted">${esc(card.summary)}</p>` : ''}
-          <div class="stage" data-stage>
-            <span class="muted">${card.nsfw ? 'NSFW — click to reveal' : '▶ preview'}</span>
-            <button class="play" data-play title="play a preview"><span>▶</span></button>
-          </div>
+          <div class="by">by ${esc(card.author || 'anonymous')} · from ${esc(owner)} · ${card.visibility === 'PUBLIC' ? 'public — available for everyone to use' : 'unlisted — reachable only through this link'}</div>
+          <div class="rating">★ <b>${card.rating ?? 0}</b> plays${card.momentum7d ? ` · ${card.momentum7d} this week` : ''} · every setting lives in the pane</div>
           <div class="row">
-            ${ME ? `
-              <button class="btn" data-bookmark>${card.bookmarked ? '★ Saved' : '☆ Save for later'}</button>
-              <a class="btn primary" href="/dashboard.html?tab=public&assign=${encodeURIComponent(card.name)}">${card.bound ? '⚡ Edit triggers on my stream' : '⚡ Assign triggers to my stream'}</a>
-            ` : `
-              <button class="btn primary" data-login>Log in with Twitch to use this on your stream</button>
-            `}
-            ${ME ? '<button class="btn" data-report title="report this slop to the moderators">⚑ Report</button>' : ''}
-            <span class="muted">It plays on your stream only through the triggers you assign — it stays ${esc(owner)}'s slop.</span>
+            <button class="btn primary" data-open-pane>Open the settings pane</button>
+            ${ME ? '<button class="btn" data-report title="report this slop to the moderators">⚑ Report</button>' : '<button class="btn" data-login>Log in with Twitch</button>'}
           </div>
         </div>`;
       content.querySelector('[data-login]')?.addEventListener('click', login);
-      // The corner cluster (the designer's ruling): the reaction button plus
-      // the bookmark toggle for the signed-in; anonymous sees the tally and
-      // any cast or bookmark click starts the Twitch login.
-      SLOP.heart.bind(content, { onAnonymous: login });
-      SLOP.bookmark.bind(content, { onAnonymous: login });
-      content.querySelector('[data-bookmark]')?.addEventListener('click', async (e) => {
-        try { await SLOP.api(`/slop/api/slop/bindings/${encodeURIComponent(card.name)}`, { method: 'PUT', body: { bookmarked: !card.bookmarked } }); location.reload(); }
-        catch (err) { SLOP.toast('Could not save: ' + err.message, true); }
-      });
+      content.querySelector('[data-open-pane]').addEventListener('click', () => SlopPane.open(card.name));
       content.querySelector('[data-report]')?.addEventListener('click', async (e) => {
         if (e.target.dataset.armed !== '1') { e.target.dataset.armed = '1'; e.target.textContent = 'sure?'; setTimeout(() => { e.target.dataset.armed = ''; e.target.textContent = '⚑ Report'; }, 2000); return; }
         try { await SLOP.api(`/slop/api/slop/report/${encodeURIComponent(card.name)}`, { body: { reason: 'share-page report' } }); SLOP.toast('Reported — a moderator will review it.'); }
         catch (err) { SLOP.toast('Report failed: ' + err.message, true); }
       });
-      const stage = content.querySelector('[data-stage]');
-      stage.querySelector('[data-play]').addEventListener('click', async () => {
-        if (card.nsfw && !revealed) {
-          revealed = true;
-          stage.querySelector('.muted').textContent = '▶ preview';
-          return;
-        }
-        try {
-          const res = await fetch(card.previewUrl, { credentials: 'include' });
-          if (!res.ok) throw new Error('bundle failed (' + res.status + ')');
-          const bundle = await res.json();
-          const { mountSlop } = await import('/lib/slop-sandbox.js');
-          stage.querySelector('.muted')?.remove();
-          stage.querySelector('[data-play]')?.remove();
-          mountSlop(stage, bundle, {});
-        } catch (err) { SLOP.toast('Preview failed: ' + err.message, true); }
-      });
+
+      // The embed ruling: the settings pane IS the share page.
+      SlopPane.open(card.name);
     }
   }
 </script>
