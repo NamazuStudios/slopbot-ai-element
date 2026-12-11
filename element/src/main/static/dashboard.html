@@ -2145,7 +2145,11 @@ aside.collapsed .drawer-queues {
             console.warn('[slopbot login] adopt failed (' + adopt.status + ') — used the fallback cookie');
           }
           say('connected ✓');
-          setTimeout(() => location.reload(), 400);
+          // The share page's return (2026-12-11): a login that began on a
+          // share link returns THERE — the page opens the settings pane on
+          // arrival — instead of stranding the visitor on the dashboard.
+          const shareReturn = localStorage.getItem('slopShareReturn');
+          setTimeout(() => { if (shareReturn) location.href = shareReturn; else location.reload(); }, 400);
           return;
         }
       } catch (e) {

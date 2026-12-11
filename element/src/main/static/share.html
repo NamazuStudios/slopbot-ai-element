@@ -77,12 +77,17 @@
     try { card = await SLOP.api(`/slop/api/slop/share/${encodeURIComponent(key)}`); }
     catch (_) { say('This slop is not available — it may have been deleted or the link is wrong.'); }
     if (card) {
+      // The sign-in round trip (the 2026-12-11 ruling): the attempt id rides
+      // localStorage to the landing page, and THIS page's URL rides with it —
+      // the landing page's finishLogin adopts the session and redirects
+      // back here, and the return opens the settings pane.
       const login = async () => {
         try {
           const res = await fetch('/api/rest/oidc/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: 'twitch' }) });
           if (!res.ok) throw new Error('could not start the login');
           const attempt = await res.json();
           localStorage.setItem('slopAttempt', attempt.id);
+          localStorage.setItem('slopShareReturn', location.href);
           location.href = attempt.authorizeUrl;
         } catch (e) { SLOP.toast('Login failed: ' + e.message, true); }
       };
@@ -131,7 +136,20 @@
       ttl.textContent = card.title || card.name;
       addBtn.hidden = false;
       addBtn.textContent = card.bound ? 'Edit Triggers' : 'Add to My Stream';
-      addBtn.addEventListener('click', () => SlopPane.open(card.name));
+      // Logged in → the settings pane opens at once. Not logged in → the
+      // Twitch round trip, the return, and the pane opens on arrival.
+      addBtn.addEventListener('click', () => {
+        if (!ME) { login(); return; }
+        SlopPane.open(card.name);
+      });
+      // The return (2026-12-11): the stash exists only when the login round
+      // trip began here. Signed in → open the settings pane once and consume
+      // it; still anonymous → a failed round trip, consume and forget.
+      const shareReturn = localStorage.getItem('slopShareReturn');
+      if (shareReturn) {
+        localStorage.removeItem('slopShareReturn');
+        if (ME) SlopPane.open(card.name);
+      }
 
       // The slop loops in the full screen (the 2026-12-11 rework): fetch
       // the bundle once, then remount on every end — a self-ended one-shot
