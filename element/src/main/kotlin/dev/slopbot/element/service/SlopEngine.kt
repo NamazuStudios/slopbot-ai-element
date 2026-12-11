@@ -1449,7 +1449,9 @@ class SlopEngine @Inject constructor(
         return mapOf(
             "ok" to true,
             "visibility" to state,
-            "shareUrl" to if (state == Slop.VISIBILITY_PUBLIC) "/share.html?s=${doc.name}" else "/share.html?s=${doc.id.toHexString()}",
+            // The id IS the share link (2026-12-11: always the database id —
+            // the name form still resolves for public, but is never handed out).
+            "shareUrl" to "/share.html?s=${doc.id.toHexString()}",
         )
     }
 
@@ -1480,9 +1482,9 @@ class SlopEngine @Inject constructor(
             "ok" to true,
             "visibility" to doc.visibility,
             // The permalink: the record's id — permanent by construction (the
-            // designer's ruling, 2026-12-10). PUBLIC also keeps the canonical
-            // name link; both resolve.
-            "shareUrl" to if (canonical) "/share.html?s=${doc.name}" else "/share.html?s=${doc.id.toHexString()}",
+            // designer's ruling, 2026-12-10; 2026-12-11: ALWAYS the id — the
+            // name form still resolves for public but is never handed out).
+            "shareUrl" to "/share.html?s=${doc.id.toHexString()}",
             "permalink" to "/slop/${doc.id.toHexString()}",
             // Legacy tokens (pre-revision links) still resolve; none are minted.
             "shareToken" to doc.shareToken,
@@ -1509,7 +1511,7 @@ class SlopEngine @Inject constructor(
         // permanent, nothing minted. A legacy token still resolves this
         // payload, but the link it hands back is the id permalink.
         val card = publicCard(doc, mine = (viewer?.let { reactionDao.find(doc.id.toHexString(), it.id) != null } ?: false)).toMutableMap()
-        card["shareUrl"] = if (doc.visibility == Slop.VISIBILITY_PUBLIC) "/share.html?s=${doc.name}" else "/share.html?s=${doc.id.toHexString()}"
+        card["shareUrl"] = "/share.html?s=${doc.id.toHexString()}"   // the id, always (2026-12-11)
         return card
     }
 
@@ -1545,7 +1547,8 @@ class SlopEngine @Inject constructor(
         "previewUrl" to "/slop/api/slop/bundle/${doc.name}",
         // The card's share link (2026-12-11): PUBLIC carries the canonical
         // name link; everything else the record's ID — the permanent form.
-        "shareUrl" to if (doc.visibility == Slop.VISIBILITY_PUBLIC) "/share.html?s=${doc.name}" else "/share.html?s=${doc.id.toHexString()}",
+        // The id, always (2026-12-11) — the permanent permalink.
+        "shareUrl" to "/share.html?s=${doc.id.toHexString()}",
         // The reaction tally (the slop-reactions design): the shared total is
         // derived — one cache read per card, no per-card fan-out.
         "hearts" to heartCounts(doc),
