@@ -5,6 +5,30 @@
 window.SLOP = (() => {
   let mePromise = null;
 
+  // The heart's own two-state skin, injected ONCE — this module is shared by
+  // every page (the dashboard, the deck, the share page), and the share page
+  // loads no stylesheet that defines it. The designer's rulings
+  // (2026-12-10/11): translucent ALWAYS — never a solid fill in either
+  // state; OFF = the quiet translucent base, ON (liked) = the translucent
+  // pink highlight with the pink border and glyph. The background toggles
+  // with the class, and nothing overrides it solid.
+  (function () {
+    if (document.getElementById('slop-heart-style')) return;
+    var st = document.createElement('style');
+    st.id = 'slop-heart-style';
+    st.textContent = [
+      '.heart-btn { display: inline-flex; align-items: center; gap: .28rem; padding: .3rem .7rem; font-size: .85rem;',
+      '  border: 1px solid var(--line, #2a3570); color: #fff; cursor: pointer; border-radius: 10px; font-family: inherit;',
+      '  background: rgba(255, 255, 255, .05) !important; }',
+      '.heart-btn:hover { background: rgba(255, 255, 255, .09) !important; }',
+      '.heart-btn.on { border-color: var(--pink, #ff0099); color: var(--pink-soft, #ff7ac2);',
+      '  background: rgba(255, 0, 153, .12) !important; }',
+      '.heart-btn.on:hover, .heart-btn.on:active { background: rgba(255, 0, 153, .16) !important; }',
+      '.heart-btn.hdr { padding: .18rem .55rem; font-size: .82rem; }',
+    ].join('\n');
+    document.head.appendChild(st);
+  })();
+
   function toast(text, bad = false) {
     let host = document.getElementById('slop-toast-host');
     if (!host) {

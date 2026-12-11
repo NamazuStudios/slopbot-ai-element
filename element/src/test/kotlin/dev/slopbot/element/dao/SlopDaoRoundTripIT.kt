@@ -23,7 +23,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
  *
  * Exercises: connect → idempotent-ish import (put) → DB-authoritative read →
  * source equality (DB ↔ playback round-trip) → write-throughs (triggers,
- * suspend, cooldown, moderation, play stats) → delete (record + source + own
+ * cooldown, moderation, play stats) → delete (record + source + own
  * assets).
  */
 @EnabledIfEnvironmentVariable(named = "MONGO_URI", matches = ".+")
@@ -101,12 +101,11 @@ class SlopDaoRoundTripIT {
         // Source round-trip (DB ↔ playback): identical bytes.
         assertEquals(code, dao.readSource(name))
 
-        // Write-throughs: triggers, suspend, cooldown, moderation.
+        // Write-throughs: triggers, cooldown, moderation.
         val updated = dao.update(
             name,
             SlopPatch(
                 triggers = emptyList(),
-                suspended = true,
                 cooldownSeconds = 5,
                 slopCommand = false,
                 pending = false,
@@ -114,7 +113,6 @@ class SlopDaoRoundTripIT {
         )
         assertNotNull(updated)
         assertEquals(0, updated!!.triggers.size)
-        assertTrue(updated.suspended)
         assertEquals(5, updated.cooldownSeconds)
         assertFalse(updated.slopCommand)
         assertEquals(Slop.MODERATION_APPROVED, updated.moderation)

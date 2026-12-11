@@ -193,7 +193,7 @@ class SlopResource {
     @Consumes(MediaType.APPLICATION_JSON)
     fun play(@PathParam("name") name: String, body: Map<String, Any?>?): Response {
         // Cameo requests from a playing slop's sandbox — routed through the
-        // same play() rules as chat (cooldowns, repeats, suspends). Short names
+        // same play() rules as chat (cooldowns, repeats, verdicts). Short names
         // resolve like !slop.
         val candidates = matchSlopNames(name)
         if (candidates.size != 1) {
@@ -270,14 +270,8 @@ class SlopResource {
         return Response.ok(mapOf("ok" to ok)).build()
     }
 
-    @POST
-    @Path("/suspend/{name}")
-    @Consumes(MediaType.APPLICATION_JSON)
-    fun suspend(@PathParam("name") name: String, body: Map<String, Any?>?, @Context request: jakarta.servlet.http.HttpServletRequest): Response {
-        auth.requireStreamerOrSuperuser(request)
-        val suspended = body?.get("suspended")?.let { it == true || it == "true" } ?: true
-        return Response.ok(mapOf("ok" to engine.suspend(name, suspended))).build()
-    }
+    // (The suspend route is RETIRED — 2026-12-11: the per-channel Enabled
+    // toggle is the trigger on/off via PUT bindings; the superuser deletes.)
 
     /** The NSFW flag — glassed cards in the dashboard. Streamer-or-superuser. */
     @POST
@@ -676,9 +670,11 @@ class SlopResource {
         @QueryParam("scope") scope: String?,
         @QueryParam("cursor") cursorRaw: String?,
         @QueryParam("limit") limitRaw: String?,
+        @QueryParam("includeDeleted") includeDeletedRaw: String?,
+        @QueryParam("includeUnlisted") includeUnlistedRaw: String?,
         @Context request: jakarta.servlet.http.HttpServletRequest?,
     ): Response {
-        // Anonymous → the public scopes only, and no mineEmote on any card.
+        // Anonymous → the public scopes only, and no mine on any card.
         val me = auth.currentUser(request)
         val result = engine.publicGallery(
             sort = sort,
@@ -692,6 +688,8 @@ class SlopResource {
             limit = limitRaw?.toIntOrNull() ?: 24,
             channel = me?.name,
             viewer = me?.let { reactionActor(request) },
+            includeDeleted = includeDeletedRaw?.equals("true", ignoreCase = true) ?: false,   // the owner's own hidden slops; a superuser gets ALL
+            includeUnlisted = includeUnlistedRaw?.equals("true", ignoreCase = true) ?: false,   // SUPERUSER-only: unlisted records join the list
         )
         return Response.ok(result).build()
     }

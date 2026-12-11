@@ -5,6 +5,7 @@ import dev.slopbot.element.engine.InMemorySlopDao
 import dev.slopbot.element.engine.InMemorySlopReactionDao
 import dev.slopbot.element.engine.SlopConfig
 import dev.slopbot.element.engine.SlopEvents
+import dev.slopbot.element.model.ReactionActor
 import dev.slopbot.element.model.Slop
 import dev.slopbot.element.model.SlopBinding
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -52,7 +53,7 @@ class PublicGalleryTest {
     }
 
     @Test
-    fun `publishing requires APPROVED and not suspended`() {
+    fun `publishing requires APPROVED`() {
         val h = Harness()
         val pending = h.seed("Pending", approved = false)
         assertEquals(false, h.engine.setVisibility(pending, "PUBLIC")["ok"])
@@ -63,11 +64,12 @@ class PublicGalleryTest {
         assertNotNull(h.dao.findByName(approved)!!.publishedAt)
         assertNull(h.dao.findByName(approved)!!.shareToken) // PUBLIC uses the canonical name link
         assertEquals(Slop.VISIBILITY_PUBLIC, h.engine.registryEntry(approved)!!.visibility)
-        // A suspended slop cannot be published.
-        h.engine.suspend(approved, true)
-        val other = h.seed("Other")
-        h.engine.suspend(other, true)
-        assertEquals(false, h.engine.setVisibility(other, "PUBLIC")["ok"])
+        // A REJECTED slop cannot publish (the record-level suspend is retired —
+        // the 2026-12-11 ruling: the per-channel Enabled toggle is the on/off,
+        // and the superuser deletes).
+        val rejected = h.seed("Rejected")
+        h.dao.update(rejected, SlopPatch(moderation = Slop.MODERATION_REJECTED))
+        assertEquals(false, h.engine.setVisibility(rejected, "PUBLIC")["ok"])
         assertEquals("unknown visibility", h.engine.setVisibility(h.seed("X"), "WHATEVER")["error"])
         assertEquals("unknown visibility", h.engine.setVisibility(h.seed("Y"), "PRIVATE")["error"])  // retired (2026-12-10)
     }
@@ -109,11 +111,6 @@ class PublicGalleryTest {
         h.engine.rejectPending(name, "not great")
         // (the bindings stay SAVED — a verdict makes them inert, it never deletes)
         assertEquals(2, h.dao.bindings.size)           // saved, never cleared by a verdict
-        // Suspension pulls to unlisted too.
-        val second = h.seed("Second")
-        h.engine.setVisibility(second, "PUBLIC")
-        h.engine.suspend(second, true)
-        assertEquals(Slop.VISIBILITY_UNLISTED, h.dao.findByName(second)!!.visibility)
     }
 
     @Test
@@ -260,5 +257,39 @@ class PublicGalleryTest {
         assertEquals("/share.html?s=$id", h.engine.sharePayload(id)!!["shareUrl"])
         // The public card route answers 404 (null) for an unlisted slop.
         assertNull(h.engine.publicCard(name))
+    }
+
+    @Test
+    fun `the deleted view - own hidden slops for the owner, all for a superuser, none for anyone else`() {
+        val h = Harness()
+        val pub = h.seed("Published")
+        h.engine.setVisibility(pub, "PUBLIC")
+        val mine = h.seed("MineHidden")
+        h.engine.setVisibility(mine, "PUBLIC")
+        h.dao.update(mine, SlopPatch(hidden = true))
+        val theirs = h.seed("TheirsHidden", streamer = "someoneelse")
+        h.engine.setVisibility(theirs, "PUBLIC")
+        h.dao.update(theirs, SlopPatch(hidden = true))
+        val unlisted = h.seed("UnlistedOne")
+        h.engine.setVisibility(unlisted, "UNLISTED")
+
+        // The default feed: the public slops only — hidden and unlisted stay out.
+        assertEquals(listOf(pub), h.names(h.engine.publicGallery()))
+        // The flag without a signed-in viewer is inert: anonymous sees nothing extra.
+        assertEquals(listOf(pub), h.names(h.engine.publicGallery(includeDeleted = true)))
+
+        // The owner's own deleted records merge back in (the 2026-12-11 ruling).
+        val owner = ReactionActor(id = "u1", login = "savorysailor")
+        assertEquals(setOf(pub, mine), h.names(h.engine.publicGallery(viewer = owner, includeDeleted = true)).toSet())
+        // Another signed-in user never sees anyone else's hidden slops.
+        val other = ReactionActor(id = "u2", login = "notsavory")
+        assertEquals(listOf(pub), h.names(h.engine.publicGallery(viewer = other, includeDeleted = true)))
+        // A SUPERUSER sees EVERY hidden slop (recoverable) — and can bring the
+        // unlisted ones into the list too (the 2026-12-11 remark).
+        val su = ReactionActor(id = "u3", login = "root", superuser = true)
+        assertEquals(setOf(pub, mine, theirs), h.names(h.engine.publicGallery(viewer = su, includeDeleted = true)).toSet())
+        assertEquals(setOf(pub, mine, theirs, unlisted), h.names(h.engine.publicGallery(viewer = su, includeDeleted = true, includeUnlisted = true)).toSet())
+        // includeUnlisted is superuser-only: a normal viewer's list is unchanged.
+        assertEquals(listOf(pub), h.names(h.engine.publicGallery(viewer = other, includeUnlisted = true)))
     }
 }

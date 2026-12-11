@@ -21,7 +21,7 @@ import jakarta.ws.rs.core.Response
  * SSE, and bundle routes — with the key doing all the authentication.
  *
  * Responses: 200 played (queued or immediate as configured) / 404 unknown
- * key / 409 refused (suspended, pending moderation, cooling down — with
+ * key / 409 refused (rejected or pending moderation, cooling down — with
  * Retry-After) / 429 flood-capped / 415 not text/plain (the @Consumes gate)
  * / 400 empty body. The distinction is deliberate: an integration should
  * be able to tell "my key is wrong" from "the slop is on cooldown".

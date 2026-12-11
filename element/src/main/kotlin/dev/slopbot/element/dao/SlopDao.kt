@@ -14,7 +14,6 @@ data class SlopPatch(
     val triggers: List<Trigger>? = null,
     val cooldownSeconds: Int? = null,
     val slopCommand: Boolean? = null,
-    val suspended: Boolean? = null,
     val nsfw: Boolean? = null,
     val pending: Boolean? = null,
     val title: String? = null,
@@ -41,7 +40,7 @@ data class SlopPatch(
 
 /**
  * The Slop DAO — tenant-scoped queries (`streamer.login`) and the write-through
- * semantics ported from `lib/store.js`: register, triggers save, suspend,
+ * semantics ported from `lib/store.js`: register, triggers save,
  * cooldown changes, verdicts, `$inc` play statistics; the source is written to
  * the [SourceStore] on every registration.
  */
@@ -142,7 +141,7 @@ interface SlopDao {
     /** The slop behind a share token, if any. */
     fun findByShareToken(token: String): Slop?
 
-    /** Every PUBLIC, approved, unsuspended, non-hidden slop — the gallery's candidate set. */
+    /** Every PUBLIC, approved, non-hidden slop — the gallery's candidate set. */
     fun listPublic(): List<Slop>
 
     /** Removes every trigger assignment/bookmark on a slop — the owner's

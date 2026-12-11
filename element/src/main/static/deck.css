@@ -763,10 +763,7 @@ button.toggle.on {
   color: #eef2fb;
 }
 
-.slop-reg.suspended {
-  opacity: 0.55;
-  border-left-color: #d7b56a;
-}
+/* (The suspended state is retired — 2026-12-11: the per-channel Enabled toggle is the on/off; the superuser deletes.) */
 
 .slop-reg {
   display: flex;

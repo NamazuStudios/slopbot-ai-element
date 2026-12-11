@@ -129,10 +129,6 @@ class ReactionsTest {
         val pending = h.seed("Pending", approved = false, visibility = Slop.VISIBILITY_PUBLIC)
         assertEquals("not reactable", h.engine.react(pending, viewer)["error"])
 
-        val suspended = h.seed("Suspended", visibility = Slop.VISIBILITY_PUBLIC)
-        h.dao.update(suspended, SlopPatch(suspended = true))
-        assertEquals("not reactable", h.engine.react(suspended, viewer)["error"])
-
         // Hidden reads as absent off the owner's surface (the soft-delete ruling).
         val hidden = h.seed("Hidden", visibility = Slop.VISIBILITY_PUBLIC)
         h.dao.update(hidden, SlopPatch(hidden = true))

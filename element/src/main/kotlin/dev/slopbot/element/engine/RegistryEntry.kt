@@ -6,7 +6,7 @@ import dev.slopbot.element.model.Trigger
 /**
  * The registry entry — the engine's live view of one slop. The DB is
  * authoritative for the streamer-saved state (title/author, triggers,
- * cooldown, !name command, suspension, moderation) — the reference's
+ * cooldown, !name command, moderation) — the reference's
  * `store.entryFields` merged over the meta-derived fields.
  */
 data class RegistryEntry(
@@ -18,7 +18,6 @@ data class RegistryEntry(
     var summary: String? = null,
     var controls: String? = null,
     var moderationLevel: String? = null,
-    var suspended: Boolean = false,
     var nsfw: Boolean = false,
     var triggers: List<Trigger> = emptyList(),
     var cooldownSeconds: Int = 60,
@@ -26,7 +25,9 @@ data class RegistryEntry(
     var slopCommand: Boolean = true,
     var pending: Boolean = false,
     /** The moderation state riding the entry (the 2026-12-07 ruling):
-     *  REJECTED slops stay in the registry — glassed, re-approvable. */
+     *  REJECTED slops stay in the registry — glassed, re-approvable. The
+     *  SUSPENDED state is retired (2026-12-11): the per-channel Enabled
+     *  toggle is the trigger on/off, and the superuser deletes. */
     var moderation: String = "APPROVED",
     var creator: Participant? = null,
     var streamer: Participant? = null,

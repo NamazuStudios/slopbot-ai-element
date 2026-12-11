@@ -15,7 +15,7 @@ function hexColor(value, fallback) {
 }
 
 // A playing slop asks for a cameo: postMessage from the sandbox → the host
-// endpoint, which applies every server rule (cooldowns, repeats, suspends)
+// endpoint, which applies every server rule (cooldowns, repeats, verdicts)
 // and only honors one level of chaining (cameo bundles ship a no-op hook).
 window.addEventListener('message', (event) => {
   const stage = document.getElementById('stage');

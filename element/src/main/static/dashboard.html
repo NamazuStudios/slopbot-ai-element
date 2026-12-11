@@ -959,15 +959,14 @@ aside.collapsed .drawer-queues {
       // REJECTED slop (retained, glassed, re-approvable — the 2026-12-07
       // ruling) renders as "Rejected".
       state: e.pending ? 'Pending Approval' : (e.moderation === 'REJECTED' ? 'Rejected' : 'Ready'),
-      stateKind: e.pending ? 'pending' : (e.moderation === 'REJECTED' ? 'rejected' : (e.suspended ? 'suspended' : 'ready')),
+      stateKind: e.pending ? 'pending' : (e.moderation === 'REJECTED' ? 'rejected' : 'ready'),
       rejected: e.moderation === 'REJECTED',
       plays: e.playCount ?? 0,
       added: Math.round((e.createdAt ?? 0) / 1000) || 0,
       created: e.createdAt ?? 0,
-      enabled: !e.suspended,
+      enabled: true,  // the record-level suspend is retired (2026-12-11): Enabled is per-channel, on the binding
       nsfw: Boolean(e.nsfw),
       short: e.short || e.name,
-      suspended: Boolean(e.suspended),
       // The 2026-12-09 ruling: the per-slop cooldown rides every registry
       // card so the streamer sees the setting without opening the pane.
       cooldownSeconds: e.cooldownSeconds ?? 60,

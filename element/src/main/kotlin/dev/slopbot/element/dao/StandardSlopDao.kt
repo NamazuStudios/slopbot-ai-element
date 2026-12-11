@@ -110,7 +110,6 @@ class StandardSlopDao @Inject constructor(
         patch.triggers?.let { slop.triggers = it.toMutableList(); touched = true }
         patch.cooldownSeconds?.let { slop.cooldownSeconds = it; touched = true }
         patch.slopCommand?.let { slop.slopCommand = it; touched = true }
-        patch.suspended?.let { slop.suspended = it; touched = true }
         patch.nsfw?.let { slop.nsfw = it; touched = true }
         patch.pending?.let { slop.moderation = if (it) Slop.MODERATION_PENDING else Slop.MODERATION_APPROVED; touched = true }
         patch.moderation?.let { slop.moderation = it; touched = true }
@@ -251,7 +250,6 @@ class StandardSlopDao @Inject constructor(
                 Filters.eq("visibility", Slop.VISIBILITY_PUBLIC),
                 Filters.eq("hidden", false),
                 Filters.eq("moderation", Slop.MODERATION_APPROVED),
-                Filters.eq("suspended", false),
             )
             .iterator()
             .toList()

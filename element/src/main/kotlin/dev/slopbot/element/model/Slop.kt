@@ -37,10 +37,10 @@ class Slop {
     /** The tenant owner — the streamer whose chat created it. */
     var streamer: Participant? = null
 
-    /** `PENDING|APPROVED|REJECTED|SUSPENDED`. */
+    /** `PENDING|APPROVED|REJECTED` — the SUSPENDED state is retired
+     *  (2026-12-11): the per-channel Enabled toggle is the trigger on/off,
+     *  and the superuser deletes. */
     var moderation: String = "PENDING"
-
-    var suspended: Boolean = false
 
     /** The designer's NSFW flag — NSFW slops render glassed in the UI. */
     var nsfw: Boolean = false
@@ -140,7 +140,6 @@ class Slop {
         const val MODERATION_PENDING = "PENDING"
         const val MODERATION_APPROVED = "APPROVED"
         const val MODERATION_REJECTED = "REJECTED"
-        const val MODERATION_SUSPENDED = "SUSPENDED"
 
         const val VISIBILITY_PRIVATE = "PRIVATE"
         const val VISIBILITY_PUBLIC = "PUBLIC"

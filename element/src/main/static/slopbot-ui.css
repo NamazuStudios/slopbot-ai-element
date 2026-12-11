@@ -93,12 +93,20 @@ body::before {
 /* ONE heart per user per slop: a single toggle button in the action row
    (height-matched to its siblings via .btn), in the pane header, and on the
    share page's corner. */
-.heart-btn { display: inline-flex; align-items: center; gap: .28rem; padding: .3rem .7rem; font-size: .85rem; }
-.heart-btn.on { border-color: var(--pink); color: var(--pink-soft); background: rgba(255, 0, 153, .10) !important; }
-/* The heart NEVER renders solid — the on-state stays translucent (the
-   designer's ruling, 2026-12-11); only the border and the glyph color mark
-   the set state. */
-.heart-btn.on:hover, .heart-btn:active { background: rgba(255, 0, 153, .12) !important; }
+/* The heart (the designer's rulings, 2026-12-10/11): translucent ALWAYS —
+   never a solid fill in either state. OFF: the quiet translucent base; ON
+   (liked): the translucent pink highlight with the pink border and glyph —
+   the background toggles with the class and nothing overrides it solid. */
+.heart-btn {
+  display: inline-flex; align-items: center; gap: .28rem; padding: .3rem .7rem; font-size: .85rem;
+  background: rgba(255, 255, 255, .05) !important;
+}
+.heart-btn:hover { background: rgba(255, 255, 255, .09) !important; }
+.heart-btn.on {
+  border-color: var(--pink); color: var(--pink-soft);
+  background: rgba(255, 0, 153, .12) !important;
+}
+.heart-btn.on:hover, .heart-btn.on:active { background: rgba(255, 0, 153, .16) !important; }
 .heart-btn:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
 .heart-btn.hdr { padding: .18rem .55rem; font-size: .82rem; }
 .reactions-ctl .react-menu[hidden] { display: none !important; }

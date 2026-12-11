@@ -132,15 +132,9 @@ class AdminResource {
         return Response.ok(engine.modelRates()).build()
     }
 
-    @POST
-    @Path("/{name}/suspend")
-    fun suspend(@PathParam("name") name: String, @HeaderParam(SlopAuth.ACTING_IDENTITY_HEADER) actingAs: String?): Response =
-        moderationAction(name, "suspend", actingAs) { engine.suspend(it, true) }
-
-    @POST
-    @Path("/{name}/reinstate")
-    fun reinstate(@PathParam("name") name: String, @HeaderParam(SlopAuth.ACTING_IDENTITY_HEADER) actingAs: String?): Response =
-        moderationAction(name, "reinstate", actingAs) { engine.suspend(it, false) }
+    // (The suspend/reinstate admin routes are RETIRED — 2026-12-11: the
+    // per-channel Enabled toggle is the trigger on/off via PUT bindings, and
+    // the superuser deletes. The verdict actions (reject) remain.)
 
     @POST
     @Path("/{name}/remove")

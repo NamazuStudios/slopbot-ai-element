@@ -291,7 +291,6 @@ class SlopEngine @Inject constructor(
             summary = doc.metadata.summary,
             controls = doc.metadata.controls,
             moderationLevel = doc.metadata.moderationLevel,
-            suspended = doc.suspended,
             nsfw = doc.nsfw,
             triggers = mergedTriggers(doc, code),
             cooldownSeconds = doc.cooldownSeconds,
@@ -426,7 +425,11 @@ class SlopEngine @Inject constructor(
 
     private fun triggersFor(entry: RegistryEntry): List<Trigger> = entry.triggers
 
-    private fun eligibleForTrigger(entry: RegistryEntry): Boolean = !entry.suspended && !entry.pending
+    // The suspended state is RETIRED (the 2026-12-11 ruling: the per-channel
+    // Enabled toggle is the trigger on/off, and the superuser deletes). The
+    // MODERATION VERDICT gates dispatch — a rejected slop never fires.
+    private fun eligibleForTrigger(entry: RegistryEntry): Boolean =
+        !entry.pending && entry.moderation != Slop.MODERATION_REJECTED
 
     /**
      * An event arrived: find every slop whose triggers match (allow-list
@@ -513,8 +516,8 @@ class SlopEngine @Inject constructor(
             events.broadcast("note", mapOf("text" to "${entry.title} plays here only through its triggers"))
             return false
         }
-        if (entry.suspended) {
-            events.broadcast("note", mapOf("text" to "${entry.title} is suspended by the streamer"))
+        if (entry.moderation == Slop.MODERATION_REJECTED) {
+            events.broadcast("note", mapOf("text" to "${entry.title} is rejected — re-approve it to air"))
             return false
         }
         val busy = currentPlay
@@ -627,10 +630,6 @@ class SlopEngine @Inject constructor(
         val inheritedCredit = if (chained) currentPlay?.creditEvent else null
         if (streamLive && entry.moderation == Slop.MODERATION_APPROVED) {
             slopDao.bumpPlay(name) // play statistics ride in the record (ticket 03)
-        }
-        if (entry.suspended) {
-            events.broadcast("note", mapOf("text" to "${entry.title} is suspended by the streamer"))
-            return false
         }
         // The moderation gates (the 2026-12-07 ruling): REJECTED slops stay
         // out of plays (glassed in the library, re-approvable); PENDING
@@ -871,7 +870,6 @@ class SlopEngine @Inject constructor(
         for (i in 0 until rotations) {
             val next = playQueue.removeFirst()
             val entry = registered[next.name] ?: continue
-            if (entry.suspended) continue
             startPlay(entry, next.via, next.chained, next.redeem, next.triggerEvent, next.firstPlay, creditEvent = next.creditEvent, viaBinding = next.viaBinding)
             currentPlay?.let {
                 it.creditFinalized = next.creditFinalized
@@ -1000,8 +998,7 @@ class SlopEngine @Inject constructor(
 
     // --- suspend / moderation verdicts / delete --------------------------------------
 
-    /** Deck quick-suspend: a suspended slop can't play until restored. */
-    /** Sets the NSFW flag on the stored doc and refreshes the registry entry. */
+    /** The NSFW flag — glassed cards in the dashboard; the owner's write. */
     fun setNsfw(name: String, nsfw: Boolean): Boolean {
         val entry = registered[name] ?: return false
         if (!slopDao.update(name, SlopPatch(nsfw = nsfw)).let { it != null }) return false
@@ -1010,15 +1007,9 @@ class SlopEngine @Inject constructor(
         return true
     }
 
-    fun suspend(name: String, value: Boolean): Boolean {
-        val entry = registered[name] ?: return false
-        entry.suspended = value
-        slopDao.update(name, SlopPatch(suspended = value))
-        if (value) pullFromPublic(name, "suspended") // the verdict outranks publishing
-        events.broadcast("registry", mapOf("registered" to registered.values.toList()))
-        events.broadcast("note", mapOf("text" to "${entry.title} ${if (value) "suspended" else "restored"}"))
-        return true
-    }
+    // (The record-level suspend is RETIRED — the 2026-12-11 ruling: the
+    // per-channel Enabled toggle is the trigger on/off; the superuser deletes.)
+
 
     /** The pane's mulligan readout: the grace window, the used count, and
      *  whether regeneration is currently free. The UI's countdown advertises
@@ -1431,7 +1422,7 @@ class SlopEngine @Inject constructor(
 
     /**
      * The owner's (or a superuser's) publish / unpublish. Leaving PRIVATE
-     * requires APPROVED and not suspended; the share link is the record's
+     * requires APPROVED; the share link is the record's
      * PERMANENT ID (the designer's ruling, 2026-12-10) — nothing is minted
      * and nothing retires, so going PRIVATE 404s the same link and returning
      * re-arms it. When a published slop goes PRIVATE, every bookmark and
@@ -1446,7 +1437,6 @@ class SlopEngine @Inject constructor(
         if (state !in visibilities) return mapOf("ok" to false, "error" to "unknown visibility")
         if (doc.hidden) return mapOf("ok" to false, "error" to "a deleted slop cannot be published")
         if (doc.moderation != Slop.MODERATION_APPROVED) return mapOf("ok" to false, "error" to "only approved slops can be published")
-        if (doc.suspended) return mapOf("ok" to false, "error" to "a suspended slop cannot be published")
         // The permalink is the record's id: no minting, no rotation, no
         // retiring. The two-state ruling (2026-12-10): PUBLIC \u2192 UNLISTED
         // PRESERVES every binding and bookmark (confirmed \u2014 the permalink
@@ -1471,9 +1461,9 @@ class SlopEngine @Inject constructor(
      */
     private fun pullFromPublic(name: String, why: String) {
         // The two-state ruling (2026-12-10): there is no PRIVATE to pull to.
-        // A moderation verdict (reject/suspend) flips the slop UNLISTED —
+        // A moderation verdict (reject) flips the slop UNLISTED —
         // out of the public list — while the share page itself is gated by
-        // the MODERATION state (a rejected or suspended slop 404s), and every
+        // the MODERATION state (a rejected slop 404s), and every
         // binding goes inert through the existing moderation checks.
         val doc = slopDao.findByName(name) ?: return
         if (doc.visibility == Slop.VISIBILITY_UNLISTED) return
@@ -1512,8 +1502,8 @@ class SlopEngine @Inject constructor(
             ?: slopDao.findById(tokenOrName)
             ?: return null
         // Moderation gates the share page (the two-state ruling): there is
-        // no private state — a hidden, rejected, or suspended slop 404s.
-        if (doc.hidden || doc.moderation == Slop.MODERATION_REJECTED || doc.moderation == Slop.MODERATION_SUSPENDED || doc.suspended) return null
+        // no private state — a hidden or rejected slop 404s.
+        if (doc.hidden || doc.moderation == Slop.MODERATION_REJECTED) return null
         // The permalink (the designer's ruling, 2026-12-10): PUBLIC carries the
         // canonical name link; everything else carries the record's ID —
         // permanent, nothing minted. A legacy token still resolves this
@@ -1558,6 +1548,12 @@ class SlopEngine @Inject constructor(
         // derived — one cache read per card, no per-card fan-out.
         "hearts" to heartCounts(doc),
         // Per-requester, from this channel's trigger assignment.
+        // The superuser's extended read (2026-12-11): the deleted state rides
+        // the card so the recover-and-republish flow is usable in place. It
+        // reads FALSE on every ordinary card (a hidden doc never reaches one);
+        // TRUE only ever appears inside a deleted view, where the merge
+        // filters guarantee the viewer is the owner or a superuser.
+        "deleted" to (doc.hidden),
         "bound" to (binding?.enabled == true && binding.triggers.isNotEmpty()),
         "bookmarked" to (binding?.bookmarked == true),
         // Per-requester: the viewer's own emote (lowercase wire form; null when anonymous).
@@ -1592,8 +1588,36 @@ class SlopEngine @Inject constructor(
         limit: Int = 24,
         channel: String? = null,
         viewer: dev.slopbot.element.model.ReactionActor? = null,
+        includeDeleted: Boolean = false,
+        includeUnlisted: Boolean = false,
     ): Map<String, Any?> {
+        // The feed: the public feed by default; with includeDeleted the
+        // viewer's OWN hidden slops merge in (the superuser gets every
+        // hidden slop — they can recover any of them).
         var docs = slopDao.listPublic().asSequence()
+        // The deleted view (the 2026-12-11 ruling): with includeDeleted, a
+        // viewer's OWN hidden slops merge back in — never anyone else's. A
+        // SUPERUSER additionally sees ALL hidden slops (recoverable) and can
+        // flip any of them PUBLIC. The superuser's extended read also carries
+        // further filtering options — other visibility classes (unlisted
+        // slops in the list, for example) surface only to them.
+        val suSeeAll = viewer?.superuser == true
+        if (includeDeleted && viewer != null) {
+            val hidden = slopDao.list().asSequence().filter { it.hidden &&
+                (suSeeAll || it.streamer?.login.equals(viewer.login ?: "", ignoreCase = true)) }
+            docs = (docs + hidden)   // a superuser gets every hidden slop; anyone else only their own
+        }
+        // The superuser's unlisted view (the 2026-12-11 remark): UNLISTED
+        // records join the list for a superuser only — everyone else's list
+        // stays the public feed, and the permalink remains the only ordinary
+        // path to an unlisted slop.
+        if (includeUnlisted && suSeeAll) {
+            val unlisted = slopDao.list().asSequence().filter {
+                !it.hidden && it.visibility == Slop.VISIBILITY_UNLISTED &&
+                    it.moderation == Slop.MODERATION_APPROVED
+            }
+            docs = (docs + unlisted)
+        }
         val query = q?.trim()?.lowercase().orEmpty()
         if (query.isNotEmpty()) {
             docs = docs.filter { d ->
@@ -1672,14 +1696,14 @@ class SlopEngine @Inject constructor(
     /**
      * The visibility gate: PUBLIC and UNLISTED slops are reactable by any
      * signed-in user; a PRIVATE slop is the owner's own surface; and hidden,
-     * rejected, suspended, or pending slops stay reactable only through the
+     * rejected, or pending slops stay reactable only through the
      * owner's surface (or a superuser's — SUPERUSER is comprehensive).
      */
     private fun reactionGate(doc: Slop, actor: dev.slopbot.element.model.ReactionActor): Boolean {
         if (actor.superuser) return true
         val owner = doc.streamer?.login?.equals(actor.login ?: "", ignoreCase = true) == true
         if (owner) return true
-        if (doc.hidden || doc.suspended) return false
+        if (doc.hidden || doc.moderation != Slop.MODERATION_APPROVED) return false
         if (doc.moderation != Slop.MODERATION_APPROVED) return false
         return doc.visibility == Slop.VISIBILITY_PUBLIC || doc.visibility == Slop.VISIBILITY_UNLISTED
     }
@@ -1737,7 +1761,7 @@ class SlopEngine @Inject constructor(
         if (viewer == null || !reactionGate(doc, viewer) || reactionHiddenFrom(doc, viewer)) {
             if (viewer != null) return mapOf("error" to "not reactable")
             // Anonymous: the open read stands only for the open surfaces.
-            if (doc.hidden || doc.suspended || doc.moderation != Slop.MODERATION_APPROVED ||
+            if (doc.hidden || doc.moderation != Slop.MODERATION_APPROVED ||
                 (doc.visibility != Slop.VISIBILITY_PUBLIC && doc.visibility != Slop.VISIBILITY_UNLISTED)
             ) return mapOf("error" to "not reactable")
         }
@@ -2042,7 +2066,6 @@ class SlopEngine @Inject constructor(
         title = entry.title,
         author = entry.author,
         short = entry.short,
-        suspended = entry.suspended,
         pending = entry.pending,
         moderationLevel = entry.moderationLevel,
         cooldownSeconds = entry.cooldownSeconds,
@@ -2916,7 +2939,7 @@ class SlopEngine @Inject constructor(
         val entry = registered[name] ?: return "not_found" to null
         val httpTrigger = entry.triggers.firstOrNull { it.type == "http" && it.enabled }
             ?: return "refused" to null
-        if (entry.suspended || entry.pending || entry.moderation == Slop.MODERATION_REJECTED) {
+        if (entry.pending || entry.moderation == Slop.MODERATION_REJECTED) {
             return "refused" to null
         }
         val cooled = cooldowns.onCooldown(name)

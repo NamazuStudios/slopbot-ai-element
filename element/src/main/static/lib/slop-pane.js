@@ -199,21 +199,13 @@
     stage.appendChild(b);
   }
 
-  const visLabel = (v) => ({ PRIVATE: 'Private', PUBLIC: 'Public', UNLISTED: 'Unlisted' }[v] || v);
-  const visTitle = (v) => ({
-    PRIVATE: 'only you — the slop stays in your library',
-    PUBLIC: 'listed in the public gallery — any streamer can assign it triggers',
-    UNLISTED: 'not listed — reachable only through its direct share link',
-  }[v] || '');
-  function publishNote(approved, enabled) {
-    if (!approved) return 'approve the slop before sharing it';
-    if (!enabled) return 'a suspended slop cannot be published';
-    return 'public slops are listed in the gallery; unlisted ones travel by link only';
-  }
+  // (visLabel/visTitle/publishNote are retired with the two-state ruling:
+  //  the ONE Public checkbox toasts its own state, and there is no private
+  //  state and no suspended state left to explain — 2026-12-11.)
 
   async function openSlopSettings(name) {
     window.__lastPreviewTrigger = undefined; // a fresh pane starts at base state
-    const slop = host.currentSlops().find((s) => s.name === name) || { name, title: name, enabled: true, nsfw: false };
+    const slop = host.currentSlops().find((s) => s.name === name) || { name, title: name, nsfw: false };
     let list = [];
     let cooldownSeconds = null;
     let slopCommand = true;
@@ -272,9 +264,12 @@
     backdrop.className = 'confirm-backdrop';
     backdrop.innerHTML = `
       <div class="slop-modal">
-        <!-- The header restructure (the designer's 2026-12-10 rulings):
+        <!-- The header (the designer's rulings, 2026-12-10/11):
              Row 1: the title + the ✕ dismiss (always the upper right).
-             Row 2: the verdict actions LEFT, the heart + share RIGHT. -->
+             Row 2: the verdict actions LEFT — Accept/Close, Reject, Delete,
+             Regenerate, height-matched to the heart strip — with the heart
+             and bookmark RIGHT. The 🔗 share rides the PREVIEW COLUMN's own
+             top-right corner, not the panel header. -->
         <div class="spt-head">
           <h4><span class="ttl" data-title>${title}</span><button class="pencil" data-pencil title="rename this slop">✎</button></h4>
           <button class="x" data-x="close" title="close">✕</button>
@@ -289,7 +284,6 @@
           <span class="spt-head-actions">
             ${REACT ? SLOP.heart.html(name, 'hdr', regEntry.reactionCount ?? 0, regEntry.mine ?? false) : ''}
             <button type="button" class="x bm-slot" data-bm-slot hidden title="bookmark"></button>
-            ${REACT ? `<button type="button" class="x" data-permalink title="the permanent share link — opens it, with a copy button">🔗</button>` : ''}
           </span>
         </div>
         <div class="spt-cols">
@@ -297,40 +291,35 @@
             ${mulligan?.free ? `<div class="mulligan-topline" data-mulligan-countdown data-grace-remaining="${mulligan.graceRemainingMs ?? 0}">Free Regeneration Available for ${fmtMMS(Math.floor((mulligan.graceRemainingMs ?? 0) * 2 / 3 / 1000))}</div>` : ''}
             <div class="spt-stage" data-stage>
               <span class="scene-title">${title}</span>
+              <button type="button" class="x stage-share" data-permalink title="the permanent share link — opens it, with a copy button">🔗</button>
               <button class="play" title="preview this slop"><span>▶</span></button>
             </div>
             <div class="spt-test">
               <div class="lbl">Test a chat line — Enter sends it to the running slop; a matching trigger plays it</div>
               <input class="set-input" data-test placeholder="e.g. I love raccoons" spellcheck="false" autocomplete="off">
             </div>
+            <!-- The record-level "Slop enabled" row is RETIRED (the
+                 2026-12-11 ruling): Enabled is a TRIGGER function — the
+                 per-channel toggle rides the triggers column's header, and
+                 the record has no separate suspend (a superuser deletes). -->
             <div class="spt-enabled card set-card">
               <div class="set-row">
-            <div class="lab"><b>Slop enabled</b><span>a disabled slop cannot be triggered and won't appear in the !slop search</span></div>
-            <div class="set-ctl"><input type="checkbox" data-slop-enabled class="spt-check" ${slop.enabled !== false ? 'checked' : ''}></div>
-          </div>
-          <div class="set-row" style="margin-top:.6rem; padding-top:.6rem; border-top:1px solid var(--line);">
-            <div class="lab"><b>NSFW</b><span>the card renders glassed in the dashboard until revealed</span></div>
-            <div class="set-ctl"><input type="checkbox" data-nsfw class="spt-check" ${slop.nsfw ? 'checked' : ''}></div>
-          </div>
-          <!-- Sharing (the public-slops design): the visibility control and the
-               share link — the owner's alone; publishing needs an approved,
-               unsuspended slop. The Sure? morph confirms the revealing change. -->
-          <div class="set-row" style="margin-top:.6rem; padding-top:.6rem; border-top:1px solid var(--line);" data-sharing>
-            <div class="lab"><b>Public</b><span>public slops are available for everyone to use</span></div>
-            <div class="set-ctl" style="display:flex; align-items:center;">
-              <input type="checkbox" class="spt-check" data-vis="PUBLIC" ${regEntry.visibility === 'PUBLIC' ? 'checked' : ''} style="width:18px; height:18px; accent-color:var(--pink); cursor:pointer;" title="public slops are available for everyone to use">
+                <div class="lab"><b>NSFW</b><span>the card renders glassed in the dashboard until revealed</span></div>
+                <div class="set-ctl"><input type="checkbox" data-nsfw class="spt-check" ${slop.nsfw ? 'checked' : ''}></div>
+              </div>
+              <!-- Sharing (the public-slops design): the ONE Public toggle —
+                   a checkbox. Publishing needs an APPROVED slop; unlisting
+                   PRESERVES every binding and bookmark. -->
+              <div class="set-row" style="margin-top:.6rem; padding-top:.6rem; border-top:1px solid var(--line);" data-sharing>
+                <div class="lab"><b>Public</b><span>public slops are available for everyone to use</span></div>
+                <div class="set-ctl" style="display:flex; align-items:center;">
+                  <input type="checkbox" class="spt-check" data-vis="PUBLIC" ${regEntry.visibility === 'PUBLIC' ? 'checked' : ''} title="public slops are available for everyone to use">
+                </div>
+              </div>
             </div>
-          </div>
-          <!-- The Share Link + Copy row is RETIRED (the 2026-12-10 ruling):
-               the 🔗 in the header is the one share affordance. -->
-          </div>
-        </div>
-            <!-- the informational readout (the 2026-12-08 ruling): below NSFW,
-                 read-only -->
             <!-- the informational readout (the 2026-12-08 rulings): two framed
                  boxes — the stats on the left, the ORIGINAL PROMPT in full on
-                 the right, with the mulligan countdown when the free window
-                 is open (displayed at 2/3 of the real grace) -->
+                 the right -->
             <div class="spt-info">
               <div class="spt-info-box" data-stats>
                 <div class="row-info"><span class="k">moderation</span><span>${moderation.toLowerCase()}</span></div>
@@ -348,16 +337,22 @@
             </div>
           </div>
           <div class="spt-right">
-            <div class="spt-right-head" style="justify-content:space-between;">
-            <span class="trig-label" style="font-size:.95rem; font-weight:700; color:#fff;">Triggers</span>
-            <label class="spt-kv" title="Enabled is a TRIGGER function (per-channel): off keeps the triggers but this slop cannot fire on this channel">
-              <input type="checkbox" class="spt-check" data-channel-enabled ${slop.enabled !== false ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--pink);"> Enabled
-            </label>
-          </div>
-          <label class="spt-cd" style="display:flex; justify-content:flex-end; color:var(--muted); font-size:.76rem; margin:.15rem 0 .3rem;" title="the per-channel cooldown between plays on this channel">
-            cooldown <input class="set-input" type="text" inputmode="numeric" data-cd value="${regEntry.cooldownSeconds ?? 60}" style="width:52px; padding:.1rem .3rem; font-size:.76rem;">
-          </label>
-</div>
+            <!-- The triggers column (the 2026-12-11 rulings): the "Triggers"
+                 heading sits at the TOP of ITS OWN column, left-aligned —
+                 with Enabled (a TRIGGER function: per-channel, saved through
+                 the binding route) and the cooldown in the SAME header row. -->
+            <div class="spt-right-head">
+              <span class="trig-label">Triggers</span>
+              <span class="spt-right-ctl">
+                <label class="spt-kv" title="Enabled is a TRIGGER function (per-channel): off keeps the triggers but this slop cannot fire on this channel — saved immediately through the binding route">
+                  <input type="checkbox" class="spt-check" data-channel-enabled ${channelEnabled !== false ? 'checked' : ''}> Enabled
+                </label>
+                <label class="spt-cd" title="the per-channel cooldown between plays on this channel — 0 is off">
+                  cooldown <button type="button" class="toggle${(cooldownSeconds ?? 60) > 0 ? ' on' : ''}" data-cooldown-toggle title="the per-channel cooldown — click to turn it off (0) or on"></button>
+                  <input class="set-input" type="text" inputmode="numeric" data-cooldown value="${cooldownSeconds ?? 60}">
+                </label>
+              </span>
+            </div>
             <div class="spt-list"></div>
             <div class="spt-add">
               <select class="set-input" data-add-type>
@@ -367,9 +362,7 @@
             </div>
             <!-- The button row lives INSIDE the right column (it saves the
                  triggers) but pins to the BOTTOM of the row — level with the
-                 left column's last content, adding no space below the grid
-                 (the 2026-12-08 ruling: the stretched right column's list
-                 flexes to absorb the difference). -->
+                 left column's last content (the 2026-12-08 ruling). -->
             <div class="spt-btnrow">
               <button class="btn ghost" data-x="cancel">Cancel</button>
               <button class="btn" data-x="save">Close</button>
@@ -381,21 +374,38 @@
     // Wire the reaction row where the renderer exists (the dashboard; the
     // deck never mounts it — the design's never-on-stream rule).
     if (REACT) SLOP.heart.bind(backdrop);
-    // The per-channel Enabled toggle (a TRIGGER function): rides the binding.
+    // The modal handle comes FIRST — every wiring below hangs off it. (The
+    // 2026-12-11 fix: the old order touched `modal` before its declaration,
+    // and that TDZ throw killed EVERY handler after it — the verdicts, Save,
+    // and the ✕ all rendered dead.)
+    const modal = backdrop.querySelector('.slop-modal');
+    const listBox = modal.querySelector('.spt-list');
+    const nsfwBox = modal.querySelector('[data-nsfw]');
+    // --- sharing (the public-slops design): the ONE Public checkbox -----------
+    // (The Share Link row is retired; the 🔗 on the preview's corner is the
+    // one share affordance.)
+    let visibility = regEntry.visibility || 'UNLISTED';
+    const canPublish = accepted && !rejected;
+    // The per-channel Enabled toggle (the designer's rulings, 2026-12-10/11):
+    // a TRIGGER function — on/off on YOUR channel while PRESERVING the
+    // triggers, saved IMMEDIATELY through the binding route (the same PUT
+    // the trigger editor saves through). The record-level suspend is
+    // retired; a superuser deletes. Optimistic, reverted on failure.
     const chEnabledBox = modal.querySelector('[data-channel-enabled]');
     if (chEnabledBox) {
       chEnabledBox.checked = channelEnabled !== false;
-      chEnabledBox.addEventListener('change', () => { channelEnabled = chEnabledBox.checked; saveBtn.classList.add('dirty-btn'); saveBtn.disabled = false; });
+      chEnabledBox.addEventListener('change', async () => {
+        const target = chEnabledBox.checked;
+        try {
+          await host.api(`/slop/api/slop/bindings/${encodeURIComponent(name)}`, { method: 'PUT', body: { enabled: target } });
+          channelEnabled = target;
+          host.toast(target ? 'Enabled — this slop can fire on your stream.' : 'Disabled on your stream — the triggers stay saved.');
+        } catch (e) {
+          chEnabledBox.checked = !target;  // revert — the save failed
+          host.toast('Could not change Enabled: ' + e.message, true);
+        }
+      });
     }
-    const modal = backdrop.querySelector('.slop-modal');
-    const listBox = modal.querySelector('.spt-list');
-    const enabledBox = modal.querySelector('[data-slop-enabled]');
-    const nsfwBox = modal.querySelector('[data-nsfw]');
-    // --- sharing (the public-slops design): visibility + share link -----------
-    const sharingRow = modal.querySelector('[data-sharing]');
-    // (The Share Link row is retired; the 🔗 header popup is the affordance.)
-    let visibility = regEntry.visibility || 'PRIVATE';
-    const canPublish = accepted && slop.enabled !== false && !rejected;
     const visButtons = [...modal.querySelectorAll('[data-vis]')];
     function paintSharing() {
       // The ONE Public toggle (2026-12-10): ON = public, OFF = unlisted —
@@ -427,28 +437,9 @@
         paintSharing();
       });
     }
-    paintSharing();
-    for (const b of visButtons) {
-      b.addEventListener('click', async () => {
-        if (b.disabled) return;
-        // The two-click Sure? standard (publishing is a revealing action).
-        if (b.dataset.armed !== '1') {
-          b.dataset.armed = '1'; b.textContent = 'sure?';
-          setTimeout(() => { if (b.dataset.armed === '1') { b.dataset.armed = ''; paintSharing(); } }, 2000);
-          return;
-        }
-        b.dataset.armed = '';
-        try {
-          await host.api(`/slop/api/slop/${encodeURIComponent(name)}/visibility`, { method: 'POST', body: { visibility: b.dataset.vis } });
-          visibility = b.dataset.vis;
-          regEntry.visibility = visibility;
-          host.toast(`${visLabel(visibility)} — ${visTitle(visibility)}`);
-          host.reload?.();
-        } catch (e) { host.toast('Could not change sharing: ' + e.message, true); }
-        paintSharing();
-      });
-    }
-    // (The Copy button is retired with the Share Link row.)
+    // (The stale click handler is retired — a checkbox's change event IS the
+    // affordance; the old armed-'sure?' path double-fired beside it and
+    // forced PUBLIC on every second click. 2026-12-11.)
     // The 🔗 share popup (the designer's ruling, 2026-12-10): a small dialog
     // carrying the DIRECT PERMALINK — clicking the link opens it in a new
     // tab, and a copy button sits beside it. The permalink is the record's
@@ -513,7 +504,7 @@
     // the moment something changes (trigger edits, adds/removes, toggles,
     // tiers, the cooldown). Cancel applies the Sure? standard when there are
     // unsaved changes. The immediately-saving controls (the title pencil,
-    // the enabled/NSFW toggles, the test-chat box) never dirty the pane.
+    // the NSFW/Enabled/sharing toggles, the test-chat box) never dirty the pane.
     let dirty = false;
     const saveBtn = modal.querySelector('[data-x="save"]');
     const markDirty = () => {
@@ -521,7 +512,7 @@
       dirty = true;
       if (saveBtn) { saveBtn.textContent = 'Save'; saveBtn.classList.add('dirty-btn'); }
     };
-    const IMMEDIATE_SAVE = '[data-slop-enabled], [data-nsfw], [data-test], .spt-head input, [data-reject-reason]';
+    const IMMEDIATE_SAVE = '[data-nsfw], [data-test], .spt-head input, [data-reject-reason], [data-channel-enabled], [data-vis]';
     modal.addEventListener('input', (e) => { if (!e.target.closest?.(IMMEDIATE_SAVE)) markDirty(); });
     modal.addEventListener('change', (e) => { if (!e.target.closest?.(IMMEDIATE_SAVE)) markDirty(); });
 
@@ -675,14 +666,6 @@
     }
     paint();
 
-    enabledBox.addEventListener('change', () => {
-      slop.enabled = enabledBox.checked;
-      if (loaded) {
-        host.api(`/slop/api/slop/suspend/${encodeURIComponent(name)}`, { body: { suspended: !enabledBox.checked } })
-          .then(() => host.toast(enabledBox.checked ? 'Enabled.' : 'Disabled — it can no longer be triggered.'))
-          .catch((e) => host.toast('Suspend failed: ' + e.message, true));
-      }
-    });
     nsfwBox.addEventListener('change', () => {
       slop.nsfw = nsfwBox.checked;
       if (loaded) {
@@ -1040,7 +1023,7 @@
   if (document.getElementById('slop-pane-style')) return;
   var st = document.createElement('style');
   st.id = 'slop-pane-style';
-  st.textContent = ":where(:root) {\n  --line: #2a3570; --muted: #8a93c8; --panel: #141a45; --panel-2: #0a0f2c;\n  --pink: #ff0099; --pink-soft: #ff7ac2; --warn: #ffd166;\n}\n.slop-modal {\n      width: min(80vw, 1180px); max-height: calc(100vh - 4rem); overflow-y: auto;\n    background: linear-gradient(180deg, var(--panel) 0%, var(--panel-2) 100%);\n    border: 1px solid var(--line); border-radius: 14px;\n    padding: 1.1rem 1.2rem;\n    box-shadow: 0 24px 60px rgba(0, 0, 0, .5);\n}\n.spt-head {\n   display: grid; grid-template-columns: 1fr auto; gap: .8rem; align-items: center; margin-bottom: .4rem;\n}\n.spt-topbtns {\n   display: flex; justify-content: space-between; align-items: center; gap: .6rem; margin-bottom: .8rem;\n}\n.spt-topbtns .spt-tb-left {\n   display: inline-flex; gap: .35rem; align-items: center; flex: none;\n}\n.spt-head h4 {\n   margin: 0; font-size: 1.02rem; display: flex; align-items: center; gap: .5rem; min-width: 0;\n}\n.spt-head h4 .ttl {\n   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;\n}\n.spt-head h4 .pencil {\n   border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: .85rem; padding: .15rem .4rem; border-radius: 6px; flex: none;\n}\n.spt-head h4 .pencil:hover {\n   color: #fff; background: rgba(255,255,255,.08);\n}\n.spt-head .x:hover {\n   color: #fff; background: rgba(255,255,255,.08);\n}\n.spt-head-actions {\n   display: inline-flex; gap: .3rem; align-items: center; flex: none;\n}\n.spt-head-actions .spt-hdr-verdict {\n   padding: .25rem .6rem; font-size: .78rem; flex: none;\n}\n.share-pop {\n   width: min(92vw, 520px); padding: .8rem .9rem;\n}\n.share-pop .share-pop-head {\n   display: flex; justify-content: space-between; align-items: center; gap: .5rem;\n}\n.share-pop a.share-link {\n   display: inline-block; color: var(--pink-soft, #ff7ac2); text-decoration: none; flex: 1; min-width: 0;\n   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;\n}\n.share-pop a.share-link:hover { text-decoration: underline; }\n.spt-head-actions .reactions-btn {\n   display: inline-flex; align-items: center; gap: .1rem;\n   border: 1px solid var(--line); border-radius: 999px;\n   padding: .12rem .3rem; font-size: .82rem; color: #fff;\n   background: rgba(10, 15, 44, .5);\n}\n.spt-head-actions .bm-slot, .spt-head-actions [data-bookmark] {\n   border: 0; background: transparent; color: var(--muted); cursor: pointer;\n   font-size: .95rem; padding: .2rem .45rem; border-radius: 6px;\n}\n.spt-head-actions [data-bookmark]:hover { color: #fff; }\n.spt-head-actions [data-bookmark].on { color: var(--pink); }\n.spt-head h4 input.set-input {\n   max-width: 420px;\n}\n.spt-head .x {\n   border: 0; background: transparent; color: var(--muted); font-size: 1.1rem; cursor: pointer; padding: .2rem .5rem; border-radius: 8px;\n}\n.spt-head .x:hover {\n   color: #fff; background: rgba(255,255,255,.08);\n}\n.slop-modal .btn:disabled {\n   opacity: .4; cursor: default;\n}\n.slop-modal .btn.dirty-btn {\n   background: rgba(255, 0, 153, .22); border-color: var(--pink); color: #fff;\n}\n.spt-verdicts {\n   display: flex; gap: .5rem; align-items: center; margin-bottom: .8rem;\n}\n.spt-verdicts .btn {\n   padding: .35rem 1rem;\n}\n.spt-verdicts .btn:disabled {\n   opacity: .4; cursor: default;\n}\n.spt-verdicts .btn.danger {\n   border-color: #ff5c7a; color: #ff5c7a;\n}\n.spt-cols {\n   display: grid; grid-template-columns: 2fr 1fr; gap: 1.1rem; align-items: stretch;\n}\n@media (max-width: 900px) {\n.spt-cols {\n   grid-template-columns: 1fr;\n}\n}}\n.spt-left, .spt-right {\n   min-width: 0;\n}\n.spt-right {\n   border: 1px solid var(--line); border-radius: 12px; padding: .8rem .9rem; background: rgba(10, 15, 44, .35); display: flex; flex-direction: column; min-height: 0;\n}\n.spt-right .spt-list {\n   flex: 1 1 auto; min-height: 0;\n}\n.spt-stage {\n      position: relative; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden;\n    border: 1px solid var(--line); display: grid; place-items: center;\n    background:\n      repeating-linear-gradient(0deg, rgba(255,255,255,.02) 0 2px, transparent 2px 4px),\n      radial-gradient(500px 260px at 65% 20%, #1a2150 0%, transparent 60%),\n      linear-gradient(160deg, #131a45 0%, #0a0f2c 70%);\n}\n.spt-stage .scene-title {\n   font-weight: 800; letter-spacing: .18em; color: #3a4685; text-transform: uppercase; font-size: .82rem;\n}\n.spt-stage .play {\n      position: absolute; inset: 0; display: grid; place-items: center;\n    background: rgba(4, 7, 22, .3); border: 0; cursor: pointer;\n}\n.spt-stage .play span {\n      width: 62px; height: 62px; border-radius: 50%;\n    background: rgba(255, 0, 153, .85); display: grid; place-items: center;\n    font-size: 1.5rem; color: #fff;\n}\n.spt-stage .play:hover span {\n   background: var(--pink);\n}\n.spt-stage iframe {\n   position: absolute; inset: 0; width: 100%; height: 100%; border: 0;\n}\n.spt-row .tst {\n   border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: .1rem .4rem; border-radius: 6px; font-size: .8rem; flex: none;\n}\n.spt-row .tst:hover {\n   color: #fff; background: rgba(255,255,255,.08);\n}\n.spt-list {\n   display: flex; flex-direction: column; gap: .4rem; margin: .6rem 0 .5rem; max-height: 46vh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; padding-right: .2rem;\n}\n.spt-list::-webkit-scrollbar {\n   width: 8px;\n}\n.spt-list::-webkit-scrollbar-track {\n   background: transparent;\n}\n.spt-list::-webkit-scrollbar-thumb {\n   background: var(--line); border-radius: 4px;\n}\n.spt-row {\n      display: flex; flex-direction: column; gap: .3rem;\n    border: 1px solid var(--line); border-radius: 10px; padding: .5rem .7rem;\n    background: rgba(10, 15, 44, .5);\n}\n.spt-row.off {\n   opacity: .45;\n}\n.spt-row.matched {\n   border-color: var(--pink); box-shadow: 0 0 0 1px var(--pink);\n}\n.spt-row .spt-line1 {\n   display: flex; align-items: center; gap: .5rem; cursor: pointer; user-select: none;\n}\n.spt-row .spt-line1 .chev {\n   color: var(--muted); font-size: .7rem; transition: transform .15s; flex: none;\n}\n.spt-row.open .spt-line1 .chev {\n   transform: rotate(90deg);\n}\n.spt-row .spt-line1 b {\n   flex: 1; min-width: 0; font-size: .88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;\n}\n.spt-row .spt-line2 {\n   display: flex; align-items: center; gap: .7rem; padding-left: 1.1rem;\n}\n.spt-row .spt-line2 .det {\n   flex: 1; min-width: 0;\n}\n.spt-row .spt-line2 .det span {\n   color: var(--muted); font-size: .76rem;\n}\n.spt-row .spt-line2 .det span.warn {\n   color: var(--warn);\n}\n.spt-row .spt-line2 .toggle {\n   width: 36px; height: 20px; flex: none;\n}\n.spt-row .spt-line2 .toggle::after {\n   width: 14px; height: 14px; top: 3px; left: 3px;\n}\n.spt-row .spt-line2 .toggle.on::after {\n   left: 19px;\n}\n.spt-row .rm {\n   border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: .95rem; padding: .15rem .45rem; border-radius: 6px; flex: none;\n}\n.spt-row .rm:hover {\n   color: #ff5c7a; background: rgba(255, 59, 92, .12);\n}\n.spt-add {\n   display: flex; gap: .5rem; margin-top: auto; padding-top: .6rem;\n}\n.spt-add select {\n   flex: 1;\n}\n.spt-add button[data-add] {\n   flex: none; min-width: 2.2rem; font-size: 1.05rem; font-weight: 700;\n}\n.spt-test input {\n   width: 100%;\n}\n.spt-test .lbl {\n   color: var(--muted); font-size: .78rem; margin-bottom: .3rem;\n}\n.spt-test {\n   margin: .8rem 0 .4rem;\n}\n.spt-right-head {\n   display: flex; align-items: center; justify-content: flex-end; gap: .6rem; margin-top: .2rem;\n}\n.spt-right-head label.spt-cd {\n   display: inline-flex; align-items: center; gap: .5rem; color: var(--muted); font-size: .76rem;\n}\n.spt-right-head label.spt-cd input {\n   width: 64px;\n}\n.spt-right-head label.spt-cd input:disabled {\n   opacity: .4;\n}\n.spt-info {\n   margin-top: .6rem; color: var(--muted); font-size: .78rem; line-height: 1.5; display: grid; grid-template-columns: minmax(160px, auto) 1fr; gap: .6rem;\n}\n.spt-info b {\n   color: #fff; font-size: .78rem;\n}\n.spt-info .row-info {\n   display: flex; gap: .4rem; align-items: baseline;\n}\n.spt-info .row-info .k {\n   min-width: 78px; color: var(--muted);\n}\n.spt-info-box {\n   border: 1px solid var(--line); border-radius: 10px; padding: .55rem .75rem; background: rgba(10, 15, 44, .35); min-width: 0;\n}\n.spt-info-box .prompt-text {\n   color: #fff; white-space: pre-wrap; word-break: break-word; max-height: 108px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; margin-top: .25rem;\n}\n.mulligan-topline {\n      display: flex; justify-content: flex-end;\n    color: var(--pink-soft, #ff7ac2); font-weight: 600; font-size: .82rem;\n    margin-bottom: .4rem; font-variant-numeric: tabular-nums;\n}\n@media (max-width: 720px) {\n.spt-info {\n   grid-template-columns: 1fr;\n}\n}}\n.slop-modal .btns {\n   display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1rem;\n}\n.slop-modal .react-menu .react-btn.on {\n   border-color: var(--pink); color: #fff; background: rgba(255, 0, 153, .14);\n}\n.spt-btnrow {\n   display: flex; justify-content: flex-end; gap: .6rem; margin-top: .9rem;\n}\n.spt-check {\n   width: 18px; height: 18px; accent-color: var(--pink); cursor: pointer;\n}\n.spt-enabled {\n   margin: .8rem 0 .5rem;\n}\n.spt-row .spt-edit {\n   display: none;\n}\n.spt-row.open .spt-edit {\n   display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; margin-top: .45rem; width: 100%; border-top: 1px solid var(--line); padding-top: .45rem;\n}\n.spt-row .spt-edit .key-wrap {\n   position: relative; width: 100%;\n}\n.spt-row .spt-edit .key-wrap input {\n   width: 100%; padding-right: 2.4rem;\n}\n.spt-row .spt-edit .key-wrap .key-eye {\n      position: absolute; right: .45rem; top: 50%; transform: translateY(-50%);\n    border: 0; background: transparent; color: var(--muted); cursor: pointer;\n    font-size: .95rem; padding: .2rem .3rem; border-radius: 6px;\n}\n.spt-row .spt-edit .key-wrap .key-eye:hover {\n   color: #fff; background: rgba(255,255,255,.08);\n}\n.spt-row .spt-edit .key-actions {\n   display: flex; justify-content: flex-end; gap: .4rem; width: 100%;\n}\n.spt-row .spt-edit select {\n   width: auto; min-width: 118px;\n}\n.spt-row .spt-edit input[data-patterns] {\n   flex: 1; min-width: 160px;\n}\n.spt-row .spt-edit .spt-kv {\n   display: inline-flex; align-items: center; gap: .45rem; color: var(--muted); font-size: .8rem;\n}\n.spt-row .spt-edit .spt-tier {\n      display: inline-flex; align-items: center; gap: .35rem;\n    color: var(--muted); font-size: .8rem; font-weight: 600;\n    border: 1px solid var(--line); border-radius: 999px; padding: .25rem .7rem;\n    background: transparent; cursor: pointer; font-family: inherit;\n}\n.spt-row .spt-edit .spt-tier:hover {\n   color: #fff;\n}\n.spt-row .spt-edit .spt-tier.on {\n   border-color: var(--pink); color: #fff; background: rgba(255, 0, 153, .14);\n}\n.spt-list.disabled-list {\n   opacity: .5;\n}\n.spt-row .det span.warn {\n   color: var(--warn);\n}\ninput.err {\n   border-color: #ff5c7a !important;\n}\n.spt-save-hint {\n   color: #ff5c7a; font-size: .8rem; margin-top: .6rem; display: none;\n}\n.spt-save-hint.show {\n   display: block;\n}\n/* The Public checkbox (2026-12-11): the sharing control is a CHECKBOX. */\n.slop-modal input[type=\"checkbox\"][data-vis] {\n   width: 18px; height: 18px; accent-color: var(--pink); cursor: pointer;\n}\n.slop-modal input[type=\"checkbox\"][data-vis]:disabled {\n   opacity: .4; cursor: default;\n}";
+  st.textContent = ":where(:root) {\n  --line: #2a3570; --muted: #8a93c8; --panel: #141a45; --panel-2: #0a0f2c;\n  --pink: #ff0099; --pink-soft: #ff7ac2; --warn: #ffd166;\n}\n.slop-modal {\n      width: min(80vw, 1180px); max-height: calc(100vh - 4rem); overflow-y: auto;\n    background: linear-gradient(180deg, var(--panel) 0%, var(--panel-2) 100%);\n    border: 1px solid var(--line); border-radius: 14px;\n    padding: 1.1rem 1.2rem;\n    box-shadow: 0 24px 60px rgba(0, 0, 0, .5);\n}\n.spt-head {\n   display: grid; grid-template-columns: 1fr auto; gap: .8rem; align-items: center; margin-bottom: .4rem;\n}\n.spt-topbtns {\n   display: flex; justify-content: space-between; align-items: center; gap: .6rem; margin-bottom: .8rem;\n}\n.spt-topbtns .spt-tb-left {\n   display: inline-flex; gap: .35rem; align-items: center; flex: none;\n}\n.spt-head h4 {\n   margin: 0; font-size: 1.02rem; display: flex; align-items: center; gap: .5rem; min-width: 0;\n}\n.spt-head h4 .ttl {\n   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;\n}\n.spt-head h4 .pencil {\n   border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: .85rem; padding: .15rem .4rem; border-radius: 6px; flex: none;\n}\n.spt-head h4 .pencil:hover {\n   color: #fff; background: rgba(255,255,255,.08);\n}\n.spt-head .x:hover {\n   color: #fff; background: rgba(255,255,255,.08);\n}\n.spt-head-actions {\n   display: inline-flex; gap: .3rem; align-items: center; flex: none;\n}\n.spt-topbtns .spt-hdr-verdict {\n   padding: .18rem .55rem; font-size: .8rem; flex: none; line-height: 1.2;\n}\n.share-pop {\n   width: min(92vw, 520px); padding: .8rem .9rem;\n}\n.share-pop .share-pop-head {\n   display: flex; justify-content: space-between; align-items: center; gap: .5rem;\n}\n.share-pop a.share-link {\n   display: inline-block; color: var(--pink-soft, #ff7ac2); text-decoration: none; flex: 1; min-width: 0;\n   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;\n}\n.share-pop a.share-link:hover { text-decoration: underline; }\n.spt-head-actions .reactions-btn {\n   display: inline-flex; align-items: center; gap: .1rem;\n   border: 1px solid var(--line); border-radius: 999px;\n   padding: .12rem .3rem; font-size: .82rem; color: #fff;\n   background: rgba(10, 15, 44, .5);\n}\n.spt-head-actions .bm-slot, .spt-head-actions [data-bookmark] {\n   border: 0; background: transparent; color: var(--muted); cursor: pointer;\n   font-size: .95rem; padding: .2rem .45rem; border-radius: 6px;\n}\n.spt-head-actions [data-bookmark]:hover { color: #fff; }\n.spt-head-actions [data-bookmark].on { color: var(--pink); }\n.spt-head h4 input.set-input {\n   max-width: 420px;\n}\n.spt-head .x {\n   border: 0; background: transparent; color: var(--muted); font-size: 1.1rem; cursor: pointer; padding: .2rem .5rem; border-radius: 8px;\n}\n.spt-head .x:hover {\n   color: #fff; background: rgba(255,255,255,.08);\n}\n.slop-modal .btn:disabled {\n   opacity: .4; cursor: default;\n}\n.slop-modal .btn.dirty-btn {\n   background: rgba(255, 0, 153, .22); border-color: var(--pink); color: #fff;\n}\n.spt-verdicts {\n   display: flex; gap: .5rem; align-items: center; margin-bottom: .8rem;\n}\n.spt-verdicts .btn {\n   padding: .35rem 1rem;\n}\n.spt-verdicts .btn:disabled {\n   opacity: .4; cursor: default;\n}\n.spt-verdicts .btn.danger {\n   border-color: #ff5c7a; color: #ff5c7a;\n}\n.spt-cols {\n   display: grid; grid-template-columns: 2fr 1fr; gap: 1.1rem; align-items: stretch;\n}\n@media (max-width: 900px) {\n.spt-cols {\n   grid-template-columns: 1fr;\n}\n}}\n.spt-left, .spt-right {\n   min-width: 0;\n}\n.spt-right {\n   border: 1px solid var(--line); border-radius: 12px; padding: .8rem .9rem; background: rgba(10, 15, 44, .35); display: flex; flex-direction: column; min-height: 0;\n}\n.spt-right .spt-list {\n   flex: 1 1 auto; min-height: 0;\n}\n.spt-stage {\n      position: relative; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden;\n    border: 1px solid var(--line); display: grid; place-items: center;\n    background:\n      repeating-linear-gradient(0deg, rgba(255,255,255,.02) 0 2px, transparent 2px 4px),\n      radial-gradient(500px 260px at 65% 20%, #1a2150 0%, transparent 60%),\n      linear-gradient(160deg, #131a45 0%, #0a0f2c 70%);\n}\n.spt-stage .scene-title {\n   font-weight: 800; letter-spacing: .18em; color: #3a4685; text-transform: uppercase; font-size: .82rem;\n}\n.spt-stage .play {\n      position: absolute; inset: 0; display: grid; place-items: center;\n    background: rgba(4, 7, 22, .3); border: 0; cursor: pointer;\n}\n.spt-stage .play span {\n      width: 62px; height: 62px; border-radius: 50%;\n    background: rgba(255, 0, 153, .85); display: grid; place-items: center;\n    font-size: 1.5rem; color: #fff;\n}\n.spt-stage .play:hover span {\n   background: var(--pink);\n}\n.spt-stage iframe {\n   position: absolute; inset: 0; width: 100%; height: 100%; border: 0;\n}\n.spt-row .tst {\n   border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: .1rem .4rem; border-radius: 6px; font-size: .8rem; flex: none;\n}\n.spt-row .tst:hover {\n   color: #fff; background: rgba(255,255,255,.08);\n}\n.spt-list {\n   display: flex; flex-direction: column; gap: .4rem; margin: .6rem 0 .5rem; max-height: 46vh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; padding-right: .2rem;\n}\n.spt-list::-webkit-scrollbar {\n   width: 8px;\n}\n.spt-list::-webkit-scrollbar-track {\n   background: transparent;\n}\n.spt-list::-webkit-scrollbar-thumb {\n   background: var(--line); border-radius: 4px;\n}\n.spt-row {\n      display: flex; flex-direction: column; gap: .3rem;\n    border: 1px solid var(--line); border-radius: 10px; padding: .5rem .7rem;\n    background: rgba(10, 15, 44, .5);\n}\n.spt-row.off {\n   opacity: .45;\n}\n.spt-row.matched {\n   border-color: var(--pink); box-shadow: 0 0 0 1px var(--pink);\n}\n.spt-row .spt-line1 {\n   display: flex; align-items: center; gap: .5rem; cursor: pointer; user-select: none;\n}\n.spt-row .spt-line1 .chev {\n   color: var(--muted); font-size: .7rem; transition: transform .15s; flex: none;\n}\n.spt-row.open .spt-line1 .chev {\n   transform: rotate(90deg);\n}\n.spt-row .spt-line1 b {\n   flex: 1; min-width: 0; font-size: .88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;\n}\n.spt-row .spt-line2 {\n   display: flex; align-items: center; gap: .7rem; padding-left: 1.1rem;\n}\n.spt-row .spt-line2 .det {\n   flex: 1; min-width: 0;\n}\n.spt-row .spt-line2 .det span {\n   color: var(--muted); font-size: .76rem;\n}\n.spt-row .spt-line2 .det span.warn {\n   color: var(--warn);\n}\n.spt-row .spt-line2 .toggle {\n   width: 36px; height: 20px; flex: none;\n}\n.spt-row .spt-line2 .toggle::after {\n   width: 14px; height: 14px; top: 3px; left: 3px;\n}\n.spt-row .spt-line2 .toggle.on::after {\n   left: 19px;\n}\n.spt-row .rm {\n   border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: .95rem; padding: .15rem .45rem; border-radius: 6px; flex: none;\n}\n.spt-row .rm:hover {\n   color: #ff5c7a; background: rgba(255, 59, 92, .12);\n}\n.spt-add {\n   display: flex; gap: .5rem; margin-top: auto; padding-top: .6rem;\n}\n.spt-add select {\n   flex: 1;\n}\n.spt-add button[data-add] {\n   flex: none; min-width: 2.4rem; font-size: 1.05rem; font-weight: 700;\n   align-self: stretch; display: grid; place-items: center;\n}\n.spt-test input {\n   width: 100%;\n}\n.spt-test .lbl {\n   color: var(--muted); font-size: .78rem; margin-bottom: .3rem;\n}\n.spt-test {\n   margin: .8rem 0 .4rem;\n}\n.spt-right-head {\n   display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin-top: .2rem;\n}\n.spt-right-head .trig-label {\n   font-size: .95rem; font-weight: 700; color: #fff; white-space: nowrap;\n}\n.spt-right-ctl {\n   display: inline-flex; align-items: center; gap: .7rem; flex: none;\n}\n.spt-right-head label.spt-kv {\n   display: inline-flex; align-items: center; gap: .4rem; color: var(--muted); font-size: .78rem; white-space: nowrap;\n}\n.spt-right-head label.spt-cd {\n   display: inline-flex; align-items: center; gap: .5rem; color: var(--muted); font-size: .76rem; white-space: nowrap;\n}\n.spt-right-head label.spt-cd input {\n   width: 56px;\n}\n.spt-right-head label.spt-cd input:disabled {\n   opacity: .4;\n}\n.slop-modal .toggle {\n   position: relative; width: 36px; height: 20px; border-radius: 999px;\n   border: 1px solid var(--line); background: rgba(255,255,255,.08);\n   cursor: pointer; padding: 0; transition: background .15s, border-color .15s;\n}\n.slop-modal .toggle::after {\n   content: ''; position: absolute; width: 14px; height: 14px; border-radius: 50%;\n   top: 2px; left: 2px; background: var(--muted); transition: left .15s, background .15s;\n}\n.slop-modal .toggle.on { border-color: var(--pink); background: rgba(255, 0, 153, .18); }\n.slop-modal .toggle.on::after { left: 18px; background: var(--pink); }\n.spt-right-head .toggle { width: 30px; height: 17px; }\n.spt-right-head .toggle::after { width: 13px; height: 13px; }\n.spt-right-head .toggle.on::after { left: 15px; }\n.spt-stage .stage-share {\n   position: absolute; top: .45rem; right: .45rem; z-index: 6;\n   border: 1px solid rgba(255,255,255,.14); background: rgba(4, 7, 22, .55);\n   color: #cfd6ff; cursor: pointer; font-size: .9rem; padding: .18rem .5rem; border-radius: 8px;\n}\n.spt-stage .stage-share:hover { color: #fff; background: rgba(4, 7, 22, .75); border-color: rgba(255,255,255,.3); }\n.spt-info {\n   margin-top: .6rem; color: var(--muted); font-size: .78rem; line-height: 1.5; display: grid; grid-template-columns: minmax(160px, auto) 1fr; gap: .6rem;\n}\n.spt-info b {\n   color: #fff; font-size: .78rem;\n}\n.spt-info .row-info {\n   display: flex; gap: .4rem; align-items: baseline;\n}\n.spt-info .row-info .k {\n   min-width: 78px; color: var(--muted);\n}\n.spt-info-box {\n   border: 1px solid var(--line); border-radius: 10px; padding: .55rem .75rem; background: rgba(10, 15, 44, .35); min-width: 0;\n}\n.spt-info-box .prompt-text {\n   color: #fff; white-space: pre-wrap; word-break: break-word; max-height: 108px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; margin-top: .25rem;\n}\n.mulligan-topline {\n      display: flex; justify-content: flex-end;\n    color: var(--pink-soft, #ff7ac2); font-weight: 600; font-size: .82rem;\n    margin-bottom: .4rem; font-variant-numeric: tabular-nums;\n}\n@media (max-width: 720px) {\n.spt-info {\n   grid-template-columns: 1fr;\n}\n}}\n.slop-modal .btns {\n   display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1rem;\n}\n.slop-modal .react-menu .react-btn.on {\n   border-color: var(--pink); color: #fff; background: rgba(255, 0, 153, .14);\n}\n.spt-btnrow {\n   display: flex; justify-content: flex-end; gap: .6rem; margin-top: .9rem;\n}\n.spt-check {\n   width: 18px; height: 18px; accent-color: var(--pink); cursor: pointer;\n}\n.spt-enabled {\n   margin: .8rem 0 .5rem;\n}\n.spt-row .spt-edit {\n   display: none;\n}\n.spt-row.open .spt-edit {\n   display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; margin-top: .45rem; width: 100%; border-top: 1px solid var(--line); padding-top: .45rem;\n}\n.spt-row .spt-edit .key-wrap {\n   position: relative; width: 100%;\n}\n.spt-row .spt-edit .key-wrap input {\n   width: 100%; padding-right: 2.4rem;\n}\n.spt-row .spt-edit .key-wrap .key-eye {\n      position: absolute; right: .45rem; top: 50%; transform: translateY(-50%);\n    border: 0; background: transparent; color: var(--muted); cursor: pointer;\n    font-size: .95rem; padding: .2rem .3rem; border-radius: 6px;\n}\n.spt-row .spt-edit .key-wrap .key-eye:hover {\n   color: #fff; background: rgba(255,255,255,.08);\n}\n.spt-row .spt-edit .key-actions {\n   display: flex; justify-content: flex-end; gap: .4rem; width: 100%;\n}\n.spt-row .spt-edit select {\n   width: auto; min-width: 118px;\n}\n.spt-row .spt-edit input[data-patterns] {\n   flex: 1; min-width: 160px;\n}\n.spt-row .spt-edit .spt-kv {\n   display: inline-flex; align-items: center; gap: .45rem; color: var(--muted); font-size: .8rem;\n}\n.spt-row .spt-edit .spt-tier {\n      display: inline-flex; align-items: center; gap: .35rem;\n    color: var(--muted); font-size: .8rem; font-weight: 600;\n    border: 1px solid var(--line); border-radius: 999px; padding: .25rem .7rem;\n    background: transparent; cursor: pointer; font-family: inherit;\n}\n.spt-row .spt-edit .spt-tier:hover {\n   color: #fff;\n}\n.spt-row .spt-edit .spt-tier.on {\n   border-color: var(--pink); color: #fff; background: rgba(255, 0, 153, .14);\n}\n.spt-list.disabled-list {\n   opacity: .5;\n}\n.spt-row .det span.warn {\n   color: var(--warn);\n}\ninput.err {\n   border-color: #ff5c7a !important;\n}\n.spt-save-hint {\n   color: #ff5c7a; font-size: .8rem; margin-top: .6rem; display: none;\n}\n.spt-save-hint.show {\n   display: block;\n}\n/* The Public checkbox (2026-12-11): the sharing control is a CHECKBOX. */\n.slop-modal input[type=\"checkbox\"][data-vis] {\n   width: 18px; height: 18px; accent-color: var(--pink); cursor: pointer;\n}\n.slop-modal input[type=\"checkbox\"][data-vis]:disabled {\n   opacity: .4; cursor: default;\n}";
   document.head.appendChild(st);
 })();
 
