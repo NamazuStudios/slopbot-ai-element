@@ -83,10 +83,8 @@ window.SLOP = (() => {
     return es;
   }
 
-  // --- the share dialog (the 2026-12-11 ruling): every share affordance --
-  // --- pops the link with copy and open options, never a bare navigate. ---
-  // The pane carries its own copy (it must run on the deck without this
-  // module); this one serves the dashboard cards and the share page.
+  // (The share dialog module retired with the 2026-12-11 copy ruling — one
+  // click copies the link; see the pane and the cards' inline handlers.)
   const shareDialog = (url) => {
     const pop = document.createElement('div');
     pop.className = 'confirm-backdrop';

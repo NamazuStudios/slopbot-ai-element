@@ -1199,13 +1199,21 @@ aside.collapsed .drawer-queues {
     SLOP.heart.bind(grid);
     // The corner bookmark toggles — the same binder, the same binding route.
     SLOP.bookmark.bind(grid);
-    // The card share links: a click pops the dialog (copy + open in a new
-    // tab); the anchor's href stays live for middle/ctrl-click.
+    // The card share links (the 2026-12-11 ruling): ONE click COPIES the
+    // permalink — the glyph flashes ✓ inline; the href stays live for
+    // middle/ctrl-click.
     for (const a of grid.querySelectorAll('[data-share]')) {
       a.addEventListener('click', (e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;  // the modifier path navigates
         e.preventDefault();
-        SLOP.share.dialog(a.href);
+        navigator.clipboard?.writeText(a.href)
+          .then(() => {
+            if (a.dataset.copied) return;
+            a.dataset.copied = '1';
+            a.textContent = '\u2713';
+            setTimeout(() => { a.textContent = '\ud83d\udd17'; delete a.dataset.copied; }, 1200);
+          })
+          .catch(() => SLOP.toast('Copy failed — right-click the link and choose Copy Link Address.', true));
       });
     }
     for (const b of grid.querySelectorAll('[data-public-preview]')) {
