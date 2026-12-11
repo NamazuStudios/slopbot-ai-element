@@ -102,7 +102,11 @@ class McpTools @Inject constructor(
                         "code" to mapOf("type" to "string", "description" to "The slop's JavaScript source"),
                         "creator" to mapOf(
                             "type" to "object",
-                            "description" to "The chat user who prompted (id, login, displayName)",
+                            "description" to "The chat user who prompted: {id, login, displayName}. " +
+                                "id IS THE PROMPTER'S TWITCH ID (the stable credit key — the triggering " +
+                                "event's userId, never a login string); login/displayName are the display " +
+                                "snapshot. The creator is NOT linked to a slopbot account — only the " +
+                                "streamer/owner is. Stamp the Twitch id every time.",
                         ),
                         "agentRemarks" to mapOf(
                             "type" to "array",

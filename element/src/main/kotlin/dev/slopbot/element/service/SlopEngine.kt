@@ -1556,11 +1556,11 @@ class SlopEngine @Inject constructor(
         // TRUE only ever appears inside a deleted view, where the merge
         // filters guarantee the viewer is the owner or a superuser.
         "deleted" to (doc.hidden),
-        // The consolidated views (2026-12-11): `own` picks the card's action
-        // row; the moderation state drives the own card's status pill
-        // (Pending Approval / Rejected / Ready) — never sensitive, and a
-        // public doc is APPROVED by construction anyway.
-        "own" to isOwnRecord(doc, channel),
+        // The consolidated views (2026-12-11): `own` = the record is in this
+        // engine's own library (the registry, hidden included for the deleted
+        // view), session-scoped — it picks the card's action row; the
+        // moderation state drives the status pill.
+        "own" to (channel != null && isLibraryRecord(doc)),
         "moderation" to doc.moderation,
         "bound" to (binding?.enabled == true && binding.triggers.isNotEmpty()),
         "bookmarked" to (binding?.bookmarked == true),
@@ -1579,9 +1579,13 @@ class SlopEngine @Inject constructor(
         "count" to doc.reactionCount,
     )
 
-    /** The viewer-owns test the consolidated views ride (a login match). */
-    private fun isOwnRecord(doc: Slop, channel: String?): Boolean =
-        channel != null && doc.streamer?.login?.equals(channel, ignoreCase = true) == true
+    /** The library test the consolidated views ride (the 2026-12-11 fix):
+     *  "yours" means THIS ENGINE'S OWN REGISTRY — every local record, the
+     *  same membership the old registry view rendered — NOT a login string
+     *  match (which silently dropped records seeded under other logins and
+     *  emptied the page). A signed-in session scopes it. */
+    private fun isLibraryRecord(doc: Slop): Boolean =
+        doc.hidden || registered.containsKey(doc.name)
 
     /**
      * The open public gallery — every PUBLIC slop, filtered and ranked. The
@@ -1630,12 +1634,13 @@ class SlopEngine @Inject constructor(
             }
             docs = (docs + unlisted)
         }
-        // The viewer's OWN records join the feed (the consolidated-views
-        // ruling, 2026-12-11): pending/rejected included — the four-view
-        // selector's All and My Slops show the viewer's library, glassed by
-        // state client-side, exactly as the deck's registry does.
+        // The viewer's LIBRARY joins the feed (the consolidated-views ruling,
+        // 2026-12-11, corrected the same day): every non-hidden local record —
+        // the registry's membership, whatever login seeded it — so All and My
+        // Slops show exactly what the old registry view showed. Anonymous
+        // visitors keep the plain public feed.
         if (channel != null) {
-            docs = (docs + slopDao.findByStreamer(channel).asSequence().filter { !it.hidden })
+            docs = (docs + slopDao.list().asSequence().filter { !it.hidden })
                 .distinctBy { it.id }
         }
         val query = q?.trim()?.lowercase().orEmpty()
@@ -1653,16 +1658,17 @@ class SlopEngine @Inject constructor(
             docs = docs.filter { it.metadata.moderationLevel.equals(moderationLevel.trim(), ignoreCase = true) }
         }
         // NSFW stays behind the glass toggle — one exemption (the
-        // consolidated-views ruling, 2026-12-11): the viewer's OWN records
-        // always show (glassed), whatever the toggle says.
-        if (!nsfw) docs = docs.filter { !it.nsfw || isOwnRecord(it, channel) }
+        // consolidated-views ruling, 2026-12-11): the viewer's LIBRARY always
+        // shows (glassed), whatever the toggle says. Session-scoped — the
+        // anonymous feed keeps the plain gate.
+        if (!nsfw) docs = docs.filter { !it.nsfw || (channel != null && isLibraryRecord(it)) }
         // `mine` = the viewer's own records only; `available` = this channel
         // has a firing trigger assignment; `bookmarked` = this channel saved
         // it. Anonymous → empty for all three.
         val scoped = when (scope) {
             "mine" -> {
-                val ch = channel ?: return mapOf("items" to emptyList<Any>(), "sort" to (sort ?: "popular7"), "total" to 0, "nextCursor" to null)
-                docs.filter { isOwnRecord(it, ch) }
+                if (channel == null) return mapOf("items" to emptyList<Any>(), "sort" to (sort ?: "popular7"), "total" to 0, "nextCursor" to null)
+                docs.filter { isLibraryRecord(it) }
             }
             "available", "bookmarked" -> {
                 val ch = channel ?: return mapOf("items" to emptyList<Any>(), "sort" to (sort ?: "popular7"), "total" to 0, "nextCursor" to null)

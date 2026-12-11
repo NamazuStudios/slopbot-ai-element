@@ -741,12 +741,12 @@
     // includes foreign records, and their verdicts belong to the admin
     // surface, not this pane. The deck has no ME global and IS the owner's
     // own surface: owned stands there.
-    const sameOwn = (a, b) => String(a ?? '').toLowerCase() === String(b ?? '').toLowerCase();
-    const owned = (typeof ME === 'undefined' || !ME)
-      ? true
-      : !regEntry.streamer
-        || sameOwn(regEntry.streamer.login, ME.name) || sameOwn(regEntry.streamer.login, ME.displayName)
-        || sameOwn(regEntry.streamer.displayName, ME.name) || sameOwn(regEntry.streamer.displayName, ME.displayName);
+    // Ownership (the registry ruling, 2026-12-11): the pane opens THIS
+    // engine's records — the operator's library — so every local record is
+    // operable. (The 2026-12-10 login-match guard retires with it: it left
+    // the verdicts dead on records seeded under other logins — the same
+    // class of miss that emptied the page.)
+    const owned = true;
     const rejectBody = () => ({}); // the reason input was removed (the 2026-12-08 revision)
     // The LIVE verdict (the 2026-12-09 fix): the stale `accepted` snapshot
     // captured at open never flipped after an approve — so the freshly

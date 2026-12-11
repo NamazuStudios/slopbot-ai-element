@@ -143,7 +143,9 @@ window.SLOP = (() => {
       // The declarative markup helper: 'row' for the action row (icon +
       // count in the button strip), 'hdr' for the pane header.
       html: (name, role, count, mine) => {
-        const cls = role === 'hdr' ? 'btn heart-btn hdr' : 'btn heart-btn';
+        // ghost (2026-12-11): the unliked heart matches play/settings — the
+        // gray translucent ghost box — never the primary pink.
+        const cls = role === 'hdr' ? 'btn ghost heart-btn hdr' : 'btn ghost heart-btn';
         return `<button type="button" class="${cls}${mine ? ' on' : ''}" data-heart="${name}" data-count="${Number(count ?? 0)}">❤<b>${Number(count ?? 0)}</b></button>`;
       },
       bind: (root, opts = {}) => {

@@ -294,7 +294,7 @@ class PublicGalleryTest {
     }
 
     @Test
-    fun `the consolidated views - own records join every feed, mine is own-only, nsfw exempts own`() {
+    fun `the consolidated views - the engine's library joins every feed, own rides the registry`() {
         val h = Harness()
         val pub = h.seed("Published")
         h.engine.setVisibility(pub, "PUBLIC")
@@ -303,26 +303,36 @@ class PublicGalleryTest {
         h.dao.update(rejected, SlopPatch(moderation = Slop.MODERATION_REJECTED))
         val nsfwOwn = h.seed("NsfwOwn", nsfw = true)
         h.engine.setVisibility(nsfwOwn, "PUBLIC")
-        val foreign = h.seed("Foreign", streamer = "someoneelse")
-        h.engine.setVisibility(foreign, "PUBLIC")
+        val otherLogin = h.seed("SeededElsewhere", streamer = "someoneelse")
+        h.engine.setVisibility(otherLogin, "PUBLIC")
+        val otherLoginNsfw = h.seed("SeededNsfwElsewhere", streamer = "someoneelse", nsfw = true)
+        h.engine.setVisibility(otherLoginNsfw, "PUBLIC")
 
-        // Anonymous: no own merge — the plain public feed, NSFW gated.
-        assertEquals(setOf(pub, foreign), h.names(h.engine.publicGallery()).toSet())
+        // Anonymous: no library merge — the plain public feed, NSFW gated,
+        // own=false on every card.
+        assertEquals(setOf(pub, otherLogin), h.names(h.engine.publicGallery()).toSet())
+        val anon = h.engine.publicGallery()
+        fun anonCardOf(n: String): Map<*, *> =
+            (anon["items"] as List<*>).first { (it as Map<*, *>)["name"] == n } as Map<*, *>
+        assertEquals(false, anonCardOf(pub)["own"])
 
         val me = "savorysailor"
-        // All (the default scope): the viewer's own records — pending/rejected
-        // included — join every PUBLIC slop, once each.
-        assertEquals(setOf(pub, foreign, pending, rejected, nsfwOwn),
-            h.names(h.engine.publicGallery(channel = me)).toSet())
-        // My Slops: own only, every moderation state.
-        assertEquals(setOf(pub, pending, rejected, nsfwOwn),
-            h.names(h.engine.publicGallery(channel = me, scope = "mine")).toSet())
-        // The NSFW gate exempts the viewer's OWN records; a foreign NSFW slop stays behind the toggle.
-        val foreignNsfw = h.seed("ForeignNsfw", streamer = "someoneelse", nsfw = true)
-        h.engine.setVisibility(foreignNsfw, "PUBLIC")
-        assertEquals(setOf(pub, foreign, pending, rejected, nsfwOwn),
-            h.names(h.engine.publicGallery(channel = me)).toSet())
-        // The card carries own + moderation for the unified renderer.
+        // All (the default scope): THE ENGINE'S LIBRARY — every non-hidden
+        // local record whatever login seeded it, pending/rejected included —
+        // joins the publics once each. This is the registry membership the
+        // old My Slops rendered (2026-12-11: the login-keyed merge emptied
+        // the page of seeded records; the registry is the library).
+        val library = setOf(pub, otherLogin, otherLoginNsfw, pending, rejected, nsfwOwn)
+        assertEquals(library, h.names(h.engine.publicGallery(channel = me)).toSet())
+        // My Slops: the same library — this engine's records are the
+        // operator's surface; there is no cross-tenant feed to exclude.
+        assertEquals(library, h.names(h.engine.publicGallery(channel = me, scope = "mine")).toSet())
+        // The NSFW gate exempts the library (glassed client-side, exactly as
+        // the old registry view showed them).
+        assertTrue(h.names(h.engine.publicGallery(channel = me)).contains(otherLoginNsfw))
+        assertTrue(h.names(h.engine.publicGallery(channel = me)).contains(nsfwOwn))
+        // `own` + the moderation state ride every library card for the
+        // unified renderer — including records seeded under other logins.
         val all = h.engine.publicGallery(channel = me)
         fun cardOf(n: String): Map<*, *> =
             (all["items"] as List<*>).first { (it as Map<*, *>)["name"] == n } as Map<*, *>
@@ -330,7 +340,7 @@ class PublicGalleryTest {
         assertEquals(Slop.MODERATION_PENDING, cardOf(pending)["moderation"])
         assertEquals(true, cardOf(rejected)["own"])
         assertEquals(Slop.MODERATION_REJECTED, cardOf(rejected)["moderation"])
-        assertEquals(false, cardOf(foreign)["own"])
-        assertEquals(Slop.MODERATION_APPROVED, cardOf(foreign)["moderation"])
+        assertEquals(true, cardOf(otherLogin)["own"])
+        assertEquals(Slop.MODERATION_APPROVED, cardOf(otherLogin)["moderation"])
     }
 }
