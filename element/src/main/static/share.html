@@ -54,14 +54,6 @@
     background: rgba(4, 7, 22, .66); backdrop-filter: blur(12px);
     display: grid; place-items: center;
   }
-  .pcard {
-    background: rgba(16, 23, 64, .92); border: 1px solid var(--line); border-radius: 14px;
-    padding: 1.2rem 1.4rem; max-width: min(92vw, 420px); text-align: center;
-    display: flex; flex-direction: column; gap: .6rem;
-  }
-  .pcard b { font-size: 1.05rem; }
-  .pcard span { color: var(--muted); font-size: .85rem; }
-  .prow { display: flex; gap: .5rem; justify-content: center; margin-top: .4rem; }
 </style>
 </head>
 <body>
@@ -175,29 +167,16 @@
         glass.innerHTML = '';
         if (!nsfwLocked) boot();
       };
-      // The anonymous gate: the prompt over the glassed, paused player.
-      const loginPrompt = () => {
-        glass.innerHTML = `<div class="pcard">
-          <b>Log in with Twitch</b>
-          <span>to open ${esc(card.title || card.name)}'s settings — you'll return right here and the properties will open.</span>
-          <div class="prow">
-            <button class="btn primary" data-go>Log in with Twitch</button>
-            <button class="btn" data-no>Cancel</button>
-          </div>
-        </div>`;
-        glass.querySelector('[data-go]').addEventListener('click', login);
-        glass.querySelector('[data-no]').addEventListener('click', glassOff);
-      };
-
       ttl.textContent = card.title || card.name;
       addBtn.hidden = false;
       addBtn.textContent = card.bound ? 'Edit Triggers' : 'Add to My Stream';
-      // Logged in → the player pauses + glasses, and the full settings
-      // dialog opens centered above it. Not logged in → the prompt, the
-      // Twitch round trip, the return — and the properties open.
+      // Logged in → the player pauses + glasses and the full settings dialog
+      // opens centered above it; closing lifts the glass and the loop
+      // resumes. Not logged in → straight to the Twitch round trip, and the
+      // return opens the dialog over the glassed, paused player.
       addBtn.addEventListener('click', () => {
+        if (!ME) { login(); return; }
         glassOn();
-        if (!ME) { loginPrompt(); return; }
         SlopPane.open(card.name);
       });
       // The return (2026-12-11): the stash exists only when the login round
