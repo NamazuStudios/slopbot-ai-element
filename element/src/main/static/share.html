@@ -45,6 +45,23 @@
   .veil b { color: #fff; }
   .veil.clickable { cursor: pointer; font-weight: 700; letter-spacing: .1em; }
   .veil.clickable:hover { color: #fff; }
+
+  /* The glass over the paused player (the 2026-12-11 ruling): opening the
+     settings pauses the loop and glasses the stage; the dialog floats over
+     it. The prompt card is the anonymous gate before the Twitch round trip. */
+  .glass {
+    position: absolute; inset: 0; z-index: 6;
+    background: rgba(4, 7, 22, .66); backdrop-filter: blur(12px);
+    display: grid; place-items: center;
+  }
+  .pcard {
+    background: rgba(16, 23, 64, .92); border: 1px solid var(--line); border-radius: 14px;
+    padding: 1.2rem 1.4rem; max-width: min(92vw, 420px); text-align: center;
+    display: flex; flex-direction: column; gap: .6rem;
+  }
+  .pcard b { font-size: 1.05rem; }
+  .pcard span { color: var(--muted); font-size: .85rem; }
+  .prow { display: flex; gap: .5rem; justify-content: center; margin-top: .4rem; }
 </style>
 </head>
 <body>
@@ -120,7 +137,8 @@
         snapshot,
         me: () => SLOP.me(),
         currentSlops: () => [{ name: card.name, title: card.title || card.name, nsfw: Boolean(card.nsfw) }],
-        reload: async () => {},
+        // The pane closed (its closePane calls host.reload) — resume the loop.
+        reload: async () => { glassOff(); },
         escapeHtml: esc,
         lineMatches: SlopPane.lineMatches,
         triggersPlaceholder: SlopPane.triggersPlaceholder,
@@ -133,32 +151,71 @@
 
       // The bar: the title, and the one action — the pane carries the
       // trigger editor, the heart, the bookmark, and the share copy.
+      // The pause + glass state (the 2026-12-11 ruling): opening the settings
+      // PAUSES the looping player and GLASSES it over — the full dialog
+      // floats centered above it; closing resumes the loop.
+      let playerPaused = false;
+      let mount = null;   // the fullscreen loop's mount (boot below sets it)
+      let bundle = null;
+      let nsfwLocked = Boolean(card.nsfw);
+      const glass = document.createElement('div');
+      glass.className = 'glass';
+      glass.style.display = 'none';
+      stage.appendChild(glass);
+      const glassOn = () => {
+        playerPaused = true;
+        mount?.stop();
+        mount = null;
+        glass.style.display = 'grid';
+        glass.innerHTML = '';
+      };
+      const glassOff = () => {
+        playerPaused = false;
+        glass.style.display = 'none';
+        glass.innerHTML = '';
+        if (!nsfwLocked) boot();
+      };
+      // The anonymous gate: the prompt over the glassed, paused player.
+      const loginPrompt = () => {
+        glass.innerHTML = `<div class="pcard">
+          <b>Log in with Twitch</b>
+          <span>to open ${esc(card.title || card.name)}'s settings — you'll return right here and the properties will open.</span>
+          <div class="prow">
+            <button class="btn primary" data-go>Log in with Twitch</button>
+            <button class="btn" data-no>Cancel</button>
+          </div>
+        </div>`;
+        glass.querySelector('[data-go]').addEventListener('click', login);
+        glass.querySelector('[data-no]').addEventListener('click', glassOff);
+      };
+
       ttl.textContent = card.title || card.name;
       addBtn.hidden = false;
       addBtn.textContent = card.bound ? 'Edit Triggers' : 'Add to My Stream';
-      // Logged in → the settings pane opens at once. Not logged in → the
-      // Twitch round trip, the return, and the pane opens on arrival.
+      // Logged in → the player pauses + glasses, and the full settings
+      // dialog opens centered above it. Not logged in → the prompt, the
+      // Twitch round trip, the return — and the properties open.
       addBtn.addEventListener('click', () => {
-        if (!ME) { login(); return; }
+        glassOn();
+        if (!ME) { loginPrompt(); return; }
         SlopPane.open(card.name);
       });
       // The return (2026-12-11): the stash exists only when the login round
-      // trip began here. Signed in → open the settings pane once and consume
-      // it; still anonymous → a failed round trip, consume and forget.
+      // trip began here. Signed in → pause + glass and open the settings
+      // once; still anonymous → a failed round trip, consume and forget.
       const shareReturn = localStorage.getItem('slopShareReturn');
       if (shareReturn) {
         localStorage.removeItem('slopShareReturn');
-        if (ME) SlopPane.open(card.name);
+        if (ME) { glassOn(); SlopPane.open(card.name); }
       }
 
       // The slop loops in the full screen (the 2026-12-11 rework): fetch
       // the bundle once, then remount on every end — a self-ended one-shot
       // holds its final beat a moment before the loop resumes; a
-      // max-seconds cap restarts immediately.
-      let bundle = null;
-      let mount = null;
-      let nsfwLocked = Boolean(card.nsfw);
+      // max-seconds cap restarts immediately. (State hoisted above — the
+      // glass helpers and the return-open path read it.)
       const boot = async () => {
+        if (playerPaused) return;
         if (!bundle) {
           const res = await fetch(card.previewUrl, { credentials: 'include' });
           if (!res.ok) throw new Error('bundle failed (' + res.status + ')');
