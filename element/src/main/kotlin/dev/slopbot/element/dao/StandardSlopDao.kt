@@ -144,18 +144,18 @@ class StandardSlopDao @Inject constructor(
     override fun applyHeartDelta(name: String, delta: Long, atMs: Long): Boolean {
         // A no-op transition never writes.
         if (delta == 0L) return true
-        // DATABASE-SIDE atomic — the clamp guard rides the same update: a
-        // clear can take the count to zero but never below (the designer's
-        // never-below-zero invariant, 2026-12-10).
-        val inc = com.mongodb.client.model.Updates.inc("reactionCount", delta)
-        val clamp = com.mongodb.client.model.Updates.max("reactionCount", 0L)
+        // DATABASE-SIDE atomic — the never-below-zero clamp rides the same
+        // update. A classic update can't put $inc and $max on the same path
+        // (MongoDB conflict error 40, seen live 2026-12-10), so the clamp is
+        // an aggregation-pipeline $set of max($add(field, delta), 0) — one
+        // server-side write, the invariant held by construction.
+        val setDoc = org.bson.Document("reactionCount",
+            org.bson.Document("\$max", listOf(org.bson.Document("\$add", listOf("\$reactionCount", delta)), 0L)))
+        setDoc.put("lastReactedAt", atMs)
+        val pipeline = listOf(org.bson.Document("\$set", setDoc))
         val result = datastore.getCollection(Slop::class.java).updateOne(
             com.mongodb.client.model.Filters.eq("name", name),
-            com.mongodb.client.model.Updates.combine(
-                inc,
-                clamp,
-                com.mongodb.client.model.Updates.set("lastReactedAt", atMs),
-            ),
+            pipeline,
         )
         return result.matchedCount == 1L
     }
