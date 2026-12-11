@@ -340,18 +340,12 @@ input.set-input.num {
 .set-body .hint {
    color: #6d76a8; font-size: .78rem; margin-top: .5rem;
 }
-.toggle {
-   width: 44px; height: 24px; border-radius: 999px; background: var(--line); position: relative; border: 0; cursor: pointer; flex: none;
-}
-.toggle::after {
-   content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s;
-}
-.toggle.on {
-   background: var(--pink);
-}
-.toggle.on::after {
-   left: 23px;
-}
+/* The ONE toggle spec lives in slopbot-ui.css (`.toggle`) — the original
+   44px inline system retires with the 2026-12-11 slider ruling: two
+   competing rule sets left the toggles misaligned per location and their
+   state visually off. Every dashboard toggle — the settings rows, the
+   workshop overrides, the command switches, Show NSFW — renders the one
+   slider; the handlers all speak `.on` and are unchanged. */
 .expander {
       display: inline-flex; align-items: center; gap: .45rem;
     color: var(--muted); font-size: .8rem; font-weight: 600; cursor: pointer; user-select: none;
