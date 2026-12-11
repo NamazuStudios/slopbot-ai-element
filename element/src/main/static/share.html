@@ -5,53 +5,78 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Slop — share</title>
 <style>
-  :root { --navy: #0d1335; --deep: #070b22; --pink: #ff0099; --line: #2a3570; --muted: #8a93c8; }
+  :root { --deep: #070b22; --line: #2a3570; --muted: #8a93c8; --pink: #ff0099; }
   * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; background: radial-gradient(1200px 600px at 70% -10%, #1a2150 0%, var(--navy) 45%, var(--deep) 100%); color: #fff; font-family: system-ui, sans-serif; }
-  main { max-width: 980px; margin: 0 auto; padding: 2rem 1.2rem 4rem; }
-  .logo { font-weight: 800; font-size: 1.15rem; letter-spacing: .02em; text-decoration: none; color: #fff; }
+  html, body { height: 100%; margin: 0; overflow: hidden; background: var(--deep); color: #fff; font-family: system-ui, sans-serif; }
+
+  /* The thin top bar (the 2026-12-11 rework): slopbot.gg · {slop title} ·
+     Add to My Stream — nothing else. The player owns the full screen
+     beneath it and loops. */
+  .bar {
+    position: fixed; top: 0; left: 0; right: 0; height: 46px; z-index: 10;
+    display: flex; align-items: center; gap: .7rem; padding: 0 .9rem;
+    background: rgba(7, 11, 34, .78); border-bottom: 1px solid rgba(42, 53, 112, .65);
+    backdrop-filter: blur(10px);
+  }
+  .logo { font-weight: 800; font-size: 1rem; letter-spacing: .02em; text-decoration: none; color: #fff; flex: none; }
   .logo em { color: var(--pink); font-style: normal; }
-  .card { background: rgba(16,23,64,.6); border: 1px solid var(--line); border-radius: 14px; padding: 1.1rem 1.2rem; margin-top: 1.2rem; }
-  h1 { margin: .9rem 0 .2rem; font-size: 1.6rem; }
-  .by { color: var(--muted); font-size: .92rem; }
-  .rating { color: #fff; margin-top: .35rem; }
-  .rating b { color: var(--pink); }
-  .row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; margin-top: 1rem; }
-  .btn { border: 1px solid var(--line); background: transparent; color: #fff; padding: .5rem 1rem; border-radius: 10px; font: inherit; cursor: pointer; text-decoration: none; }
-  .btn.primary { border-color: var(--pink); background: rgba(255,0,153,.18); }
-  .btn:hover { border-color: #fff; }
-  .muted { color: var(--muted); font-size: .85rem; }
+  .sep { color: var(--muted); flex: none; }
+  .ttl {
+    flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: #fff; font-weight: 600; font-size: .92rem;
+  }
+  .btn {
+    border: 1px solid var(--line); background: transparent; color: #fff;
+    padding: .4rem .9rem; border-radius: 10px; font: inherit; cursor: pointer; flex: none;
+  }
+  .btn.primary { border-color: var(--pink); background: rgba(255, 0, 153, .18); }
+  .btn.primary:hover { background: rgba(255, 0, 153, .28); }
+
+  /* The slop loops in the full screen beneath the bar. */
+  .stage { position: fixed; inset: 46px 0 0 0; background: var(--deep); }
+  .stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+
+  /* The states over the stage. */
+  .veil {
+    position: absolute; inset: 0; display: grid; place-items: center; z-index: 5;
+    background: rgba(4, 7, 22, .82); backdrop-filter: blur(14px);
+    color: var(--muted); font-size: .9rem; text-align: center; padding: 1.5rem;
+  }
+  .veil b { color: #fff; }
+  .veil.clickable { cursor: pointer; font-weight: 700; letter-spacing: .1em; }
+  .veil.clickable:hover { color: #fff; }
 </style>
 </head>
 <body>
-<!-- The share page (the 2026-12-11 ruling): the settings pane IS the page —
-     it opens on arrival; every thing a visitor needs lives inside it (the
-     preview player, their own trigger binding, the heart, the bookmark, the
-     share dialog). Anonymous actions prompt the Twitch sign-in; the record's
-     moderation affordances stay the owner's. Closing the pane reveals the
-     minimal record card behind it. -->
-<main>
+<div class="bar">
   <a class="logo" href="/">slop<em>bot</em>.gg</a>
-  <div id="content"><div class="card muted">Loading…</div></div>
-</main>
+  <span class="sep">•</span>
+  <span class="ttl" id="ttl">Loading…</span>
+  <button class="btn primary" id="add" type="button" hidden>Add to My Stream</button>
+</div>
+<div class="stage" id="stage"><div class="veil" id="veil">Loading…</div></div>
 <script src="/slop-ui.js"></script>
 <script src="/slop-confirm.js"></script>
 <script src="/lib/slop-pane.js"></script>
 <script type="module">
   const params = new URLSearchParams(location.search);
   const key = params.get('s') || '';
-  const content = document.getElementById('content');
+  const stage = document.getElementById('stage');
+  const veil = document.getElementById('veil');
+  const ttl = document.getElementById('ttl');
+  const addBtn = document.getElementById('add');
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let ME = null;
   try { ME = await SLOP.me(); } catch (_) { /* anonymous */ }
 
-  if (!key) { content.innerHTML = '<div class="card">This share link is incomplete.</div>'; }
+  const say = (html) => { ttl.textContent = ''; veil.className = 'veil'; veil.innerHTML = html; };
+
+  if (!key) { say('This share link is incomplete.'); }
   else {
     let card = null;
     try { card = await SLOP.api(`/slop/api/slop/share/${encodeURIComponent(key)}`); }
-    catch (_) { content.innerHTML = '<div class="card">This slop is not available — it may have been deleted or the link is wrong.</div>'; }
+    catch (_) { say('This slop is not available — it may have been deleted or the link is wrong.'); }
     if (card) {
-      const owner = card.owner?.displayName || card.owner?.login || 'someone';
       const login = async () => {
         try {
           const res = await fetch('/api/rest/oidc/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: 'twitch' }) });
@@ -101,27 +126,47 @@
         onUnauthorized: login,
       });
 
-      // The minimal card behind the pane — what the ✕ reveals.
-      content.innerHTML = `
-        <div class="card">
-          <h1>${esc(card.title || card.name)}</h1>
-          <div class="by">by ${esc(card.author || 'anonymous')} · from ${esc(owner)} · ${card.visibility === 'PUBLIC' ? 'public — available for everyone to use' : 'unlisted — reachable only through this link'}</div>
-          <div class="rating">★ <b>${card.rating ?? 0}</b> plays${card.momentum7d ? ` · ${card.momentum7d} this week` : ''} · every setting lives in the pane</div>
-          <div class="row">
-            <button class="btn primary" data-open-pane>Open the settings pane</button>
-            ${ME ? '<button class="btn" data-report title="report this slop to the moderators">⚑ Report</button>' : '<button class="btn" data-login>Log in with Twitch</button>'}
-          </div>
-        </div>`;
-      content.querySelector('[data-login]')?.addEventListener('click', login);
-      content.querySelector('[data-open-pane]').addEventListener('click', () => SlopPane.open(card.name));
-      content.querySelector('[data-report]')?.addEventListener('click', async (e) => {
-        if (e.target.dataset.armed !== '1') { e.target.dataset.armed = '1'; e.target.textContent = 'sure?'; setTimeout(() => { e.target.dataset.armed = ''; e.target.textContent = '⚑ Report'; }, 2000); return; }
-        try { await SLOP.api(`/slop/api/slop/report/${encodeURIComponent(card.name)}`, { body: { reason: 'share-page report' } }); SLOP.toast('Reported — a moderator will review it.'); }
-        catch (err) { SLOP.toast('Report failed: ' + err.message, true); }
-      });
+      // The bar: the title, and the one action — the pane carries the
+      // trigger editor, the heart, the bookmark, and the share copy.
+      ttl.textContent = card.title || card.name;
+      addBtn.hidden = false;
+      addBtn.textContent = card.bound ? 'Edit Triggers' : 'Add to My Stream';
+      addBtn.addEventListener('click', () => SlopPane.open(card.name));
 
-      // The embed ruling: the settings pane IS the share page.
-      SlopPane.open(card.name);
+      // The slop loops in the full screen (the 2026-12-11 rework): fetch
+      // the bundle once, then remount on every end — a self-ended one-shot
+      // holds its final beat a moment before the loop resumes; a
+      // max-seconds cap restarts immediately.
+      let bundle = null;
+      let mount = null;
+      let nsfwLocked = Boolean(card.nsfw);
+      const boot = async () => {
+        if (!bundle) {
+          const res = await fetch(card.previewUrl, { credentials: 'include' });
+          if (!res.ok) throw new Error('bundle failed (' + res.status + ')');
+          bundle = await res.json();
+        }
+        const { mountSlop } = await import('/lib/slop-sandbox.js');
+        mount?.stop();
+        mount = mountSlop(stage, bundle, {
+          onEnded: (reason) => {
+            if (nsfwLocked) return;
+            setTimeout(boot, reason === 'done' ? 1400 : 300);
+          },
+        });
+      };
+      if (nsfwLocked) {
+        veil.className = 'veil clickable';
+        veil.innerHTML = '<b>NSFW</b> — click to reveal';
+        veil.addEventListener('click', () => {
+          nsfwLocked = false;
+          veil.remove();
+          boot().catch((e) => say('Preview failed: ' + esc(e.message)));
+        }, { once: true });
+      } else {
+        veil.remove();
+        boot().catch((e) => say('Preview failed: ' + esc(e.message)));
+      }
     }
   }
 </script>
