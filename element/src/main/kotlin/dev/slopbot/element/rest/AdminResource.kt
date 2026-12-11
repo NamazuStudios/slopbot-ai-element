@@ -178,7 +178,8 @@ class AdminResource {
         return Response.ok(result).build()
     }
 
-    /** Admin restore — an archived/deleted slop comes back PRIVATE. */
+    /** Admin restore — a deleted (hidden) slop comes back UNLISTED (the
+     *  two-state ruling: there is no private state to restore to). */
     @POST
     @Path("/{name}/restore")
     fun adminRestore(@PathParam("name") name: String, @HeaderParam(SlopAuth.ACTING_IDENTITY_HEADER) actingAs: String?): Response {
