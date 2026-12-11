@@ -94,13 +94,21 @@ body::before {
    (height-matched to its siblings via .btn), in the pane header, and on the
    share page's corner. */
 .heart-btn { display: inline-flex; align-items: center; gap: .28rem; padding: .3rem .7rem; font-size: .85rem; }
-.heart-btn.on { border-color: var(--pink); color: var(--pink-soft); background: rgba(255, 0, 153, .10); }
+.heart-btn.on { border-color: var(--pink); color: var(--pink-soft); background: rgba(255, 0, 153, .10) !important; }
+/* The heart NEVER renders solid — the on-state stays translucent (the
+   designer's ruling, 2026-12-11); only the border and the glyph color mark
+   the set state. */
+.heart-btn.on:hover, .heart-btn:active { background: rgba(255, 0, 153, .12) !important; }
 .heart-btn:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
 .heart-btn.hdr { padding: .18rem .55rem; font-size: .82rem; }
 .reactions-ctl .react-menu[hidden] { display: none !important; }
 /* The uniform action row: every control matches in height (the ghost-button
    standard) — the row reads as one strip. */
-.slop-card .row .btn { min-height: 1.72rem; align-items: center; display: inline-flex; }
+.slop-card .row .btn, .slop-card .row .heart-btn {
+  min-height: 1.72rem; align-items: center; display: inline-flex;
+  padding-top: .28rem; padding-bottom: .28rem; line-height: 1.1;
+  font-size: .78rem; vertical-align: middle;
+}
 /* The bookmark toggle — the corner's second icon (the viewer's list). */
 .bm-ico { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: .95rem; padding: .15rem .4rem; border-radius: 8px; line-height: 1; }
 .bm-ico:hover { color: #fff; background: rgba(255,255,255,.08); }
